@@ -43,7 +43,12 @@ function Harness({
 
 const render = (node: ReactElement) =>
   renderToStaticMarkup(
-    createElement(NextIntlClientProvider, { locale: 'en', messages: shared, children: node }),
+    createElement(NextIntlClientProvider, {
+      locale: 'en',
+      timeZone: 'UTC',
+      messages: shared,
+      children: node,
+    }),
   );
 
 const rows = [

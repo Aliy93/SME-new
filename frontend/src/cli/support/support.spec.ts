@@ -8,6 +8,7 @@ import {
   flattenMessages,
   placeholders,
   registeredCatalogues,
+  sameInEveryLanguage,
   type Catalogue,
 } from './i18n-check';
 import { describeRequirement, handlerAccess, pageAccess } from './routes-scan';
@@ -189,6 +190,23 @@ describe('translations', () => {
       'warning users.kept untranslated',
       'warning users.old extra',
     ]);
+  });
+
+  it('accepts text that is the same in every language, and nothing else', () => {
+    for (const same of [
+      'name@example.com',
+      'CSV (.csv)',
+      'Excel (.xlsx)',
+      'AppCore',
+      'not-an-email',
+      'A4',
+      'ID',
+    ]) {
+      expect(sameInEveryLanguage(same), same).toBe(true);
+    }
+    for (const words of ['Letter', 'Deleted user', 'Download as PDF', 'Send to name@example.com']) {
+      expect(sameInEveryLanguage(words), words).toBe(false);
+    }
   });
 
   it('reports a missing locale file, unregistered catalogues and namespace clashes', () => {
