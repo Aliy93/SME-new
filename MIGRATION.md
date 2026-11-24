@@ -29,7 +29,7 @@ npm run db:seed                  # development only: demo staff (below)
 npm run db:seed:lending-demo     # development only: 2 providers, 3 products, 12 loans in every state
 npm run start:dev
 
-# frontend → http://localhost:3000
+# frontend → http://localhost:3100 (npm run dev; the Docker image uses 3000)
 cd ../frontend
 npm install
 npm run dev
@@ -69,6 +69,18 @@ On the SME database, once, in this order:
 6. `npm run cli -- lending:ledger-verify` — must report every check passed.
 
 Each step is safe to repeat.
+
+### Before switching traffic from SME-L
+
+- [ ] SME change requests still waiting for a checker are decided in SME-L
+  (step 4 reports how many). They are not carried into AppCore's approval
+  queue; anything left undecided has to be submitted again here.
+- [ ] Until SME-L is retired, remember it still has the provider defect
+  described below: a provider without both account numbers cannot be
+  approved there.
+- [ ] `lending:ledger-verify` passes on the production database.
+- [ ] The backend image includes FreeSerif (it does from the Dockerfile in
+  this repository), so loan statements and receipts print Amharic names.
 
 ## Operations
 
@@ -142,6 +154,19 @@ The borrower session token comes back from the backend inside the response
 envelope (`meta.borrowerSession`, so payload encryption covers it); the BFF
 seals it into an httpOnly cookie and strips it, so the browser never holds it.
 
+### The borrower app
+
+| Topic | How it works |
+|---|---|
+| What to pay next | The server works out every figure (`nextInstallment` in the loan view): `amount` is everything due by the due date (overdue principal, this installment's principal and the charges to that day, less credit), `payToday` the same paid today, `principalDueBy` and `charges` its parts. The app does no money arithmetic. Due-date reminders by SMS use the same `amount` |
+| Why a borrower cannot borrow | Eligibility answers carry `reasonCode` (20 codes, an enum in the contract) and `reasonParams`; the app words them in English or Amharic (`lending.app.reasons`). `reason` stays the English sentence for staff and logs |
+| Dates | Amharic readers see the Ethiopian calendar, in the app and in Amharic SMS, in one form: "21 ኅዳር 2019 ዓ.ም." (`formatDayEthiopic` in the backend, `ethiopicDate` in the app, tested with the same dates) |
+| Offers | Each offer shows what ETB 1,000 (kept inside the product's limits) costs to repay, from the real quote, kept for five minutes |
+| Wallet repayment | The repay response says when the payment expires (`expiresAt`, from the timeout setting). A payment still waiting for the PIN comes back on the loan (`pendingPayment`), so the page keeps waiting on it, and a second payment is refused while it is open |
+| Quotes | Money in minor units, like every other response (it used to be decimal) |
+| Signing out | Real sessions belong to the super app, so the app shows "Sign out" only for test sessions. A session ends after `BORROWER_IDLE_MINUTES` (30) without use, and at most `BORROWER_SESSION_HOURS` (8) after sign-in. Whether signing out of the super app should also end it is still to agree with the super app team |
+| PDFs for staff | The console's loan page prints the loan statement and each repayment's receipt (document sources `lending-loans` and `lending-repayments`); Amharic names print in FreeSerif |
+
 ## Decisions
 
 | Topic | Decision |
@@ -172,15 +197,19 @@ Fixed here and covered by `test/lending-catalogue.e2e-spec.ts`.
 
 ## Verification
 
+Last run on 24 Nov 2026, after the borrower-app changes (2a47a4f) and the
+fixes on `fix/audit-gaps`, except the last two rows, which date from the
+migration.
+
 | Check | Result |
 |---|---|
-| Backend `npm run check` (typecheck, lint with no relaxed rules, unit tests, contract drift) | Pass: 48 files, 384 tests |
-| Backend API e2e (`npm run test:e2e`, throwaway SQL Server database `*_test`) | Pass: 10 files, 103 tests — AppCore's suites plus catalogue, staff flows, borrower app, operations and reports |
-| Frontend `npm run check` (contract, typecheck, lint, format, tests, config, i18n, route access) | Pass: 61 files, 1046 tests |
-| Frontend production build | Pass |
-| Browser-level smoke through the BFF against the running backend (`node tools/migration/e2e-smoke.mjs`) | 76/76: every console and borrower page, maker–checker round trip with presentation rows and self-approval refused, capital, product activation, borrower sign-in, documents, apply → disbursed, repay, CSV export, CSRF refusal, access denials, sign-out, machine endpoints |
-| On the existing `SME_L` database (read-only) | Migrations up to date; `lending:ledger-verify` 40/40; `lending:migrate-staff --dry-run` clean |
-| Demo seed through the real services (`lending:seed-demo`) | 12 loans in every state; ledger 40/40 |
+| Backend `npm run check` (typecheck, lint with no relaxed rules, unit tests, contract drift) | Pass: 57 files, 435 tests (was 48 files, 384 tests) |
+| Backend API e2e (`npm run test:e2e`, throwaway SQL Server database `*_test`) | Pass: 10 files, 108 tests (was 103) — AppCore's suites plus catalogue, staff flows, borrower app, operations and reports |
+| Frontend `npm run check` (contract, typecheck, lint, format, tests, config, i18n, route access) | Pass: 66 files, 1079 tests (was 61 files, 1046); translations complete, no warnings |
+| Frontend production build | Pass. Next.js 16.4.2 stops the first `build` (and every `next dev`) to show a security notice: it is affected by published advisories fixed after 16.4.4. Upgrade `next` |
+| Browser-level smoke through the BFF (`node tools/migration/e2e-smoke.mjs`), backend and `next start` against a throwaway `*_test` database with `lending:seed-demo` | 76/76: every console and borrower page, maker–checker round trip with presentation rows and self-approval refused, capital, product activation, borrower sign-in, documents, apply → disbursed, repay, CSV export, CSRF refusal, access denials, sign-out, machine endpoints |
+| On the existing `SME_L` database (read-only), at the migration | Migrations up to date; `lending:ledger-verify` 40/40; `lending:migrate-staff --dry-run` clean |
+| Demo seed through the real services (`lending:seed-demo`), at the migration | 12 loans in every state; ledger 40/40 |
 
 ## Migration tooling
 

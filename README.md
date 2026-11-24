@@ -56,7 +56,7 @@ npm run db:setup                # creates or adopts the database, applies migrat
 npm run db:seed
 npm run start:dev
 
-# 2. Frontend → http://localhost:3000
+# 2. Frontend → http://localhost:3100 (npm run dev; the Docker image and npm run dev:turbo use 3000)
 cd ../frontend
 npm install
 cp .env.example .env.local      # shared secrets must match the backend .env
@@ -289,7 +289,9 @@ A module makes its records printable by registering a `DocumentSource` (see `mod
 - `GET /documents/{source}/{id}/pdf` returns the PDF. The caller needs one of the source's permissions.
 - `POST /documents/{source}/{id}/send` e-mails it as an attachment. This also needs `documents:send`, and the audit entry records the recipient.
 
-On the frontend, `<DocumentActions source="roles" id={role.id} name={role.name} />` adds "Download PDF" and "Send by e-mail" (shown in the role detail view). The built-in font covers Latin text only; register a font with Ethiopic glyphs in the renderer to print Amharic.
+On the frontend, `<DocumentActions source="roles" id={role.id} name={role.name} />` adds "Download PDF" and "Send by e-mail" (shown in the role detail view). Lending registers two more sources: `lending-loans` (loan statement: balance, next payment, schedule, repayments) and `lending-repayments` (repayment receipt: where each part of the payment went), on the console's loan page.
+
+Amharic prints too. Text without Ethiopic letters is printed in the built-in Helvetica; a piece of text with Ethiopic letters (an Amharic name, address or footer) is printed in a font that has both scripts: FreeSerif, which the backend image copies from Alpine's `font-freefont`, or Ebrima on Windows (`UNICODE_FONT_CANDIDATES` in `pdfkit-document.renderer.ts`). Noto Sans Ethiopic is not used: it has no Latin letters or digits. Without such a font the backend logs a warning and Amharic text does not print.
 
 ### Line items (master–detail forms)
 
@@ -326,11 +328,14 @@ cd backend && DATABASE_URL="sqlserver://localhost:1433;database=appcore_test;use
 
 ## CI/CD and deployment
 
+On GitHub, where the repository is hosted, `.github/workflows/ci.yml` runs the test stage on every pull request and every push to `main`: the generator and CLI tests, the backend checks (types, lint, unit tests, contract, routes), the frontend checks and production build, and the API tests on a throwaway SQL Server. Protect `main` (GitHub → Settings → Branches) so that a pull request with these checks green is the only way in.
+
 The GitLab pipeline (`.gitlab-ci.yml`) is NibTera's DevSecOps pipeline. It builds and smoke-tests the images on every push. Merge requests into `dev`, `staging` and `main` must pass lint and tests, SonarQube, SAST, secret detection, the npm audit gate, a migration check, Trivy and ZAP DAST. Pushes to `staging` deploy the scanned images by commit SHA. Setup, rollback and the reasoning behind each gate: [docs/ci-cd-recommendations.md](docs/ci-cd-recommendations.md).
 
 | File | What it is |
 |---|---|
 | `backend/Dockerfile`, `frontend/Dockerfile` | Production images: backend, `backend-migrate` (`--target migrate`), frontend (Next.js standalone) |
+| `.github/workflows/ci.yml`, `.github/pull_request_template.md` | The checks on GitHub, and what a pull request states |
 | `docker-compose.local.yml` | The three images plus Redis on this machine, against your SQL Server: `docker compose -f docker-compose.local.yml up -d --build` |
 | `docker-compose.staging.yml` | What `deploy_staging` runs on the staging server; secrets come from `backend/.env.staging` and `frontend/.env.staging` (templates: `*.env.staging.example`) |
 | `.security-gate/`, `.npm-audit/`, `.zap/` | The gates' scripts, waivers and ZAP rule overrides, each with an expiry date and a reason |
