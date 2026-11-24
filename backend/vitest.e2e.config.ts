@@ -25,7 +25,16 @@ export default defineConfig({
     fileParallelism: false,
     // The request log of every call would bury the test report. Run with
     // LOG_LEVEL=debug to see it while looking into a failure.
-    env: { LOG_LEVEL: process.env.LOG_LEVEL ?? 'silent', LOG_PRETTY: 'false' },
+    env: {
+      LOG_LEVEL: process.env.LOG_LEVEL ?? 'silent',
+      LOG_PRETTY: 'false',
+      // The lending API tests sign borrowers in with the test sign-in and
+      // disburse through the core-banking simulator, whatever backend/.env
+      // says (CI builds it from .env.example, where both are off). Both are
+      // refused in production.
+      ALLOW_TEST_LOGIN: 'true',
+      CBS_SIMULATE: 'true',
+    },
     // Booting the app and hashing passwords (argon2) take longer than a unit test.
     testTimeout: 30_000,
     hookTimeout: 60_000,
