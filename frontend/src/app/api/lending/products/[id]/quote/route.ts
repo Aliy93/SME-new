@@ -1,0 +1,1 @@
+export { quoteProduct as POST } from '@/features/lending/api/catalogue.routes';

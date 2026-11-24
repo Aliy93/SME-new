@@ -1,0 +1,263 @@
+import { freshIp, unique, useApi, type ApiClient, type ApiReply } from './support/api.js';
+import { satisfyBankDocuments } from './support/lending.js';
+
+// The borrower app through the API, the way the BFF drives it: the test
+// sign-in hands a session back in the envelope, every later call presents
+// it, and everything is scoped to the borrower in that session. Covers the
+// products a borrower sees, eligibility and quote, an application that
+// disburses at once (simulated core banking), the loan, a repayment, and the
+// ledger staying balanced throughout.
+
+const api = useApi();
+const PASSWORD = 'Passw0rd!2026';
+const SESSION = 'x-lending-borrower-session';
+
+let admin: ApiClient;
+let approver: ApiClient;
+let providerId = '';
+let productId = '';
+let session = '';
+const phone = `09${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
+const ip = freshIp();
+
+async function approve(approvalId: string) {
+  const reply = await approver.post<{ status: string }>(`/api/v1/approvals/${approvalId}/approve`, {
+    comment: 'Checked',
+  });
+  expect(reply.status, JSON.stringify(reply.body.error)).toBe(200);
+  expect(reply.body.data.status).toBe('APPROVED');
+}
+
+/** A borrower call with the session the BFF would hold; keeps any renewal. */
+async function borrower<T>(method: string, path: string, body?: unknown): Promise<ApiReply<T>> {
+  const reply = await api.call<T>(method, path, {
+    body,
+    clientIp: ip,
+    headers: session ? { [SESSION]: session } : {},
+  });
+  // A session issued or renewed by the call comes back in the envelope, as the BFF reads it.
+  const issued = reply.body?.meta?.borrowerSession;
+  if (issued) session = issued.token;
+  return reply;
+}
+
+beforeAll(async () => {
+  admin = await api.as('admin');
+  approver = await api.as('approver', PASSWORD);
+
+  const code = unique('BA').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
+  const provider = await admin.post<{ approvalId: string }>('/api/v1/lending/providers', {
+    code,
+    name: `Borrower App Lender ${code}`,
+  });
+  expect(provider.status, JSON.stringify(provider.body.error)).toBe(202);
+  await approve(provider.body.data.approvalId);
+  const providers = await admin.get<Array<{ id: string; code: string }>>('/api/v1/lending/providers');
+  providerId = providers.body.data.find((p) => p.code === code)!.id;
+
+  const capital = await admin.post<{ approvalId: string }>('/api/v1/lending/accounting/capital', {
+    providerId,
+    direction: 'INJECT',
+    amount: '100000.00',
+    reference: unique('CAP').replace(/[^\w.-]/g, ''),
+  });
+  await approve(capital.body.data.approvalId);
+
+  const product = await admin.post<{ approvalId: string }>('/api/v1/lending/products', {
+    providerId,
+    code,
+    name: `Quick loan ${code}`,
+    description: 'Thirty days, one instalment.',
+    minAmount: '500',
+    maxAmount: '20000',
+    durationDays: 30,
+    installmentCount: 1,
+    serviceFeeType: 'PERCENT',
+    serviceFeeValue: '2',
+    interestType: 'PERCENT_DAILY',
+    interestValue: '0.1',
+    interestBasis: 'SIMPLE',
+    accrueInterestAfterMaturity: false,
+    penaltyRules: [],
+    requiresScoring: false,
+  });
+  expect(product.status, JSON.stringify(product.body.error)).toBe(202);
+  await approve(product.body.data.approvalId);
+  const products = await admin.get<Array<{ id: string; code: string }>>('/api/v1/lending/products');
+  productId = products.body.data.find((p) => p.code === code)!.id;
+  const activate = await admin.post<{ approvalId: string }>(`/api/v1/lending/products/${productId}/status`, {
+    status: 'ACTIVE',
+  });
+  await approve(activate.body.data.approvalId);
+});
+
+describe('signing in', () => {
+  it('shows the branding without a session', async () => {
+    const reply = await borrower<{ name: string; testLoginEnabled: boolean }>('GET', '/api/v1/lending/app/branding');
+    expect(reply.status).toBe(200);
+    expect(reply.body.data.testLoginEnabled).toBe(true);
+  });
+
+  it('refuses borrower routes without a session', async () => {
+    const reply = await borrower('GET', '/api/v1/lending/app/me');
+    expect(reply.status).toBe(401);
+  });
+
+  it('refuses a number that is not an Ethiopian mobile', async () => {
+    const reply = await borrower('POST', '/api/v1/lending/app/auth/test-login', { phone: '12345' });
+    expect(reply.status).toBe(400);
+  });
+
+  it('signs a new borrower in and hands the session back in the envelope', async () => {
+    const reply = await borrower<{ isNew: boolean; isTest: boolean }>('POST', '/api/v1/lending/app/auth/test-login', {
+      phone,
+    });
+    expect(reply.status, JSON.stringify(reply.body.error)).toBe(200);
+    expect(reply.body.data).toMatchObject({ isNew: true, isTest: true });
+    expect(session).not.toBe('');
+
+    const me = await borrower<{ phoneNumber: string; isTest: boolean; openLoans: number }>(
+      'GET',
+      '/api/v1/lending/app/me',
+    );
+    expect(me.status).toBe(200);
+    expect(me.body.data).toMatchObject({ isTest: true, openLoans: 0 });
+  });
+
+  it('refuses a tampered session', async () => {
+    const reply = await api.call('GET', '/api/v1/lending/app/me', {
+      clientIp: ip,
+      headers: { [SESSION]: `${session}x` },
+    });
+    expect(reply.status).toBe(401);
+  });
+});
+
+describe('borrowing', () => {
+  let loanId = '';
+  let accountNumber = '';
+
+  it('lists the product and the verified accounts', async () => {
+    const products = await borrower<Array<{ id: string; minAmount: number; serviceFee: string }>>(
+      'GET',
+      '/api/v1/lending/app/products',
+    );
+    expect(products.status).toBe(200);
+    expect(products.body.data.find((p) => p.id === productId)).toMatchObject({
+      minAmount: 50_000,
+      serviceFee: '2% one-off',
+    });
+
+    let accounts = await borrower<Array<{ accountNumber: string }>>('GET', '/api/v1/lending/app/accounts');
+    if (accounts.body.data.length === 0) {
+      expect((await borrower('POST', '/api/v1/lending/app/accounts/refresh')).status).toBe(200);
+      accounts = await borrower('GET', '/api/v1/lending/app/accounts');
+    }
+    expect(accounts.body.data.length).toBeGreaterThan(0);
+    accountNumber = accounts.body.data[0]!.accountNumber;
+    await satisfyBankDocuments(borrower, admin);
+  });
+
+  it('decides eligibility and quotes the loan', async () => {
+    const eligibility = await borrower<{ eligible: boolean; maxAmount: number; documentsReady: boolean }>(
+      'GET',
+      `/api/v1/lending/app/products/${productId}/eligibility`,
+    );
+    expect(eligibility.status, JSON.stringify(eligibility.body.error)).toBe(200);
+    expect(eligibility.body.data).toMatchObject({ eligible: true, maxAmount: 2_000_000, documentsReady: true });
+
+    const quote = await borrower<{ principal: number; fee: number; interest: number }>(
+      'POST',
+      `/api/v1/lending/app/products/${productId}/quote`,
+      { amount: '10000' },
+    );
+    expect(quote.body.data).toMatchObject({ principal: 10000, fee: 200, interest: 300 });
+  });
+
+  it('refuses an amount above the limit', async () => {
+    const reply = await borrower('POST', '/api/v1/lending/app/applications', {
+      productId,
+      amount: '25000',
+      accountNumber,
+    });
+    expect(reply.status).toBe(400);
+  });
+
+  it('disburses an application straight away', async () => {
+    const reply = await borrower<{ status: string; loanId: string; disbursement: string }>(
+      'POST',
+      '/api/v1/lending/app/applications',
+      { productId, amount: '10000', accountNumber },
+    );
+    expect(reply.status, JSON.stringify(reply.body.error)).toBe(200);
+    expect(reply.body.data).toMatchObject({ status: 'DISBURSED', disbursement: 'SUCCEEDED' });
+    loanId = reply.body.data.loanId;
+
+    const applications = await borrower<Array<{ status: string; loanId: string }>>(
+      'GET',
+      '/api/v1/lending/app/applications',
+    );
+    expect(applications.body.data[0]).toMatchObject({ loanId });
+  });
+
+  it('shows the loan on the home screen and in detail', async () => {
+    const home = await borrower<{ loans: Array<{ id: string; providerId: string }> }>(
+      'GET',
+      '/api/v1/lending/app/home',
+    );
+    expect(home.status, JSON.stringify(home.body.error)).toBe(200);
+    expect(home.body.data.loans.find((l) => l.id === loanId)?.providerId).toBe(providerId);
+
+    const detail = await borrower<{
+      loan: { status: string; principal: number; outstanding: { principal: number; fee: number } };
+      repayments: unknown[];
+    }>('GET', `/api/v1/lending/app/loans/${loanId}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.data.loan).toMatchObject({ status: 'ACTIVE', principal: 1_000_000 });
+    expect(detail.body.data.loan.outstanding).toMatchObject({ principal: 1_000_000, fee: 20_000 });
+    expect(detail.body.data.repayments).toEqual([]);
+  });
+
+  it('applies a test repayment fee first and records the receipt', async () => {
+    const reply = await borrower<{ transactionId: string; status: string; receiptNo: string }>(
+      'POST',
+      `/api/v1/lending/app/loans/${loanId}/repay`,
+      { amount: '300' },
+    );
+    expect(reply.status, JSON.stringify(reply.body.error)).toBe(200);
+    expect(reply.body.data.status).toBe('COMPLETED');
+
+    const payment = await borrower<{ status: string; receiptNo: string }>(
+      'GET',
+      `/api/v1/lending/app/payments/${reply.body.data.transactionId}`,
+    );
+    expect(payment.body.data).toMatchObject({ status: 'COMPLETED', receiptNo: reply.body.data.receiptNo });
+
+    const detail = await borrower<{
+      loan: { outstanding: { fee: number; principal: number } };
+      repayments: Array<{ amount: number; fee: number; channel: string }>;
+    }>('GET', `/api/v1/lending/app/loans/${loanId}`);
+    expect(detail.body.data.repayments[0]).toMatchObject({ amount: 30_000, channel: 'TEST' });
+    expect(detail.body.data.loan.outstanding.fee).toBe(0);
+  });
+
+  it('refuses another borrower’s loan as not found', async () => {
+    const reply = await borrower('GET', '/api/v1/lending/app/loans/does-not-exist');
+    expect(reply.status).toBe(404);
+  });
+
+  it('keeps the provider ledger balanced', async () => {
+    const checks = await admin.get<Array<{ ok: boolean; check: string }>>(
+      `/api/v1/lending/accounting/verification?providerId=${providerId}`,
+    );
+    expect(checks.body.data.filter((c) => !c.ok)).toEqual([]);
+  });
+});
+
+describe('signing out', () => {
+  it('tells the BFF to drop its cookie', async () => {
+    const reply = await borrower('POST', '/api/v1/lending/app/auth/logout');
+    expect(reply.status).toBe(200);
+    expect(reply.body.meta?.borrowerSession).toBeNull();
+  });
+});

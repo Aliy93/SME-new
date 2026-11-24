@@ -1,0 +1,43 @@
+# Local development infrastructure (SQL Server + Redis).
+# Usage (from backend/):  docker compose up -d
+# Not needed when a SQL Server already runs on this machine: point DATABASE_URL at it.
+name: sme-lending
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: sme-lending-sqlserver
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: 'Y'
+      MSSQL_PID: Developer
+      # Development only. DATABASE_URL in .env must carry the same password.
+      MSSQL_SA_PASSWORD: 'User@123456'
+    ports:
+      - '1433:1433'
+    volumes:
+      - sme-lending-sqlserver-data:/var/opt/mssql
+    healthcheck:
+      test: ['CMD-SHELL', "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P 'User@123456' -Q 'SELECT 1' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:8-alpine
+    container_name: sme-lending-redis
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes']
+    ports:
+      - '6379:6379'
+    volumes:
+      - sme-lending-redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  sme-lending-sqlserver-data:
+  sme-lending-redis-data:

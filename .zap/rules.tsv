@@ -1,0 +1,29 @@
+# OWASP ZAP rule overrides for the DAST baseline scan.
+#
+# Format: <rule id><TAB><IGNORE|INFO|WARN|FAIL><TAB><comment>
+# Columns are TAB separated. Lines starting with # are ignored.
+#
+# The dast job is a blocking gate, so every rule left at WARN or FAIL
+# will fail the pipeline. Only IGNORE a rule when it is genuinely not
+# an issue for this app, and record why. INFO keeps an accepted risk
+# in every report without failing the job.
+#
+# Everything else the first baseline scan (2026-10-19) reported is fixed in
+# code rather than waived here:
+#   - forms submit with POST (frontend/src/shared/ui/form.tsx, wizard.tsx and
+#     features/auth/components/mfa-form.tsx). The sign-in form had no method,
+#     so a submission before hydration was a GET with the password in the URL.
+#   - Cross-Origin-Embedder-Policy joins the security response headers
+#     (frontend/src/infrastructure/security/security-headers.ts), and /api
+#     answers with Cache-Control: no-store (frontend/next.config.ts).
+# The nonce-based Content-Security-Policy is set in frontend/src/proxy.ts.
+#
+# Full rule list: https://www.zaproxy.org/docs/alerts/
+
+10010	IGNORE	Cookie No HttpOnly Flag - only appcore.csrf, the double-submit CSRF token, which the app's own JavaScript must read to echo it in X-CSRF-Token. It is HMAC-signed with CSRF_SECRET, SameSite=Strict and Secure in production, and grants nothing on its own. The session cookie is httpOnly.
+10019	IGNORE	Content-Type Header Missing - raised only on bodiless 307 redirects (a signed-out request sent to /login). Without a body there is nothing for a browser to sniff; every response with a body sends Content-Type and X-Content-Type-Options: nosniff.
+10049	IGNORE	Storable and Non-Storable Content - pages and /api both send no-store, so what is left cacheable is the immutable /_next/static build output, which carries no user data.
+10055	INFO	CSP: style-src unsafe-inline - kept on purpose (security-headers.ts): server-rendered style attributes (progress bars, charts, Radix positioning) need it, and a nonce cannot authorize a style attribute. script-src stays nonce-only with strict-dynamic, so injected markup still cannot run code. Revisit if inline styles move to classes.
+10111	IGNORE	Authentication Request Identified - informational: ZAP reports that it found the sign-in request, to help configure an authenticated scan. Not a vulnerability.
+10112	IGNORE	Session Management Response Identified - informational: ZAP reports that it found a cookie that looks like a session token (appcore.csrf, see 10010). Not a vulnerability.
+10202	IGNORE	Absence of Anti-CSRF Tokens - the forms carry no token in their markup by design. While the app runs they never submit natively: JavaScript sends each request to a /api route, and the route wrapper (features/auth/api/api-route.ts) rejects a state-changing call unless its Origin matches and X-CSRF-Token matches the signed appcore.csrf cookie. A native POST (no JavaScript) reaches the page itself, which only renders. There are no Server Actions.

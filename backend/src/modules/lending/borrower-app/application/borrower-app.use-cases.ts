@@ -1,0 +1,259 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ApiError } from '#modules/lending/domain/errors.js';
+import { parseDocumentSnapshot } from '#modules/lending/domain/document-requirements.js';
+import type { Cents } from '#modules/lending/domain/money.js';
+import { LendingEnvironment } from '#modules/lending/kernel/application/lending-environment.js';
+import { LendingSettings } from '#modules/lending/kernel/application/lending-settings.js';
+import { BorrowerBanking } from '#modules/lending/borrowers/application/bank-accounts.service.js';
+import {
+  BorrowerDocuments,
+  type DocumentSubmission,
+} from '#modules/lending/borrowers/application/borrower-documents.service.js';
+import { BorrowerIdentity } from '#modules/lending/borrowers/application/borrower-identity.service.js';
+import type { BorrowerRecord } from '#modules/lending/borrowers/domain/borrower.js';
+import { borrowerView } from '#modules/lending/borrowers/domain/document-checklist.js';
+import { ProductsUseCases } from '#modules/lending/catalogue/application/products.use-cases.js';
+import { PRODUCTS, TERMS, type ProductRepository, type TermsRepository } from '#modules/lending/catalogue/domain/catalogue.repositories.js';
+import { ApplicationsUseCases } from '#modules/lending/origination/application/applications.use-cases.js';
+import { REPAYMENTS, type RepaymentRepository } from '#modules/lending/servicing/application/ports/repayment.repository.js';
+import { WalletPayments } from '#modules/lending/servicing/application/wallet-payments.service.js';
+import { buildLoanView } from '#modules/lending/servicing/domain/loan-view.js';
+import { BORROWER_APP_QUERIES, type BorrowerAppQueries } from './ports/borrower-app-queries.port.js';
+
+export interface BorrowerSession {
+  borrower: BorrowerRecord;
+  isTest: boolean;
+  superAppToken: string;
+}
+
+/**
+ * The borrower app's API surface: everything is scoped to the borrower in
+ * the signed session. Composes the catalogue, borrowers, origination and
+ * servicing features; holds no rules of its own.
+ */
+@Injectable()
+export class BorrowerAppUseCases {
+  private readonly logger = new Logger('BorrowerApp');
+
+  constructor(
+    @Inject(BORROWER_APP_QUERIES) private readonly queries: BorrowerAppQueries,
+    @Inject(PRODUCTS) private readonly productRepository: ProductRepository,
+    @Inject(TERMS) private readonly terms: TermsRepository,
+    @Inject(REPAYMENTS) private readonly repayments: RepaymentRepository,
+    private readonly identity: BorrowerIdentity,
+    private readonly banking: BorrowerBanking,
+    private readonly documents: BorrowerDocuments,
+    private readonly catalogue: ProductsUseCases,
+    private readonly applications: ApplicationsUseCases,
+    private readonly payments: WalletPayments,
+    private readonly settings: LendingSettings,
+    private readonly environment: LendingEnvironment,
+  ) {}
+
+  /** What the sign-in screen and app chrome show (public). */
+  async branding() {
+    const [name, logo, supportPhone, currency] = await Promise.all([
+      this.settings.platformName(),
+      this.settings.platformLogo(),
+      this.settings.supportPhone(),
+      this.settings.currency(),
+    ]);
+    return {
+      name: name || 'SME Lending',
+      logo: logo || null,
+      supportPhone: supportPhone || null,
+      currency,
+      testLoginEnabled: this.environment.testLoginEnabled,
+    };
+  }
+
+  async me(s: BorrowerSession) {
+    const summary = await this.queries.loanSummary(s.borrower.id);
+    const openLoans = (summary.byStatus.ACTIVE ?? 0) + (summary.byStatus.PENDING_DISBURSEMENT ?? 0);
+    return {
+      phoneNumber: s.borrower.phoneNumber,
+      fullName: s.borrower.fullName,
+      isNpl: s.borrower.isNpl,
+      isTest: s.isTest,
+      openLoans,
+    };
+  }
+
+  /** The home screen: lenders, open loans, applications under review, accounts. */
+  async home(s: BorrowerSession) {
+    const numbers = await this.identity.phoneNumbers(s.borrower);
+    const [providers, loans, pending, accounts] = await Promise.all([
+      this.queries.providers(numbers),
+      this.queries.loans(s.borrower.id, { open: true, take: 50 }),
+      this.queries.applications(s.borrower.id, { status: 'SUBMITTED', take: 50 }),
+      this.banking.accounts(s.borrower.id),
+    ]);
+    const views = loans.map((row) => ({
+      ...buildLoanView(row.loan, row),
+      providerId: row.loan.providerId,
+    }));
+    return {
+      providers: providers.map((p) => ({ ...p, openLoans: views.filter((l) => l.providerId === p.id).length })),
+      loans: views,
+      pending: pending.map((a) => ({ id: a.id, productName: a.productName, providerId: a.providerId, amount: a.requestedAmount })),
+      accounts: accounts.map((a) => ({ accountNumber: a.accountNumber, accountName: a.accountName })),
+    };
+  }
+
+  async profile(s: BorrowerSession) {
+    const [accounts, summary, documents, supportPhone] = await Promise.all([
+      this.banking.accounts(s.borrower.id),
+      this.queries.loanSummary(s.borrower.id),
+      this.documents.profileChecklist(s.borrower.id),
+      this.settings.supportPhone(),
+    ]);
+    return {
+      accounts: accounts.map((a) => ({
+        accountNumber: a.accountNumber,
+        accountName: a.accountName,
+        source: a.source,
+        verifiedAt: a.verifiedAt,
+      })),
+      loansByStatus: summary.byStatus,
+      borrowed: summary.borrowed,
+      documents: documents.map(borrowerView),
+      supportPhone: supportPhone || null,
+    };
+  }
+
+  async productList(s: BorrowerSession) {
+    const numbers = await this.identity.phoneNumbers(s.borrower);
+    const products = await this.productRepository.visibleTo(numbers);
+    // Lenders in their display order (the query's), products by name within each.
+    const ordered = await this.queries.providers(numbers);
+    const rank = new Map(ordered.map((p, i) => [p.id, i]));
+    const providers = new Map(ordered.map((p) => [p.id, p]));
+    return products
+      .filter((p) => rank.has(p.providerId))
+      .sort((a, b) => (rank.get(a.providerId) ?? 0) - (rank.get(b.providerId) ?? 0) || a.name.localeCompare(b.name))
+      .map((p) => ({ product: p, provider: providers.get(p.providerId) ?? null }));
+  }
+
+  /** The decision and limit (the score breakdown is for staff), with what applying needs. */
+  async eligibility(s: BorrowerSession, productId: string) {
+    const result = await this.applications.check(s.borrower, productId);
+    const product = await this.productRepository.findById(productId);
+    const [terms, accepted, accounts, checklist] = await Promise.all([
+      product ? this.terms.active(product.providerId) : Promise.resolve(null),
+      this.queries.acceptedTerms(s.borrower.id),
+      this.banking.accounts(s.borrower.id),
+      // Asked only of a borrower who qualifies: nobody gathers papers for a loan they cannot have.
+      result.eligible && product
+        ? this.documents.productChecklist(s.borrower.id, {
+            id: product.id,
+            providerId: product.providerId,
+            documentTypeIds: product.definition().documentTypeIds,
+          })
+        : Promise.resolve([]),
+    ]);
+    return {
+      eligible: result.eligible,
+      reason: result.reason,
+      minAmount: result.minAmount,
+      maxAmount: result.maxAmount,
+      documents: checklist.map(borrowerView),
+      documentsReady: checklist.every((d) => d.satisfied),
+      terms: terms
+        ? { id: terms.id, version: terms.version, content: terms.content, alreadyAccepted: accepted.includes(terms.id) }
+        : null,
+      accounts: accounts.map((a) => ({ accountNumber: a.accountNumber, accountName: a.accountName })),
+    };
+  }
+
+  quote(productId: string, amount: Cents) {
+    return this.catalogue.quote(productId, amount, { activeOnly: true });
+  }
+
+  async providerCredit(s: BorrowerSession, providerId: string) {
+    const numbers = await this.identity.phoneNumbers(s.borrower);
+    if (!(await this.queries.providers(numbers)).some((p) => p.id === providerId)) {
+      throw new ApiError(404, 'Lender not found.');
+    }
+    return this.applications.providerCredit(s.borrower, providerId);
+  }
+
+  apply(s: BorrowerSession, input: { productId: string; amount: Cents; accountNumber: string; acceptedTermsId: string | null }) {
+    return this.applications.submit({ borrower: s.borrower, ...input });
+  }
+
+  applicationList(s: BorrowerSession) {
+    return this.queries.applications(s.borrower.id, { take: 50 });
+  }
+
+  async application(s: BorrowerSession, id: string) {
+    const application = await this.queries.application(s.borrower.id, id);
+    if (!application) throw new ApiError(404, 'Application not found.');
+    return {
+      ...application,
+      reviewNote: application.status === 'REJECTED' ? application.reviewNote : null,
+      // Which of their documents the decision relied on — names and versions, nothing more.
+      documents: parseDocumentSnapshot(application.documentSnapshot).map((d) => ({ name: d.name, version: d.version })),
+    };
+  }
+
+  cancel(s: BorrowerSession, id: string) {
+    return this.applications.cancel(id, s.borrower);
+  }
+
+  async loans(s: BorrowerSession) {
+    return (await this.queries.loans(s.borrower.id, { take: 50 })).map((row) => buildLoanView(row.loan, row));
+  }
+
+  async loan(s: BorrowerSession, loanId: string) {
+    const row = await this.queries.loan(s.borrower.id, loanId);
+    if (!row) throw new ApiError(404, 'Loan not found.');
+    return { view: buildLoanView(row.loan, row), repayments: await this.repayments.forLoan(row.loan.id) };
+  }
+
+  repay(s: BorrowerSession, loanId: string, amount: Cents) {
+    return this.payments.start({
+      borrower: s.borrower,
+      superAppToken: s.superAppToken,
+      isTest: s.isTest,
+      loanId,
+      amount,
+    });
+  }
+
+  async payment(s: BorrowerSession, transactionId: string) {
+    const payment = await this.queries.payment(s.borrower.id, transactionId);
+    if (!payment) throw new ApiError(404, 'Payment not found.');
+    return payment;
+  }
+
+  async documentList(s: BorrowerSession) {
+    return (await this.documents.profileChecklist(s.borrower.id)).map(borrowerView);
+  }
+
+  submitDocument(s: BorrowerSession, input: DocumentSubmission) {
+    return this.documents.submit(s.borrower, input);
+  }
+
+  accounts(s: BorrowerSession) {
+    return this.banking.accounts(s.borrower.id);
+  }
+
+  /**
+   * Refreshes the verified accounts, and the name on them, by the phone
+   * number in the session — never by a number the client sends.
+   */
+  async refreshAccounts(s: BorrowerSession, meta: { ipAddress: string | null; userAgent: string | null }) {
+    let lookup;
+    try {
+      lookup = await this.banking.lookup(s.borrower.phoneNumber);
+    } catch (error) {
+      this.logger.error({ err: error }, 'Account lookup failed');
+      throw new ApiError(502, 'We could not reach the bank to load your accounts. Please try again.');
+    }
+    const { fullName } = await this.banking.applyLookup(s.borrower, lookup, { reason: 'BORROWER_REFRESH', ...meta });
+    return {
+      fullName,
+      accounts: lookup.accounts.map((a) => ({ accountNumber: a.accountNumber, accountName: a.accountName })),
+    };
+  }
+}

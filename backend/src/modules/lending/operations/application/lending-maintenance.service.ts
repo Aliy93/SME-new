@@ -1,0 +1,127 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import type { Principal } from '#core/application/security/principal.js';
+import { businessHour, dayToIso, today } from '#modules/lending/domain/business-date.js';
+import { ApiError } from '#modules/lending/domain/errors.js';
+import { LendingAuditTrail } from '#modules/lending/kernel/application/lending-audit-trail.js';
+import { LendingSettings } from '#modules/lending/kernel/application/lending-settings.js';
+import { DAILY_CLAIMS, type DailyClaims } from '#modules/lending/kernel/application/ports/daily-claims.port.js';
+import { providerScopeOf } from '#modules/lending/kernel/application/staff-scope.js';
+import { BorrowerDocuments } from '#modules/lending/borrowers/application/borrower-documents.service.js';
+import { Disbursements, type QueueRunResult } from '#modules/lending/origination/application/disbursements.service.js';
+import { LoanBook, type AccrualBatchResult } from '#modules/lending/servicing/application/loan-book.service.js';
+import { ServicingUseCases } from '#modules/lending/servicing/application/servicing.use-cases.js';
+import { WalletPayments } from '#modules/lending/servicing/application/wallet-payments.service.js';
+
+export interface MaintenanceSummary {
+  businessDate: string;
+  expiredPayments: number;
+  disbursements: QueueRunResult | null;
+  accrual: { processed: number; posted: number; failed: number; nplFlagged: number } | null;
+  reminders: number | null;
+  documentReminders: number | null;
+  skipped?: string;
+}
+
+/**
+ * One maintenance pass. Every step is idempotent, so a missed run is caught
+ * up by the next one and two drivers running at once do no harm:
+ *
+ *  - wallet payments nobody confirmed are marked expired;
+ *  - queued disbursements are sent, and interrupted ones flagged for review;
+ *  - every active loan is accrued to today (a no-op after the first run of the day);
+ *  - due-date and document-expiry reminders go out once per business day, from the configured hour.
+ *
+ * Driven by AppCore's job scheduler (LENDING_MAINTENANCE_JOB), the cron
+ * endpoint, or the `lending:worker` CLI command.
+ */
+@Injectable()
+export class LendingMaintenance {
+  private readonly logger = new Logger('LendingMaintenance');
+  private running = false;
+
+  constructor(
+    @Inject(DAILY_CLAIMS) private readonly claims: DailyClaims,
+    private readonly payments: WalletPayments,
+    private readonly disbursements: Disbursements,
+    private readonly book: LoanBook,
+    private readonly servicing: ServicingUseCases,
+    private readonly documents: BorrowerDocuments,
+    private readonly settings: LendingSettings,
+    private readonly audit: LendingAuditTrail,
+  ) {}
+
+  async run(): Promise<MaintenanceSummary> {
+    const day = today();
+    const summary: MaintenanceSummary = {
+      businessDate: dayToIso(day),
+      expiredPayments: 0,
+      disbursements: null,
+      accrual: null,
+      reminders: null,
+      documentReminders: null,
+    };
+    if (this.running) return { ...summary, skipped: 'A maintenance pass is already running in this process.' };
+    this.running = true;
+
+    try {
+      summary.expiredPayments = await this.payments.expireStale();
+      summary.disbursements = await this.disbursements.processQueue();
+
+      const accrual = await this.book.accrueAll({ toDay: day });
+      summary.accrual = {
+        processed: accrual.processed,
+        posted: accrual.posted,
+        failed: accrual.failed,
+        nplFlagged: accrual.nplFlagged,
+      };
+      if (accrual.failed > 0) {
+        this.logger.error({ errors: accrual.errors.slice(0, 20) }, 'Accrual failures');
+      }
+
+      // The day's claim is taken only once the send hour has come, so a pass just
+      // after midnight cannot spend it and text borrowers in the night.
+      const reminderHour = (await this.settings.reminderHour()) || 0;
+      if (businessHour() >= reminderHour && (await this.claims.claim('reminders', day))) {
+        summary.reminders = await this.servicing.sendDueReminders(day);
+      }
+      if (businessHour() >= reminderHour && (await this.claims.claim('documentReminders', day))) {
+        summary.documentReminders = await this.documents.sendExpiryReminders(day);
+      }
+
+      const changed =
+        summary.expiredPayments > 0 ||
+        (summary.disbursements?.attempted ?? 0) > 0 ||
+        (summary.disbursements?.markedUnknown ?? 0) > 0 ||
+        (summary.accrual?.processed ?? 0) > 0 ||
+        (summary.reminders ?? 0) > 0 ||
+        (summary.documentReminders ?? 0) > 0;
+      if (changed) {
+        await this.audit.record({
+          actorId: 'SYSTEM',
+          actorType: 'SYSTEM',
+          action: 'MAINTENANCE_RUN',
+          details: { ...summary, accrualErrors: accrual.errors.slice(0, 20) },
+        });
+      }
+      return summary;
+    } finally {
+      this.running = false;
+    }
+  }
+
+  /** Platform finance staff accrue the whole book by hand (audited). */
+  async accrueAs(principal: Principal): Promise<AccrualBatchResult> {
+    if (providerScopeOf(principal)) {
+      throw new ApiError(403, 'Only platform finance staff can run the accrual batch.');
+    }
+    const result = await this.book.accrueAll();
+    const trimmed = { ...result, errors: result.errors.slice(0, 20) };
+    await this.audit.record({
+      actorId: principal.userId,
+      actorName: principal.username,
+      action: 'ACCRUAL_BATCH_RUN',
+      details: trimmed,
+    });
+    return trimmed;
+  }
+}

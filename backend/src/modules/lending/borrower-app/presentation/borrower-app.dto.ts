@@ -1,0 +1,234 @@
+import { z } from 'zod';
+import { apiSchema, isoDateTime } from '#core/presentation/openapi/api-schema.js';
+import { LoanViewSchema } from '#modules/lending/servicing/presentation/servicing.dto.js';
+import { amountText, LendingId } from '#modules/lending/kernel/presentation/lending-dto.js';
+
+const Money = z.int();
+
+export const BrandingDto = apiSchema(
+  'LendingBranding',
+  z.object({
+    name: z.string(),
+    logo: z.string().nullable(),
+    supportPhone: z.string().nullable(),
+    currency: z.string(),
+    testLoginEnabled: z.boolean(),
+  }),
+);
+
+export const SignInDto = apiSchema(
+  'LendingBorrowerSignIn',
+  z.object({ isNew: z.boolean(), isTest: z.boolean(), expiresAt: isoDateTime() }),
+);
+
+export const MeDto = apiSchema(
+  'LendingBorrowerMe',
+  z.object({
+    phoneNumber: z.string(),
+    fullName: z.string().nullable(),
+    isNpl: z.boolean(),
+    isTest: z.boolean(),
+    openLoans: z.int(),
+  }),
+);
+
+const AccountSchema = z.object({ accountNumber: z.string(), accountName: z.string().nullable() });
+
+const DocumentItemSchema = z.object({
+  typeId: z.string(),
+  name: z.string(),
+  description: z.string(),
+  kind: z.string(),
+  requiresExpiry: z.boolean(),
+  providerName: z.string().nullable(),
+  status: z.string(),
+  satisfied: z.boolean(),
+  approved: z
+    .object({ fileName: z.string().nullable(), value: z.string().nullable(), expiresOn: z.string().nullable() })
+    .nullable(),
+  pending: z
+    .object({
+      fileName: z.string().nullable(),
+      value: z.string().nullable(),
+      expiresOn: z.string().nullable(),
+      submittedAt: z.string(),
+    })
+    .nullable(),
+  rejected: z.object({ reason: z.string().nullable() }).nullable(),
+});
+
+export const HomeDto = apiSchema(
+  'LendingBorrowerHome',
+  z.object({
+    providers: z.array(
+      z.object({ id: z.string(), name: z.string(), colorHex: z.string(), icon: z.string(), openLoans: z.int() }),
+    ),
+    loans: z.array(LoanViewSchema.extend({ providerId: z.string() })),
+    pending: z.array(z.object({ id: z.string(), productName: z.string(), providerId: z.string(), amount: Money })),
+    accounts: z.array(AccountSchema),
+  }),
+);
+
+export const ProfileDto = apiSchema(
+  'LendingBorrowerProfile',
+  z.object({
+    accounts: z.array(AccountSchema.extend({ source: z.string(), verifiedAt: isoDateTime() })),
+    loansByStatus: z.record(z.string(), z.int()),
+    borrowed: Money,
+    documents: z.array(DocumentItemSchema),
+    supportPhone: z.string().nullable(),
+  }),
+);
+
+export const BorrowerProductDto = apiSchema(
+  'LendingBorrowerProduct',
+  z.object({
+    id: z.string(),
+    code: z.string(),
+    name: z.string(),
+    description: z.string(),
+    providerId: z.string(),
+    providerName: z.string(),
+    providerColor: z.string(),
+    providerIcon: z.string(),
+    minAmount: Money,
+    maxAmount: Money,
+    durationDays: z.int(),
+    installmentCount: z.int(),
+    serviceFee: z.string(),
+    interest: z.string(),
+    hasPenalties: z.boolean(),
+    requiresReview: z.boolean(),
+  }),
+);
+
+export const BorrowerEligibilityDto = apiSchema(
+  'LendingBorrowerEligibility',
+  z.object({
+    eligible: z.boolean(),
+    reason: z.string(),
+    minAmount: Money,
+    maxAmount: Money,
+    documents: z.array(DocumentItemSchema),
+    documentsReady: z.boolean(),
+    terms: z
+      .object({ id: z.string(), version: z.int(), content: z.string(), alreadyAccepted: z.boolean() })
+      .nullable(),
+    accounts: z.array(AccountSchema),
+  }),
+);
+
+export const ProviderCreditDto = apiSchema(
+  'LendingProviderCredit',
+  z.object({
+    providerId: z.string(),
+    currency: z.string(),
+    maxLimit: Money,
+    available: Money,
+    committed: Money,
+    offers: z.array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        description: z.string(),
+        minAmount: Money,
+        maxAmount: Money,
+        durationDays: z.int(),
+        installmentCount: z.int(),
+        serviceFee: z.string(),
+        interest: z.string(),
+        penalties: z.array(z.string()),
+        requiresReview: z.boolean(),
+        ceiling: Money,
+        available: Money,
+        floor: Money,
+        eligible: z.boolean(),
+        reason: z.string(),
+        committed: Money,
+        documentsNeeded: z.int(),
+        documentsWaiting: z.int(),
+      }),
+    ),
+  }),
+);
+
+export const SubmittedDto = apiSchema(
+  'LendingApplicationSubmitted',
+  z.object({
+    applicationId: z.string(),
+    applicationNo: z.string(),
+    status: z.string(),
+    loanId: z.string().nullable(),
+    disbursement: z.string().nullable(),
+  }),
+);
+
+export const BorrowerApplicationDto = apiSchema(
+  'LendingBorrowerApplication',
+  z.object({
+    id: z.string(),
+    applicationNo: z.string(),
+    productName: z.string(),
+    providerName: z.string(),
+    requestedAmount: Money,
+    approvedAmount: Money.nullable(),
+    status: z.string(),
+    reviewNote: z.string().nullable(),
+    loanId: z.string().nullable(),
+    documents: z.array(z.object({ name: z.string(), version: z.int() })),
+    createdAt: isoDateTime(),
+  }),
+);
+
+export const BorrowerLoanDto = apiSchema('LendingBorrowerLoan', LoanViewSchema);
+
+export const RepayStartedDto = apiSchema(
+  'LendingRepaymentStarted',
+  z.object({
+    transactionId: z.string(),
+    status: z.string(),
+    paymentToken: z.string().nullable(),
+    receiptNo: z.string().nullable(),
+  }),
+);
+
+export const PaymentStatusDto = apiSchema(
+  'LendingPaymentStatus',
+  z.object({ status: z.string(), loanId: z.string(), receiptNo: z.string().nullable() }),
+);
+
+export const DocumentItemDto = apiSchema('LendingBorrowerDocumentItem', DocumentItemSchema);
+
+export const DocumentSubmittedDto = apiSchema(
+  'LendingDocumentSubmitted',
+  z.object({ id: z.string(), version: z.int(), replacesApproved: z.boolean() }),
+);
+
+export const AccountsRefreshedDto = apiSchema(
+  'LendingAccountsRefreshed',
+  z.object({ fullName: z.string().nullable(), accounts: z.array(AccountSchema) }),
+);
+
+// ── Requests ─────────────────────────────────────────────────────────────────
+
+export const ConnectSchema = z.strictObject({ superAppToken: z.string().trim().max(8000).optional() });
+export const TestLoginSchema = z.strictObject({
+  phone: z.string().trim().max(20),
+  fullName: z.string().trim().max(100).optional(),
+});
+export const AmountSchema = z.strictObject({ amount: amountText });
+export const ApplySchema = z.strictObject({
+  productId: LendingId,
+  amount: amountText,
+  accountNumber: z.string().trim().min(1, 'Choose the account to receive the loan.').max(34),
+  acceptedTermsId: LendingId.nullish(),
+});
+export const DocumentUploadSchema = z.strictObject({
+  documentTypeId: LendingId,
+  file: z
+    .object({ name: z.string().trim().min(1).max(255), content: z.string().max(8_000_000) })
+    .transform((f) => ({ name: f.name, bytes: new Uint8Array(Buffer.from(f.content, 'base64')) }))
+    .nullish(),
+  value: z.string().max(1000).nullish(),
+  expiresOn: z.string().trim().max(10).nullish(),
+});

@@ -1,0 +1,19 @@
+# OWASP ZAP rule overrides for the dast_api scan of the backend API.
+#
+# Format: <rule id><TAB><IGNORE|INFO|WARN|FAIL><TAB><comment>
+# Columns are TAB separated. Lines starting with # are ignored.
+#
+# The dast_api job is a blocking gate, so every rule left at WARN or FAIL
+# fails the pipeline. Only IGNORE a rule when it genuinely does not apply to
+# this API, and record why. Fix the API wherever possible instead.
+#
+# No overrides so far. The first scan (2026-10-19: 245 URLs from
+# contracts/openapi.json) passed 119 rules after two fixes in
+# backend/src/bootstrap/setup-app.ts, both covered by the API tests:
+#   - rule 100001 caught paths outside /api (/, /health, the cloud metadata
+#     URLs ZAP probes) answering with Express' HTML "Cannot GET" page, which
+#     names the framework. They now get the JSON error envelope (404).
+#   - rule 90004 caught Cross-Origin-Resource-Policy: same-site. Browsers never
+#     load anything from the backend, so it is now same-origin.
+#
+# Full rule list: https://www.zaproxy.org/docs/alerts/

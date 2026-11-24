@@ -1,0 +1,29 @@
+{
+  "lending": {
+    "nav": {
+      "sections": {
+        "operations": "Operations",
+        "setup": "Lending setup",
+        "finance": "Finance",
+        "governance": "Lending governance"
+      },
+      "dashboard": "Lending dashboard",
+      "applications": "Applications",
+      "loans": "Loans",
+      "disbursements": "Disbursements",
+      "repayments": "Repayments",
+      "borrowers": "Borrowers",
+      "documents": "Documents",
+      "notifications": "SMS notifications",
+      "providers": "Providers",
+      "products": "Products",
+      "creditScoring": "Credit scoring",
+      "documentTypes": "Document types",
+      "taxes": "Taxes",
+      "accounting": "Accounting",
+      "reports": "Reports",
+      "approvals": "Change requests",
+      "settings": "Lending settings"
+    }
+  }
+}

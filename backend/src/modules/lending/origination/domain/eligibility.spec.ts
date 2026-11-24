@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildFeatures,
+  decideEligibility,
+  NOT_ON_LIST_MESSAGE,
+  type EligibilityFacts,
+  type ProductFacts,
+} from './eligibility.js';
+
+const product = (extra: Partial<ProductFacts> = {}): ProductFacts => ({
+  id: 'prod-1',
+  name: 'Working capital',
+  providerId: 'prov-1',
+  available: true,
+  minAmount: 100_000,
+  maxAmount: 5_000_000,
+  allowConcurrentLoans: false,
+  requiresScoring: false,
+  eligibilityListId: null,
+  eligibilityFilter: null,
+  cycleUnreadable: false,
+  cycle: null,
+  tiers: [],
+  ...extra,
+});
+
+const facts = (extra: Partial<EligibilityFacts> = {}): EligibilityFacts => ({
+  product: product(),
+  settings: { applicationsEnabled: true, refuseAfterWriteOff: true, maxOpenLoans: 3 },
+  borrower: { status: 'ACTIVE', isNpl: false },
+  writtenOffLoans: 0,
+  onList: null,
+  openLoans: [],
+  pendingApplications: [],
+  features: buildFeatures([], {}, []),
+  scoringModel: [],
+  ...extra,
+});
+
+describe('decideEligibility', () => {
+  it('offers the product maximum, in whole currency units, to a clean borrower', () => {
+    const result = decideEligibility(facts());
+    expect(result).toMatchObject({ eligible: true, maxAmount: 5_000_000, minAmount: 100_000 });
+  });
+
+  it('refuses in SME order: product, pause, status, NPL, write-off, list', () => {
+    expect(decideEligibility(facts({ product: product({ available: false }) })).reason).toMatch(/not available/);
+    expect(
+      decideEligibility(facts({ settings: { applicationsEnabled: false, refuseAfterWriteOff: true, maxOpenLoans: 3 } })).reason,
+    ).toMatch(/paused/);
+    expect(decideEligibility(facts({ borrower: { status: 'BLOCKED', isNpl: false } })).reason).toMatch(/cannot apply/);
+    expect(decideEligibility(facts({ borrower: { status: 'ACTIVE', isNpl: true } })).reason).toMatch(/seriously overdue/);
+    expect(decideEligibility(facts({ writtenOffLoans: 1 })).reason).toMatch(/not repaid/);
+    expect(
+      decideEligibility(facts({ product: product({ eligibilityListId: 'l1' }), onList: false })).reason,
+    ).toBe(NOT_ON_LIST_MESSAGE);
+  });
+
+  it('counts principal still owed to the provider and applications awaiting review against the limit', () => {
+    const result = decideEligibility(
+      facts({
+        product: product({ allowConcurrentLoans: true }),
+        openLoans: [
+          {
+            productId: 'other',
+            providerId: 'prov-1',
+            status: 'ACTIVE',
+            principalAmount: 3_000_000,
+            principalOutstanding: 2_000_000,
+            productName: 'Other',
+            allowConcurrentLoans: true,
+          },
+        ],
+        pendingApplications: [{ productId: 'third', providerId: 'prov-1', requestedAmount: 1_000_050 }],
+      }),
+    );
+    // 5,000,000 − 2,000,000 − 1,000,050, floored to whole units.
+    expect(result).toMatchObject({ eligible: true, maxAmount: 1_999_900 });
+    expect(result.limits.outstandingWithProvider).toBe(3_000_050);
+  });
+
+  it('refuses a second loan alongside one that does not allow concurrency', () => {
+    const result = decideEligibility(
+      facts({
+        product: product({ allowConcurrentLoans: true }),
+        openLoans: [
+          {
+            productId: 'excl',
+            providerId: 'prov-2',
+            status: 'ACTIVE',
+            principalAmount: 100_000,
+            principalOutstanding: 100_000,
+            productName: 'Exclusive',
+            allowConcurrentLoans: false,
+          },
+        ],
+      }),
+    );
+    expect(result.reason).toBe('Your Exclusive loan must be repaid before you take another loan.');
+  });
+
+  it('caps by the score tier and refuses without the bank figures a model needs', () => {
+    const scored = product({
+      requiresScoring: true,
+      tiers: [
+        { minScore: 0, maxScore: 49, maxAmount: '1000' },
+        { minScore: 50, maxScore: 100, maxAmount: '20000' },
+      ],
+    });
+    const model = [
+      { name: 'Income', weight: 100, rules: [{ field: 'netMonthlyIncome', operator: '>=' as const, value: '5000', score: 60 }] },
+    ];
+    const withBank = decideEligibility(
+      facts({ product: scored, scoringModel: model, features: buildFeatures([], { netMonthlyIncome: 9000 }, []) }),
+    );
+    expect(withBank).toMatchObject({ eligible: true, score: 60, maxAmount: 2_000_000 });
+    const withoutBank = decideEligibility(
+      facts({ product: scored, scoringModel: model, features: buildFeatures([], null, []) }),
+    );
+    expect(withoutBank.reason).toMatch(/could not check your bank records/);
+  });
+
+  it('applies the loan cycle percentage of the cap', () => {
+    const cycled = product({
+      cycle: {
+        enabled: true,
+        metric: 'PAID_OFF_LOANS',
+        lateSetsBack: false,
+        cycles: [0, 2],
+        grades: [{ label: 'All', minScore: 0, percents: [50, 100] }],
+      },
+    });
+    expect(decideEligibility(facts({ product: cycled })).maxAmount).toBe(2_500_000);
+  });
+});

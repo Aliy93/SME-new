@@ -1,0 +1,106 @@
+'use client';
+
+import { useLendingAction, useLendingData } from '../hooks/lending-api';
+
+/**
+ * The borrower app's data (component → hook → /api/app → NestJS /lending/app).
+ * The borrower is whoever the sealed cookie names; nothing here carries a
+ * borrower id.
+ */
+
+const seg = encodeURIComponent;
+const B = { borrower: true } as const;
+
+export const useBranding = () =>
+  useLendingData<'GET /lending/app/branding'>('/branding', undefined, {
+    ...B,
+    staleTime: 10 * 60_000,
+  });
+export const useMe = () => useLendingData<'GET /lending/app/me'>('/me', undefined, B);
+export const useHome = () => useLendingData<'GET /lending/app/home'>('/home', undefined, B);
+export const useProfile = () =>
+  useLendingData<'GET /lending/app/profile'>('/profile', undefined, B);
+export const useProviderCredit = (providerId: string) =>
+  useLendingData<'GET /lending/app/providers/{id}/credit'>(
+    `/providers/${seg(providerId)}/credit`,
+    undefined,
+    {
+      ...B,
+      enabled: !!providerId,
+      staleTime: 60_000,
+    },
+  );
+export const useEligibility = (productId: string) =>
+  useLendingData<'GET /lending/app/products/{id}/eligibility'>(
+    `/products/${seg(productId)}/eligibility`,
+    undefined,
+    B,
+  );
+export const useBorrowerLoans = () =>
+  useLendingData<'GET /lending/app/loans'>('/loans', undefined, B);
+export const useBorrowerLoan = (id: string) =>
+  useLendingData<'GET /lending/app/loans/{id}'>(`/loans/${seg(id)}`, undefined, B);
+export const useBorrowerApplications = () =>
+  useLendingData<'GET /lending/app/applications'>('/applications', undefined, B);
+export const useBorrowerApplication = (id: string) =>
+  useLendingData<'GET /lending/app/applications/{id}'>(`/applications/${seg(id)}`, undefined, B);
+export const useBorrowerDocumentList = () =>
+  useLendingData<'GET /lending/app/documents'>('/documents', undefined, B);
+export const useBorrowerAccounts = () =>
+  useLendingData<'GET /lending/app/accounts'>('/accounts', undefined, B);
+export const usePaymentStatus = (transactionId: string | null) =>
+  useLendingData<'GET /lending/app/payments/{transactionId}'>(
+    `/payments/${seg(transactionId ?? '')}`,
+    undefined,
+    {
+      ...B,
+      enabled: !!transactionId,
+      refetchInterval: 2_000,
+      background: true,
+    },
+  );
+
+export const useConnect = () =>
+  useLendingAction<'POST /lending/app/auth/connect', { superAppToken: string }>(
+    (body) => ({ path: '/auth/connect', body }),
+    B,
+  );
+export const useTestLogin = () =>
+  useLendingAction<'POST /lending/app/auth/test-login', { phone: string; fullName?: string }>(
+    (body) => ({ path: '/auth/test-login', body }),
+    B,
+  );
+export const useLogout = () =>
+  useLendingAction<'POST /lending/app/auth/logout'>(() => ({ path: '/auth/logout' }), B);
+export const useQuote = () =>
+  useLendingAction<'POST /lending/app/products/{id}/quote', { productId: string; amount: string }>(
+    ({ productId, amount }) => ({ path: `/products/${seg(productId)}/quote`, body: { amount } }),
+    { ...B, invalidates: false },
+  );
+export const useApply = () =>
+  useLendingAction<
+    'POST /lending/app/applications',
+    { productId: string; amount: string; accountNumber: string; acceptedTermsId: string | null }
+  >((body) => ({ path: '/applications', body }), B);
+export const useCancelApplication = () =>
+  useLendingAction<'DELETE /lending/app/applications/{id}', string>(
+    (id) => ({ path: `/applications/${seg(id)}`, method: 'DELETE' }),
+    B,
+  );
+export const useRepay = () =>
+  useLendingAction<'POST /lending/app/loans/{id}/repay', { loanId: string; amount: string }>(
+    ({ loanId, amount }) => ({ path: `/loans/${seg(loanId)}/repay`, body: { amount } }),
+    B,
+  );
+export const useSubmitDocument = () =>
+  useLendingAction<
+    'POST /lending/app/documents',
+    {
+      documentTypeId: string;
+      file?: { name: string; content: string } | null;
+      value?: string | null;
+      expiresOn?: string | null;
+    }
+  >((body) => ({ path: '/documents', body }), B);
+export const useRefreshAccounts = () =>
+  useLendingAction<'POST /lending/app/accounts/refresh'>(() => ({ path: '/accounts/refresh' }), B);

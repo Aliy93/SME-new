@@ -1,0 +1,76 @@
+import type { Cents } from '#modules/lending/domain/money.js';
+
+export interface DisbursementAttemptRecord {
+  id: string;
+  loanId: string;
+  attemptNo: number;
+  status: string;
+  requestId: string;
+  creditAccount: string;
+  amount: Cents;
+  providerCode: string;
+  cbsReference: string | null;
+  httpStatus: number | null;
+  responseBody: string | null;
+  errorMessage: string | null;
+  createdAt: Date;
+  completedAt: Date | null;
+}
+
+export interface AttemptOutcome {
+  reference?: string | null;
+  httpStatus?: number | null;
+  responseBody?: string | null;
+  errorMessage?: string | null;
+  note?: string | null;
+}
+
+export interface DisbursementQueueRow extends DisbursementAttemptRecord {
+  loan: {
+    id: string;
+    loanNumber: string;
+    status: string;
+    maturityDate: Date | null;
+    borrower: { fullName: string | null; phoneNumber: string };
+    provider: { name: string; fundingAccountNo: string | null };
+  };
+}
+
+/**
+ * Disbursement attempts: one per instruction to core banking. Claimed
+ * PENDING → SENT before the call, so two workers never send a loan twice.
+ */
+export interface DisbursementAttemptRepository {
+  create(attempt: {
+    loanId: string;
+    attemptNo: number;
+    requestId: string;
+    creditAccount: string;
+    amount: Cents;
+    providerCode: string;
+  }): Promise<DisbursementAttemptRecord>;
+  find(id: string): Promise<DisbursementAttemptRecord | null>;
+  latestPending(loanId: string): Promise<DisbursementAttemptRecord | null>;
+  /** PENDING → SENT; false when another worker claimed it. */
+  claim(id: string): Promise<boolean>;
+  /** Final outcome (SUCCEEDED or FAILED), with what core banking said. */
+  complete(
+    id: string,
+    status: 'SUCCEEDED' | 'FAILED',
+    outcome: AttemptOutcome,
+    resolvedById: string | null,
+  ): Promise<void>;
+  /** The outcome is not known (timeout, 5xx, a booking failure after the bank paid). */
+  markUnknown(id: string, outcome: AttemptOutcome): Promise<void>;
+  /** SENT attempts older than `before` were interrupted mid-call: UNKNOWN. Returns how many. */
+  staleSentToUnknown(before: Date, message: string): Promise<number>;
+  /** Loans with a queued attempt, oldest first. */
+  queuedLoanIds(limit: number): Promise<string[]>;
+  page(
+    filter: { providerId: string | null; status?: string },
+    page: number,
+    pageSize: number,
+  ): Promise<{ rows: DisbursementQueueRow[]; total: number; counts: Record<string, number> }>;
+}
+
+export const DISBURSEMENT_ATTEMPTS = Symbol('DisbursementAttemptRepository');

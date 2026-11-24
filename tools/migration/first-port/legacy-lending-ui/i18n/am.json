@@ -1,0 +1,29 @@
+{
+  "lending": {
+    "nav": {
+      "sections": {
+        "operations": "ኦፕሬሽን",
+        "setup": "የብድር ዝግጅት",
+        "finance": "ፋይናንስ",
+        "governance": "የብድር አስተዳደር"
+      },
+      "dashboard": "የብድር ዳሽቦርድ",
+      "applications": "ማመልከቻዎች",
+      "loans": "ብድሮች",
+      "disbursements": "ክፍያዎች",
+      "repayments": "ተመላሾች",
+      "borrowers": "ተበዳሪዎች",
+      "documents": "ሰነዶች",
+      "notifications": "የኤስኤምኤስ ማሳወቂያዎች",
+      "providers": "አበዳሪዎች",
+      "products": "የብድር ዓይነቶች",
+      "creditScoring": "የብድር ነጥብ",
+      "documentTypes": "የሰነድ ዓይነቶች",
+      "taxes": "ግብሮች",
+      "accounting": "ሂሳብ",
+      "reports": "ሪፖርቶች",
+      "approvals": "የለውጥ ጥያቄዎች",
+      "settings": "የብድር ቅንብሮች"
+    }
+  }
+}

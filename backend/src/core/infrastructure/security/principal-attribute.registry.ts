@@ -1,0 +1,32 @@
+import { Injectable } from '@nestjs/common';
+import type {
+  PrincipalAttributeContributor,
+  PrincipalAttributes,
+} from '#core/application/ports/principal-attributes.port.js';
+
+/** In-process registry of attribute contributors (see the port). */
+@Injectable()
+export class PrincipalAttributeRegistry implements PrincipalAttributes {
+  private readonly contributors: PrincipalAttributeContributor[] = [];
+
+  register(contributor: PrincipalAttributeContributor): void {
+    const taken = new Set(this.contributors.flatMap((c) => c.keys));
+    const clash = contributor.keys.find((k) => taken.has(k) || k === 'branchCode');
+    if (clash) throw new Error(`Principal attribute "${clash}" is already contributed`);
+    this.contributors.push(contributor);
+  }
+
+  async resolve(userId: string): Promise<Record<string, string | null>> {
+    const parts = await Promise.all(
+      this.contributors.map(async (c) => {
+        const values = await c.resolve(userId);
+        return Object.fromEntries(c.keys.map((k) => [k, values[k] ?? null]));
+      }),
+    );
+    return Object.assign({}, ...parts) as Record<string, string | null>;
+  }
+
+  scopingKeys(): string[] {
+    return this.contributors.flatMap((c) => [...(c.scoping ?? [])]);
+  }
+}

@@ -1,0 +1,2155 @@
+# ============================================================
+# NIB APPCORE - GitLab CI/CD
+#
+# GitLab:
+#   http://cicdtesttwo.nibbank.com.et:8929
+#
+# Container Registry:
+#   https://cicdtesttwo.nibbank.com.et:5050
+#
+# Project:
+#   devops/appcore
+#
+# CI:
+#   - Build backend Docker image
+#   - Smoke-test backend
+#   - Build frontend Docker image
+#   - Smoke-test frontend
+#   - Push images to GitLab Container Registry
+#
+# Security:
+#   - SonarQube
+#   - GitLab SAST
+#   - npm audit
+#   - GitLab Secret Detection
+#   - Trivy Container Image Scan
+#   - OWASP ZAP DAST (frontend and backend API)
+#
+# CD:
+#   - Only staging branch deploys to staging
+#   - Staging server pulls the images of the commit it deploys
+#   - SQL Server is external (the existing SME database); Redis runs beside the app
+#
+# Setup, rollback and the reasoning behind each job:
+#   docs/ci-cd-recommendations.md
+# ============================================================
+
+# ============================================================
+# GITLAB SECURITY TEMPLATES
+# ============================================================
+
+include:
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+
+# ============================================================
+# IMAGE PINNING
+#
+# Every third-party image in this file is pinned to a version and a
+# digest (name:version@sha256:...). The digest is what gets pulled,
+# so a re-pushed or compromised tag cannot change what runs; the
+# version is there for people and for Renovate. Several of these
+# images hold registry credentials or decide whether a merge
+# request passes, so they must not change without review.
+#
+# Renovate (renovate.json, the renovate job below) opens a merge
+# request for each new version or digest, and that merge request
+# goes through the same checks as any other.
+# ============================================================
+
+# ============================================================
+# GLOBAL VARIABLES
+# ============================================================
+
+variables:
+  # GitLab Container Registry
+  #
+  # CI_REGISTRY is automatically provided by GitLab and should
+  # resolve to:
+  #
+  # cicdtesttwo.nibbank.com.et:5050
+  #
+  # Do not hard-code the registry IP in image names.
+
+  # Paths Semgrep skips, as .gitignore-style patterns ("test" matches a
+  # directory of that name at any depth, "*.spec.ts" a file anywhere).
+  # Setting this replaces GitLab's default ("spec, test, tests, tmp"),
+  # so the defaults are restated, plus this repo's colocated test files.
+  # Test code does not ship, and rules such as SSRF fire on a test that
+  # calls its own local server.
+  #
+  # Two kinds of developer tooling do not ship either, and are skipped
+  # for the same reason: tools/ (the feature generator and the workspace
+  # CLI) and frontend/src/cli (project checks and scaffolding; the
+  # standalone build leaves it out of the image). They read this
+  # repository's own files, never a request. backend/src/cli DOES ship
+  # (node dist/cli/main.js) and is scanned.
+  #
+  # Secret detection has its own setting and still scans all of these:
+  # a credential in a test or a tool is still leaked.
+  SAST_EXCLUDED_PATHS: "node_modules, dist, .next, coverage, spec, test, tests, tmp, *.spec.ts, *.spec.tsx, *.e2e-spec.ts, *.test.ts, *.test.tsx, *.test.mjs, tools, frontend/src/cli, frontend/src/testing"
+
+  # Throwaway SQL Server for migration_check, test_backend and
+  # dast_api. Keep the major version the same as the production
+  # database server (SELECT @@VERSION; on it). The comment below tells
+  # Renovate this is an image; renovate.json pins it to a digest on
+  # its first run (until then the tag is what is pulled).
+  # renovate: datasource=docker depName=mcr.microsoft.com/mssql/server
+  CI_MSSQL_IMAGE: "mcr.microsoft.com/mssql/server:2022-latest"
+
+  # The throwaway server's sa password. SQL Server refuses to start
+  # without a complex one, and the server lives only for the job.
+  # Override it with a masked CI/CD variable of the same name to keep
+  # it out of job logs.
+  CI_MSSQL_SA_PASSWORD: "Ci-Throwaway-Db-1433!"
+
+  # Throwaway Redis for dast_api. The backend image runs as in
+  # production, and production refuses the in-memory key/value store.
+  # The same image as the redis service in docker-compose.staging.yml.
+  # renovate: datasource=docker depName=redis
+  CI_REDIS_IMAGE: "redis:8.10.2-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0"
+
+# ============================================================
+# WHICH PIPELINES RUN
+#
+# A push to a branch with an open merge request would start two
+# pipelines for the same commit: a branch pipeline and a merge
+# request pipeline, each building the images. The branch pipeline
+# is skipped and only the merge request pipeline runs. It builds
+# the same commit, so every push is still built.
+#
+# dev, staging and main are exempt: they always get their branch
+# pipeline. A push to staging must deploy even while a staging ->
+# main merge request is open, and that merge request's pipeline
+# then runs alongside it.
+# ============================================================
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_COMMIT_BRANCH !~ /^(dev|staging|main)$/'
+      when: never
+
+    # Everything else: branch pushes, schedules, tags, pipelines
+    # started from the UI or the API.
+    - when: always
+
+# ============================================================
+# INTERRUPTIBLE JOBS
+#
+# A newer pipeline on the same branch or merge request cancels the
+# older one's jobs instead of letting both run to the end, as long
+# as the older pipeline has not yet started a job that cannot be
+# interrupted. That relies on the project setting "Auto-cancel
+# redundant pipelines" (Settings > CI/CD > General pipelines), on
+# by default.
+#
+# Every job may be interrupted except deploy_staging (stopping a
+# deploy halfway would leave staging half-updated) and renovate.
+# ============================================================
+
+default:
+  interruptible: true
+
+# ============================================================
+# GATE RULES
+#
+# Build jobs (.docker_job) run on every push, and in MR pipelines
+# too, because container_scan and dast need the images built from
+# the commit under test.
+#
+# Quality and security jobs run ONLY in merge request pipelines
+# targeting dev, staging, or main. Every one of them takes its
+# rules from here, so the branch list lives in one place.
+# ============================================================
+
+.gate_rules:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(dev|staging|main)$/'
+
+# Pipelines on the staging branch, which deploy. The merge into
+# staging rebuilds the images, so container_scan and dast run here
+# too and scan the exact build deploy_staging then deploys. Without
+# that, the deployed images would differ from anything scanned.
+.staging_rules:
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "staging"'
+
+# ============================================================
+# SECURITY TEMPLATE OVERRIDES
+#
+# Do NOT put rules on .sast-analyzer or .secret-analyzer: every
+# real job in the templates defines its own rules, which replace
+# anything inherited through extends. Gate the jobs by name.
+# ============================================================
+
+# GitLab SAST template
+.sast-analyzer:
+  stage: security
+  allow_failure: false
+
+# GitLab Secret Detection template
+.secret-analyzer:
+  stage: security
+  allow_failure: false
+
+# SAST parent configuration.
+#
+# Configuration only: the template keeps it at `when: never` and its
+# script is `exit 1`. Giving it rules makes it run and fail.
+sast:
+  stage: security
+
+# The only SAST analyzer whose file patterns match this repo
+# (JS/TS). Left to the template's rules, it runs on every push.
+semgrep-sast:
+  rules:
+    - !reference [.gate_rules, rules]
+
+  # The template only declares the report under artifacts:reports, which
+  # does not put it in the job's downloadable archive. Listing it here
+  # too lets security_report_gate read it.
+  artifacts:
+    paths:
+      - gl-sast-report.json
+
+# ============================================================
+# SECRET DETECTION
+# ============================================================
+
+secret_detection:
+  stage: security
+
+  variables:
+    # Scans the commits of the merge request, not the whole history.
+    # The history this repository had when the pipeline was added was
+    # scanned in full and every finding checked and waived by commit
+    # in .security-gate/waivers.tsv. Set it to "true" for another full
+    # pass, for example after importing history from elsewhere.
+    SECRET_DETECTION_HISTORIC_SCAN: "false"
+
+    # A historic scan reads every ref in the job's checkout, not just
+    # this branch. With the default fetch strategy the runner reuses
+    # its old checkout, which still holds refs from earlier pipelines,
+    # including branches since rebased or deleted. Their commits then
+    # show up as findings no one can reach, and the result depends on
+    # which runner picked up the job. A fresh clone scans only this
+    # pipeline's history. Kept for when a historic scan runs again.
+    GIT_STRATEGY: clone
+
+  rules:
+    - !reference [.gate_rules, rules]
+
+  # See semgrep-sast: needed so security_report_gate can read the report.
+  artifacts:
+    paths:
+      - gl-secret-detection-report.json
+
+# ============================================================
+# SAST / SECRET DETECTION GATE
+#
+# semgrep-sast and secret_detection exit 0 whatever they find:
+# they only write a report, and outside GitLab Ultimate nothing
+# acts on it. This job reads both reports and fails on findings:
+#
+#   SAST      at or above SAST_LEVEL
+#   secrets   every finding, whatever its severity
+#
+# A false positive, or a secret that has already been rotated,
+# can be waived in .security-gate/waivers.tsv with a reason and
+# an expiry date. Do not relax allow_failure instead.
+# ============================================================
+
+security_report_gate:
+  stage: security
+
+  image: node:24.21.0-alpine@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1
+
+  rules:
+    - !reference [.gate_rules, rules]
+
+  # Starts as soon as both scans finish, without waiting for the
+  # rest of the security stage.
+  needs:
+    - job: semgrep-sast
+      artifacts: true
+    - job: secret_detection
+      artifacts: true
+
+  variables:
+    # Lowest SAST severity that blocks: info, low, medium, high
+    # or critical. Semgrep rates most injection and XSS rules as
+    # medium, so a higher level would let them through.
+    SAST_LEVEL: "medium"
+
+  script:
+    - node .security-gate/report-gate.mjs
+      sast=gl-sast-report.json
+      secrets=gl-secret-detection-report.json
+
+  allow_failure: false
+
+stages:
+  - build
+  - test
+  - quality
+  - security
+  - deploy
+
+# ============================================================
+# SHARED DOCKER-IN-DOCKER CONFIGURATION
+# ============================================================
+
+.docker_job:
+  stage: build
+
+  image: docker:28.5.2-cli@sha256:625d9431a9f54c5a2bc90f24f0e1c3d55b1349fd857dd85035f98c2c9acbdd4d
+
+  services:
+    # Docker-in-Docker
+    #
+    # TLS is enabled.
+    #
+    # IMPORTANT:
+    # The DinD daemon must trust the DigiCert CA used by
+    # cicdtesttwo.nibbank.com.et.
+    #
+    # Do NOT use --insecure-registry.
+    - name: docker:28.5.2-dind@sha256:2a232a42256f70d78e3cc5d2b5d6b3276710a0de0596c145f627ecfae90282ac
+      alias: docker
+
+  variables:
+    # --------------------------------------------------------
+    # Docker-in-Docker TLS
+    # --------------------------------------------------------
+
+    DOCKER_HOST: "tcp://docker:2376"
+
+    DOCKER_TLS_CERTDIR: "/certs"
+
+    DOCKER_TLS_VERIFY: "1"
+
+    DOCKER_CERT_PATH: "/certs/client"
+
+  rules:
+    # Build and smoke-test on every push and in MR pipelines.
+    - if: '$CI_PIPELINE_SOURCE == "push"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  before_script:
+    # --------------------------------------------------------
+    # Docker information
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Checking Docker..."
+    - echo "=========================================="
+
+    - docker version
+    - docker info
+
+    # --------------------------------------------------------
+    # Registry information
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "GitLab Container Registry"
+    - echo "=========================================="
+
+    - echo "CI_REGISTRY=$CI_REGISTRY"
+    - echo "CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE"
+
+    # --------------------------------------------------------
+    # Registry login
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Logging into GitLab Container Registry..."
+    - echo "=========================================="
+
+    - echo "$CI_REGISTRY_PASSWORD" |
+      docker login "$CI_REGISTRY"
+      --username "$CI_REGISTRY_USER"
+      --password-stdin
+
+    - echo "Registry login successful."
+
+  after_script:
+    # --------------------------------------------------------
+    # Logout
+    # --------------------------------------------------------
+
+    - docker logout "$CI_REGISTRY" || true
+
+# ============================================================
+# BACKEND IMAGE
+# ============================================================
+
+build_backend_image:
+  extends: .docker_job
+
+  variables:
+    # GitLab automatically provides:
+    #
+    # CI_REGISTRY= cicdtesttwo.nibbank.com.et:5050
+    #
+    # Therefore these become:
+    #
+    # cicdtesttwo.nibbank.com.et:5050/devops/appcore/backend
+    #
+    # and
+    #
+    # cicdtesttwo.nibbank.com.et:5050/devops/appcore/backend-migrate
+
+    IMAGE: "$CI_REGISTRY/devops/appcore/backend"
+
+    MIGRATE_IMAGE: "$CI_REGISTRY/devops/appcore/backend-migrate"
+
+  script:
+    # --------------------------------------------------------
+    # Build backend runtime image
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Building backend image..."
+    - echo "=========================================="
+
+    - docker build
+      --pull
+      -t "$IMAGE:$CI_COMMIT_SHA"
+      -t "$IMAGE:$CI_COMMIT_REF_SLUG"
+      ./backend
+
+    # --------------------------------------------------------
+    # Build Prisma migration image
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Building backend migration image..."
+    - echo "=========================================="
+
+    - docker build
+      --pull
+      --target migrate
+      -t "$MIGRATE_IMAGE:$CI_COMMIT_SHA"
+      -t "$MIGRATE_IMAGE:$CI_COMMIT_REF_SLUG"
+      ./backend
+
+    # --------------------------------------------------------
+    # Start backend smoke-test container
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Starting backend smoke-test container..."
+    - echo "=========================================="
+
+    # The image runs as in production (NODE_ENV=production), where the
+    # backend validates its whole configuration at startup and refuses
+    # to start without its secrets, an explicit CORS list and Redis.
+    # Fresh random secrets are generated for this container only, so
+    # nothing secret-shaped is committed, and the file holding them is
+    # deleted once the container has read it.
+    #
+    # DATABASE_URL and REDIS_URL point at 127.0.0.1, where nothing
+    # listens: the backend starts without either, and /health/live
+    # touches neither. A URL without a password also stays clear of
+    # secret detection.
+    - |
+      secret() { head -c "$1" /dev/urandom | base64 | tr -d '\n'; }
+
+      cat > backend-smoke.env <<EOF
+      DATABASE_URL=sqlserver://127.0.0.1:1433;database=verify;user=verify;encrypt=true;trustServerCertificate=true
+      REDIS_URL=redis://127.0.0.1:6379/0
+      CORS_ORIGINS=http://127.0.0.1:3000
+      JWT_ACCESS_SECRET=$(secret 48)
+      MFA_SECRET_ENCRYPTION_KEY=$(secret 32)
+      AUDIT_CHAIN_KEY=$(secret 32)
+      SERVICE_CLIENTS=appcore-web:$(secret 32)
+      PAYLOAD_ENCRYPTION_KEYS=k1:$(secret 32)
+      PAYLOAD_ENCRYPTION_ACTIVE_KEY_ID=k1
+      SESSION_SECRET=$(secret 48)
+      CRON_SECRET=$(secret 32)
+      EOF
+
+    - docker run -d
+      --name backend_smoke
+      --env-file backend-smoke.env
+      "$IMAGE:$CI_COMMIT_SHA"
+
+    - rm -f backend-smoke.env
+
+    # --------------------------------------------------------
+    # Wait for backend
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Waiting for backend..."
+    - echo "=========================================="
+
+    - |
+      for i in $(seq 1 30); do
+
+        if docker exec backend_smoke node -e "fetch('http://127.0.0.1:4000/health/live').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then
+          echo "Backend is ready."
+          break
+        fi
+
+        if [ "$i" = "30" ]; then
+
+          echo "=========================================="
+          echo "Backend image failed to serve GET /health/live"
+          echo "=========================================="
+
+          docker logs backend_smoke
+
+          exit 1
+        fi
+
+        echo "Backend not ready yet... attempt $i/30"
+
+        sleep 2
+
+      done
+
+    # --------------------------------------------------------
+    # Backend smoke test passed
+    # --------------------------------------------------------
+
+    - echo "Backend image serves GET /health/live successfully"
+
+    # --------------------------------------------------------
+    # Remove smoke-test container
+    # --------------------------------------------------------
+
+    - docker rm -f backend_smoke
+
+    # --------------------------------------------------------
+    # Push backend SHA image
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Pushing backend SHA image..."
+    - echo "=========================================="
+
+    - docker push "$IMAGE:$CI_COMMIT_SHA"
+
+    # --------------------------------------------------------
+    # Push backend branch image
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Pushing backend branch image..."
+    - echo "=========================================="
+
+    - docker push "$IMAGE:$CI_COMMIT_REF_SLUG"
+
+    # --------------------------------------------------------
+    # Push migration SHA image
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Pushing migration SHA image..."
+    - echo "=========================================="
+
+    - docker push "$MIGRATE_IMAGE:$CI_COMMIT_SHA"
+
+    # --------------------------------------------------------
+    # Push migration branch image
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Pushing migration branch image..."
+    - echo "=========================================="
+
+    - docker push "$MIGRATE_IMAGE:$CI_COMMIT_REF_SLUG"
+
+# ============================================================
+# FRONTEND IMAGE
+# ============================================================
+
+build_frontend_image:
+  extends: .docker_job
+
+  variables:
+    IMAGE: "$CI_REGISTRY/devops/appcore/frontend"
+
+  script:
+    # --------------------------------------------------------
+    # Build frontend
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Building frontend image..."
+    - echo "=========================================="
+
+    - docker build
+      --pull
+      -t "$IMAGE:$CI_COMMIT_SHA"
+      -t "$IMAGE:$CI_COMMIT_REF_SLUG"
+      ./frontend
+
+    # --------------------------------------------------------
+    # Start frontend smoke-test container
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Starting frontend smoke-test container..."
+    - echo "=========================================="
+
+    # The BFF validates its secrets on every request, so it gets fresh
+    # random ones, as the backend smoke test does. BACKEND_URL points at
+    # 127.0.0.1, where nothing listens: GET / redirects to /login, which
+    # renders without the backend.
+    - |
+      secret() { head -c "$1" /dev/urandom | base64 | tr -d '\n'; }
+
+      cat > frontend-smoke.env <<EOF
+      BACKEND_URL=http://127.0.0.1:4000
+      BACKEND_SERVICE_CLIENT_ID=appcore-web
+      BACKEND_SERVICE_CLIENT_SECRET=$(secret 32)
+      PAYLOAD_ENCRYPTION_KEYS=k1:$(secret 32)
+      PAYLOAD_ENCRYPTION_ACTIVE_KEY_ID=k1
+      AUTH_SECRET=$(secret 32)
+      CSRF_SECRET=$(secret 32)
+      AUTH_URL=http://127.0.0.1:3000
+      AUTH_TRUST_HOST=true
+      EOF
+
+    - docker run -d
+      --name frontend_smoke
+      --env-file frontend-smoke.env
+      "$IMAGE:$CI_COMMIT_SHA"
+
+    - rm -f frontend-smoke.env
+
+    # --------------------------------------------------------
+    # Wait for frontend
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Waiting for frontend..."
+    - echo "=========================================="
+
+    - |
+      for i in $(seq 1 30); do
+
+        if docker exec frontend_smoke node -e "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then
+          echo "Frontend is ready."
+          break
+        fi
+
+        if [ "$i" = "30" ]; then
+
+          echo "=========================================="
+          echo "Frontend image failed to serve GET /"
+          echo "=========================================="
+
+          docker logs frontend_smoke
+
+          exit 1
+        fi
+
+        echo "Frontend not ready yet... attempt $i/30"
+
+        sleep 2
+
+      done
+
+    # --------------------------------------------------------
+    # Frontend smoke test passed
+    # --------------------------------------------------------
+
+    - echo "Frontend image serves GET / successfully"
+
+    # --------------------------------------------------------
+    # Remove smoke-test container
+    # --------------------------------------------------------
+
+    - docker rm -f frontend_smoke
+
+    # --------------------------------------------------------
+    # Push frontend SHA image
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Pushing frontend SHA image..."
+    - echo "=========================================="
+
+    - docker push "$IMAGE:$CI_COMMIT_SHA"
+
+    # --------------------------------------------------------
+    # Push frontend branch image
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Pushing frontend branch image..."
+    - echo "=========================================="
+
+    - docker push "$IMAGE:$CI_COMMIT_REF_SLUG"
+
+# ============================================================
+# LINT AND TESTS
+#
+# Merge requests into dev, staging or main only, like the other
+# quality checks. needs: [] starts them as soon as the pipeline
+# does, alongside the image builds; sonarqube_check in the next
+# stage then reads their coverage reports.
+#
+#   lint           static checks: eslint and tsc on backend/ and
+#                  frontend/, prettier on frontend/, the API
+#                  contract in both, and the authorization of
+#                  every endpoint
+#   test_backend   unit tests, then the API tests against a
+#                  throwaway SQL Server
+#   test_frontend  unit tests for the BFF, the UI kit and the
+#                  features
+#   test_tools     tests of the feature generator and the
+#                  workspace CLI
+#
+# Test results show on the merge request (JUnit reports), and
+# lcov coverage goes to SonarQube.
+# ============================================================
+
+.node_job:
+  image: node:24.21.0-alpine@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1
+
+  needs: []
+
+  rules:
+    - !reference [.gate_rules, rules]
+
+  variables:
+    # npm's download cache, kept between pipelines (cache below).
+    npm_config_cache: "$CI_PROJECT_DIR/.npm"
+
+    # No Prisma update check calling out from CI.
+    CHECKPOINT_DISABLE: "1"
+
+  cache:
+    key:
+      files:
+        - backend/package-lock.json
+        - frontend/package-lock.json
+    paths:
+      - .npm/
+
+# Waits until the "mssql" service accepts connections. Used by every
+# job with a SQL Server service; needs node in the image. SQL Server
+# opens its port a little before it accepts logins, so db-setup.js
+# retries its first connection too.
+.wait_for_database:
+  script:
+    - |
+      for i in $(seq 1 60); do
+        if node -e "require('net').connect(1433, 'mssql').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"; then
+          break
+        fi
+
+        if [ "$i" = "60" ]; then
+          echo "ERROR: the SQL Server service did not accept connections within 120 s."
+          exit 1
+        fi
+
+        echo "Waiting for SQL Server... attempt $i/60"
+        sleep 2
+      done
+      sleep 5
+
+# backend/.env and frontend/.env.local, created the way
+# `npm run appcore -- setup` creates them for a developer: copied
+# from the .env.example templates, with fresh random secrets that
+# match on both sides. The backend validates its configuration as
+# soon as its configuration module is imported, which the unit
+# tests, the contract export and the routes check all do. Nothing
+# is installed and no database is touched here. A DATABASE_URL set
+# by the job wins over the one in the file.
+.env_files:
+  script:
+    - node "$CI_PROJECT_DIR/tools/cli/index.mjs" setup --skip-install --skip-db
+
+lint:
+  extends: .node_job
+  stage: test
+
+  script:
+    - !reference [.env_files, script]
+
+    # With install scripts: postinstall runs prisma generate, and the
+    # type-aware lint rules and the typecheck need the generated client.
+    - cd "$CI_PROJECT_DIR/backend"
+    - npm ci
+    - npm run lint
+    - npm run typecheck
+
+    # contracts/openapi.json must be what the controllers declare. It
+    # builds the app (dist/), which the routes check below runs.
+    - npm run contract:check
+
+    # Every endpoint declares its authorization. One that declares none
+    # is denied at runtime, so it is always a mistake.
+    - node dist/cli/main.js routes:list --check
+
+    # No install scripts needed: nothing here uses generated code.
+    - cd "$CI_PROJECT_DIR/frontend"
+    - npm ci --ignore-scripts
+    - npm run lint
+    - npm run typecheck
+    - npm run format:check
+
+    # The frontend's types must be generated from the current contract.
+    - npm run api:check
+
+    # app.config.ts against the pages, translations and icons; every
+    # translation key in both languages; every page's access rule.
+    - npm run project:check
+
+test_backend:
+  extends: .node_job
+  stage: test
+
+  services:
+    - name: "$CI_MSSQL_IMAGE"
+      alias: mssql
+
+  variables:
+    # A throwaway server (see migration_check). The API tests refuse
+    # any database whose name does not end in _test, _ci or _e2e, and
+    # create it when it is missing.
+    ACCEPT_EULA: "Y"
+    MSSQL_SA_PASSWORD: "$CI_MSSQL_SA_PASSWORD"
+    DATABASE_URL: "sqlserver://mssql:1433;database=appcore_test;user=sa;password=$CI_MSSQL_SA_PASSWORD;encrypt=true;trustServerCertificate=true"
+
+  script:
+    - !reference [.env_files, script]
+
+    - cd "$CI_PROJECT_DIR/backend"
+
+    # With install scripts: postinstall runs prisma generate.
+    - npm ci
+
+    - echo "Unit tests..."
+    - npm run test:cov
+
+    - !reference [.wait_for_database, script]
+
+    # test/global-setup.ts applies every migration, then loads the
+    # development seed the API tests sign in with.
+    - echo "API tests against SQL Server..."
+    - npm run test:e2e:cov
+
+  artifacts:
+    when: always
+    expire_in: 7 days
+    # Only what sonarqube_check reads. The lcov reporter also writes an
+    # HTML report (coverage/*/lcov-report/, hundreds of files), which
+    # pushed the archive past the coordinator's size limit (413).
+    paths:
+      - backend/coverage/unit/lcov.info
+      - backend/coverage/e2e/lcov.info
+    reports:
+      junit:
+        - backend/coverage/junit-unit.xml
+        - backend/coverage/junit-e2e.xml
+
+test_frontend:
+  extends: .node_job
+  stage: test
+
+  script:
+    - cd "$CI_PROJECT_DIR/frontend"
+    - npm ci --ignore-scripts
+    - npm run test:cov
+
+  artifacts:
+    when: always
+    expire_in: 7 days
+    # Only what sonarqube_check reads (see test_backend).
+    paths:
+      - frontend/coverage/lcov.info
+    reports:
+      junit:
+        - frontend/coverage/junit.xml
+
+test_tools:
+  extends: .node_job
+  stage: test
+
+  # The generator and the workspace CLI have no dependencies, so there
+  # is nothing to install and nothing to cache.
+  cache: []
+
+  script:
+    - node --test
+      --test-reporter=spec --test-reporter-destination=stdout
+      --test-reporter=junit --test-reporter-destination=tools-junit.xml
+      tools/generator/generator.test.mjs
+      tools/cli/cli.test.mjs
+
+  artifacts:
+    when: always
+    expire_in: 7 days
+    reports:
+      junit:
+        - tools-junit.xml
+
+# ============================================================
+# SONARQUBE CODE QUALITY
+# ============================================================
+
+sonarqube_check:
+  stage: quality
+
+  image:
+    name: sonarsource/sonar-scanner-cli:12.2.0.4256_8.1.0@sha256:a3f4215076706c95a17a68c19322ee916e40a3acd081a8c1a1e839e0194afa57
+    entrypoint: [""]
+
+  rules:
+    - !reference [.gate_rules, rules]
+
+  variables:
+    SONAR_USER_HOME: "${CI_PROJECT_DIR}/.sonar"
+
+    GIT_DEPTH: "0"
+
+  cache:
+    key: "${CI_JOB_NAME}"
+
+    paths:
+      - .sonar/cache
+
+  script:
+    - echo "=========================================="
+    - echo "Running SonarQube analysis"
+    - echo "=========================================="
+
+    # Test files are analysed as tests, not as code to cover, and the
+    # lcov reports come from test_backend and test_frontend (artifacts
+    # of the test stage). The Quality Gate's coverage conditions are
+    # set on the SonarQube server.
+    #
+    # Generated code is left out of the analysis: the Prisma client
+    # (never committed) and frontend/src/shared/api/contract.gen.ts,
+    # which api:check keeps in step with contracts/openapi.json.
+    #
+    # Left out of coverage: config files, and files the pipeline runs
+    # as their own process, where coverage cannot see them:
+    #   backend/src/main.ts            only starts the server; the build
+    #                                  job's smoke test runs it (the
+    #                                  container must answer /health/live)
+    #   backend/src/openapi-export.ts  the lint job runs it (contract:check)
+    #   backend/src/cli/main.ts        the lint job runs it (routes:list)
+    #   frontend/src/cli/main.ts       the lint job runs it (project:check)
+    #   backend/scripts/**             db-setup.js: migration_check runs it
+    #                                  in the built image, twice, and the
+    #                                  API tests' global setup before every
+    #                                  run; the others are developer tools
+    #   backend/prisma/**              the development seed, which the API
+    #                                  tests' global setup runs
+    #   frontend/scripts/**            the contract type generator, which
+    #                                  the lint job runs (api:check)
+    #
+    # Left out of duplication detection: the CLI kernel files the
+    # frontend mirrors from the backend (argv, output, errors). The two
+    # projects are separate packages and images, so neither can import
+    # the other's copy; the backend copy is still analysed.
+    - sonar-scanner
+      -Dsonar.host.url="$SONAR_HOST_URL"
+      -Dsonar.token="$SONAR_TOKEN"
+      -Dsonar.projectKey="appcore"
+      -Dsonar.projectName="NIB AppCore"
+      -Dsonar.sources="backend,frontend"
+      -Dsonar.tests="backend,frontend"
+      -Dsonar.test.inclusions="**/*.spec.ts,**/*.spec.tsx,**/*.test.ts,**/*.test.tsx,backend/test/**,frontend/src/testing/**"
+      -Dsonar.exclusions="**/*.spec.ts,**/*.spec.tsx,**/*.test.ts,**/*.test.tsx,backend/test/**,frontend/src/testing/**,**/coverage/**,**/generated/**,frontend/src/shared/api/contract.gen.ts"
+      -Dsonar.coverage.exclusions="**/*.config.ts,**/*.config.mts,**/*.config.mjs,backend/src/main.ts,backend/src/openapi-export.ts,backend/src/cli/main.ts,frontend/src/cli/main.ts,backend/scripts/**,backend/prisma/**,frontend/scripts/**"
+      -Dsonar.cpd.exclusions="frontend/src/cli/kernel/argv.ts,frontend/src/cli/kernel/output.ts,frontend/src/cli/kernel/errors.ts"
+      -Dsonar.javascript.lcov.reportPaths="backend/coverage/unit/lcov.info,backend/coverage/e2e/lcov.info,frontend/coverage/lcov.info"
+      -Dsonar.qualitygate.wait=true
+      -Dsonar.qualitygate.timeout=300
+
+  allow_failure: false
+
+# ============================================================
+# MIGRATION CHECK
+#
+# Applies every Prisma migration to an empty, throwaway SQL Server,
+# using the backend-migrate image this pipeline just built: the
+# same image deploy_staging runs against the staging database.
+# Without this job, the deploy is the first place a migration runs.
+#
+# It fails when:
+#   - a migration does not apply to an empty database
+#   - running the setup a second time fails (every deploy runs it
+#     again on an up-to-date database)
+#   - schema.prisma has changes that no migration contains
+#
+# It runs on the staging branch too. Two merge requests can each
+# add a migration that applies on its own, and only the merge on
+# staging has both.
+# ============================================================
+
+migration_check:
+  stage: quality
+
+  image:
+    name: "$CI_REGISTRY/devops/appcore/backend-migrate:$CI_COMMIT_SHA"
+    entrypoint: [""]
+
+  services:
+    - name: "$CI_MSSQL_IMAGE"
+      alias: mssql
+
+  rules:
+    - !reference [.gate_rules, rules]
+    - !reference [.staging_rules, rules]
+
+  variables:
+    # A throwaway SQL Server for this job only; db-setup.js creates the
+    # database on it.
+    ACCEPT_EULA: "Y"
+    MSSQL_SA_PASSWORD: "$CI_MSSQL_SA_PASSWORD"
+    DATABASE_URL: "sqlserver://mssql:1433;database=appcore_ci;user=sa;password=$CI_MSSQL_SA_PASSWORD;encrypt=true;trustServerCertificate=true"
+
+    # The image holds the migrations, the Prisma CLI and
+    # scripts/db-setup.js; nothing from the checkout is used.
+    GIT_STRATEGY: none
+
+    # No Prisma update check calling out from CI.
+    CHECKPOINT_DISABLE: "1"
+
+  script:
+    - cd /app
+
+    - !reference [.wait_for_database, script]
+
+    - echo "Applying every migration to an empty database..."
+    - node scripts/db-setup.js
+
+    - echo "Running the setup again, as every deploy does..."
+    - node scripts/db-setup.js
+
+    - echo "Comparing schema.prisma with the migrated database..."
+    - |
+      status=0
+      node node_modules/prisma/build/index.js migrate diff \
+        --from-config-datasource \
+        --to-schema prisma/schema.prisma \
+        --exit-code || status=$?
+
+      case "$status" in
+        0)
+          echo "schema.prisma matches the migrations."
+          ;;
+        2)
+          echo "ERROR: schema.prisma has changes that no migration contains (see above)."
+          echo "Run 'npx prisma migrate dev --name <change>' in backend/ and commit"
+          echo "the new folder in backend/prisma/migrations/."
+          exit 1
+          ;;
+        *)
+          exit "$status"
+          ;;
+      esac
+
+  allow_failure: false
+
+# ============================================================
+# DEPENDENCY VULNERABILITY SCAN
+# ============================================================
+
+dependency_scan:
+  stage: security
+
+  image: node:24.21.0-alpine@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1
+
+  rules:
+    - !reference [.gate_rules, rules]
+
+  variables:
+    # Lowest severity that blocks the pipeline. Read by the audit gate.
+    AUDIT_LEVEL: "high"
+
+  script:
+    # --------------------------------------------------------
+    # Start dependency scan
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Running npm dependency vulnerability scan"
+    - echo "=========================================="
+
+    # --------------------------------------------------------
+    # Backend
+    # --------------------------------------------------------
+
+    - echo "Installing backend dependencies..."
+
+    - cd "$CI_PROJECT_DIR/backend"
+
+    - npm ci --ignore-scripts
+
+    # --------------------------------------------------------
+    # Frontend
+    # --------------------------------------------------------
+
+    - echo "Installing frontend dependencies..."
+
+    - cd "$CI_PROJECT_DIR/frontend"
+
+    - npm ci --ignore-scripts
+
+    # --------------------------------------------------------
+    # Gate
+    #
+    # Both workspaces are audited in one run because they share
+    # .npm-audit/waivers.tsv, and a waiver needed by one of them
+    # must not be reported as unused by the other.
+    # --------------------------------------------------------
+
+    - cd "$CI_PROJECT_DIR"
+
+    - node .npm-audit/audit-gate.mjs backend frontend
+
+    # --------------------------------------------------------
+    # Completed
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Dependency vulnerability scan completed"
+    - echo "=========================================="
+
+  # The gate replaces a bare `npm audit --audit-level=high`, which could
+  # only pass or fail the whole tree at once. It fails on the same
+  # findings, except that an advisory confined to devDependencies can be
+  # waived in .npm-audit/waivers.tsv with a reason and an expiry date,
+  # the way DAST rules are waived in .zap/rules.tsv. Anything reaching
+  # the production tree fails regardless of what is waived.
+  #
+  # Dependency scanning is a gate, not a report, and a failed security
+  # stage blocks the deploy stage behind it. Do not relax this setting.
+  allow_failure: false
+
+# ============================================================
+# TRIVY CONTAINER IMAGE SCAN
+# ============================================================
+
+container_scan:
+  stage: security
+
+  image:
+    name: aquasec/trivy:0.75.0@sha256:af6acf9a6b85dfe389a1941505c0ce9efef52a4719635e1a962f022a3d855daa
+    entrypoint: [""]
+
+  rules:
+    - !reference [.gate_rules, rules]
+    - !reference [.staging_rules, rules]
+
+  variables:
+    TRIVY_NO_PROGRESS: "true"
+
+    # The version is pinned on purpose (Renovate proposes upgrades), so
+    # no "new version available" check calling out on every run.
+    TRIVY_SKIP_VERSION_CHECK: "true"
+
+    TRIVY_CACHE_DIR: ".trivycache"
+
+  cache:
+    key: trivy-cache
+
+    paths:
+      - .trivycache/
+
+  before_script:
+    - echo "=========================================="
+    - echo "GitLab Container Registry"
+    - echo "=========================================="
+
+    - echo "CI_REGISTRY=$CI_REGISTRY"
+
+    - echo "=========================================="
+    - echo "Logging into GitLab Container Registry"
+    - echo "=========================================="
+
+    - echo "$CI_REGISTRY_PASSWORD" |
+      trivy registry login
+      --username "$CI_REGISTRY_USER"
+      --password-stdin
+      "$CI_REGISTRY"
+
+    - echo "Trivy registry login successful."
+
+  script:
+    # --------------------------------------------------------
+    # SBOMs
+    #
+    # One CycloneDX SBOM per image: every OS and npm package in it,
+    # as built from this commit. Written before the scans, so a
+    # pipeline that fails on a vulnerability still records what the
+    # image contained. Kept with the job (artifacts below); GitLab
+    # Ultimate also reads them into its Dependency List.
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Writing SBOMs (CycloneDX)"
+    - echo "=========================================="
+
+    - |
+      for name in backend backend-migrate frontend; do
+        trivy image \
+          --format cyclonedx \
+          --output "gl-sbom-$name.cdx.json" \
+          "$CI_REGISTRY/devops/appcore/$name:$CI_COMMIT_SHA"
+      done
+
+    # --------------------------------------------------------
+    # Backend runtime image
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Scanning backend image"
+    - echo "=========================================="
+
+    - trivy image
+      --severity HIGH,CRITICAL
+      --ignore-unfixed
+      --exit-code 1
+      "$CI_REGISTRY/devops/appcore/backend:$CI_COMMIT_SHA"
+
+    # --------------------------------------------------------
+    # Backend migration image
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Scanning migration image"
+    - echo "=========================================="
+
+    - trivy image
+      --severity HIGH,CRITICAL
+      --ignore-unfixed
+      --exit-code 1
+      "$CI_REGISTRY/devops/appcore/backend-migrate:$CI_COMMIT_SHA"
+
+    # --------------------------------------------------------
+    # Frontend image
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Scanning frontend image"
+    - echo "=========================================="
+
+    - trivy image
+      --severity HIGH,CRITICAL
+      --ignore-unfixed
+      --exit-code 1
+      "$CI_REGISTRY/devops/appcore/frontend:$CI_COMMIT_SHA"
+
+    # --------------------------------------------------------
+    # Completed
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Container image scan completed"
+    - echo "=========================================="
+
+  artifacts:
+    when: always
+    # A year, so the SBOM of any build deployed to staging in that time
+    # can be looked up: staging pipelines run this job before deploying.
+    expire_in: 1 year
+    paths:
+      - gl-sbom-*.cdx.json
+    reports:
+      cyclonedx:
+        - gl-sbom-*.cdx.json
+
+# ============================================================
+# DAST - OWASP ZAP BASELINE PASSIVE SCAN
+# ============================================================
+
+dast:
+  stage: security
+
+  image:
+    # ZAP 2.16.1. ZAP rebuilds its stable image with updated add-ons
+    # and scan rules without changing the version, so the pin is to
+    # the stable build that .zap/rules.tsv was tuned against; the
+    # 2.16.1 tag is the December 2025 build. Renovate proposes each
+    # new stable build as a merge request.
+    name: ghcr.io/zaproxy/zaproxy:stable@sha256:7aaa659b0d43078febd82e29bad112285c370727e86ab8340444220e17d9f0d2
+    entrypoint: [""]
+
+  # --------------------------------------------------------
+  # The scan target is the frontend image THIS pipeline just built,
+  # started as a service container beside the job and reachable on the
+  # job network as "dast-target". Scanning a deployed host instead would
+  # grade whatever was deployed last, not the commit under test:
+  # deploy_staging sits in the deploy stage, after this one.
+  #
+  # Only the frontend runs. The backend needs SQL Server, Redis and a
+  # one-shot migration container, and service containers have no
+  # ordering between them; dast_api below scans it on its own. The pages
+  # do not need it: signed out, every page redirects to /login, which
+  # renders without the backend, and that markup is all a passive scan
+  # reads. Keep that in mind when reading alerts about /api, which
+  # answers 401 (signed out) or 502 (no backend) here.
+  # --------------------------------------------------------
+
+  services:
+    - name: "$CI_REGISTRY/devops/appcore/frontend:$CI_COMMIT_SHA"
+      alias: dast-target
+      variables:
+        # Nothing listens on it, which is deliberate - the same value the
+        # frontend build job gives its smoke-test container.
+        BACKEND_URL: "http://127.0.0.1:4000"
+        BACKEND_SERVICE_CLIENT_ID: appcore-web
+        PAYLOAD_ENCRYPTION_ACTIVE_KEY_ID: k1
+        AUTH_URL: "http://dast-target:3000"
+        AUTH_TRUST_HOST: "true"
+
+      # The BFF refuses to serve a page without its secrets. They are
+      # generated when the container starts, as in the build job's smoke
+      # test, so nothing secret-shaped is committed. Node instead of a
+      # shell keeps "$" out of the command, which GitLab could otherwise
+      # read as a variable.
+      entrypoint: ["node", "-e"]
+      command:
+        - |
+          const key = (bytes) => require('node:crypto').randomBytes(bytes).toString('base64');
+          Object.assign(process.env, {
+            AUTH_SECRET: key(32),
+            CSRF_SECRET: key(32),
+            BACKEND_SERVICE_CLIENT_SECRET: key(32),
+            PAYLOAD_ENCRYPTION_KEYS: 'k1:' + key(32),
+            SESSION_SECRET: key(48),
+            CRON_SECRET: key(32),
+          });
+          require('./server.js');
+
+  variables:
+    GIT_STRATEGY: fetch
+
+    # The frontend image fixes PORT=3000 and HOSTNAME=0.0.0.0, so the
+    # service listens here for anything on the job network.
+    DAST_INTERNAL_TARGET_URL: "http://dast-target:3000"
+
+  rules:
+    - !reference [.gate_rules, rules]
+    - !reference [.staging_rules, rules]
+
+  script:
+    - |
+      set -u
+
+      # --------------------------------------------------------
+      # Choose the target.
+      #
+      # Default: the service container above, i.e. this commit.
+      #
+      # To scan a deployed environment instead, set
+      # DAST_EXTERNAL_TARGET_URL. That is a new name on purpose: a
+      # DAST_TARGET_URL left behind in the project CI/CD settings must
+      # not quietly point the gate back at a stale deployment.
+      # --------------------------------------------------------
+
+      if [ -n "${DAST_TARGET_URL:-}" ]; then
+        echo "=========================================="
+        echo "NOTE: DAST_TARGET_URL is set and is being IGNORED."
+        echo "This job scans the image built by this pipeline."
+        echo "To scan a deployed environment, set"
+        echo "DAST_EXTERNAL_TARGET_URL instead, then remove"
+        echo "DAST_TARGET_URL from the CI/CD settings."
+        echo "=========================================="
+      fi
+
+      # GitLab's variable editor is a multi-line textarea, so a pasted
+      # value very easily keeps a trailing newline. That newline is part
+      # of the string and is passed straight to curl and to ZAP's -t,
+      # breaking both without any obvious error. URLs never contain
+      # whitespace, so strip all of it.
+      TARGET_URL=$(printf '%s' "${DAST_EXTERNAL_TARGET_URL:-}" | tr -d ' \t\r\n')
+
+      if [ -n "$TARGET_URL" ]; then
+        TARGET_KIND="external deployment"
+
+        case "$TARGET_URL" in
+          https://*) ;;
+          http://*)
+            # Staging may be reachable only on the internal network
+            # without TLS, so plain HTTP is allowed. Do not point this
+            # at a public target.
+            echo "WARNING: DAST_EXTERNAL_TARGET_URL uses plain HTTP."
+            ;;
+          *)
+            echo "ERROR: DAST_EXTERNAL_TARGET_URL must start with http:// or https://."
+            exit 3
+            ;;
+        esac
+      else
+        TARGET_KIND="image built by this pipeline"
+        TARGET_URL="$DAST_INTERNAL_TARGET_URL"
+      fi
+
+      echo "=========================================="
+      echo "Scan target: $TARGET_URL"
+      echo "Target is:   $TARGET_KIND"
+      echo "Commit:      $CI_COMMIT_SHA"
+      echo "=========================================="
+
+      # --------------------------------------------------------
+      # Readiness: confirm the target actually answers.
+      #
+      # Without this, an unreachable target produces a perfectly valid
+      # looking report with zero alerts, which reads as "no findings"
+      # when it really means "nothing was scanned". A service container
+      # also needs a moment to boot, so this retries rather than probing
+      # once.
+      # --------------------------------------------------------
+
+      # Sets probe_code. "skipped" distinguishes "no tool to probe with"
+      # from a real 000.
+      probe() {
+        if command -v curl >/dev/null 2>&1; then
+          # curl's %{http_code} is already 000 on a connection failure,
+          # so do NOT echo a fallback here - that concatenates onto the
+          # code and defeats the 000 check below.
+          probe_code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 "$1" || true)
+          [ -n "$probe_code" ] || probe_code="000"
+          return 0
+        fi
+
+        if command -v wget >/dev/null 2>&1; then
+          if wget -q -O /dev/null --timeout=15 "$1"; then
+            probe_code="200"
+          else
+            probe_code="000"
+          fi
+          return 0
+        fi
+
+        echo "NOTE: neither curl nor wget present, skipping readiness check."
+        probe_code="skipped"
+        return 0
+      }
+
+      echo "Readiness: can this runner reach $TARGET_URL ?"
+
+      attempt=1
+      attempts=30
+      probe_code="000"
+
+      while [ "$attempt" -le "$attempts" ]; do
+        probe "$TARGET_URL"
+
+        if [ "$probe_code" != "000" ]; then
+          break
+        fi
+
+        echo "Target not ready yet... attempt $attempt/$attempts"
+        attempt=$((attempt + 1))
+        sleep 2
+      done
+
+      if [ "$probe_code" = "000" ]; then
+        echo "ERROR: $TARGET_URL is not reachable from this runner."
+        echo "In the default mode that means the frontend service"
+        echo "container never served GET / - check the service logs"
+        echo "above. For an external target, check firewall rules and"
+        echo "routing between the runner host and the target host and"
+        echo "port."
+        exit 3
+      fi
+
+      if [ "$probe_code" != "skipped" ]; then
+        echo "Readiness OK: target responded with HTTP $probe_code"
+      fi
+
+      echo "=========================================="
+      echo "OWASP ZAP DAST Baseline Scan"
+      echo "=========================================="
+
+      mkdir -p /zap/wrk
+      mkdir -p "$CI_PROJECT_DIR/dast-results"
+
+      # Run a passive baseline scan and generate both reports.
+      #
+      # NOTE: -r, -J and -c all take file names that ZAP resolves RELATIVE
+      # to /zap/wrk. Passing an absolute /zap/wrk/... path makes ZAP write
+      # to /zap/wrk/zap/wrk/... and the report job fails. Use bare names.
+      set -- \
+        -t "$TARGET_URL" \
+        -m 3 \
+        -T 10 \
+        -r dast-report.html \
+        -J dast-report.json
+
+      # Rule overrides live in the repo so changes to what blocks the
+      # pipeline go through review like any other change.
+      if [ -f "$CI_PROJECT_DIR/.zap/rules.tsv" ]; then
+        cp "$CI_PROJECT_DIR/.zap/rules.tsv" /zap/wrk/rules.tsv
+        set -- "$@" -c rules.tsv
+        echo "Rule overrides: .zap/rules.tsv"
+      else
+        echo "NOTE: no .zap/rules.tsv found, every rule keeps its default."
+      fi
+
+      set +e
+      zap-baseline.py "$@"
+      scan_status=$?
+      set -e
+
+      # Preserve reports even when ZAP reports findings or errors.
+      copy_failed=0
+
+      for report in dast-report.html dast-report.json; do
+        if [ -f "/zap/wrk/$report" ]; then
+          cp "/zap/wrk/$report" "$CI_PROJECT_DIR/dast-results/$report" || copy_failed=1
+        else
+          echo "WARNING: Expected report not generated: $report"
+          copy_failed=1
+        fi
+      done
+
+      if [ "$copy_failed" -ne 0 ]; then
+        echo "ERROR: DAST report generation or collection failed."
+        exit 3
+      fi
+
+      echo "DAST reports saved in dast-results/"
+
+      case "$scan_status" in
+        0)
+          echo "ZAP scan completed without WARN or FAIL alerts."
+          exit 0
+          ;;
+        1)
+          echo "ZAP reported one or more FAIL alerts. Failing the pipeline."
+          exit 1
+          ;;
+        2)
+          echo "ZAP reported WARN alerts. Failing the pipeline."
+          exit 2
+          ;;
+        *)
+          echo "ERROR: ZAP scan failed with exit code $scan_status."
+          exit 3
+          ;;
+      esac
+
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - dast-results/dast-report.html
+      - dast-results/dast-report.json
+
+  # DAST is a gate, not a report. Every ZAP finding fails the job, the
+  # same way the npm audit gate fails dependency_scan, and a failed
+  # security stage blocks the deploy stage behind it.
+  #
+  # To stop a rule blocking the pipeline, mark it IGNORE in
+  # .zap/rules.tsv with a reason. Do not relax this setting.
+  allow_failure: false
+
+# ============================================================
+# DAST - OWASP ZAP API SCAN (BACKEND)
+#
+# The dast job above scans the frontend, which reaches the backend
+# only from the server. This job scans the backend API itself, as
+# built from this commit: ZAP reads contracts/openapi.json (the API
+# contract the backend generates; contract:check keeps it current)
+# and attacks every documented operation (an active scan, not just
+# passive).
+#
+# The backend runs as in production. Every /api operation then
+# requires the BFF's HMAC signature, which ZAP does not have, so the
+# scan tests that gate with every payload ZAP knows: each request,
+# whatever it carries, must be refused cleanly - 401 with the
+# security headers, never a 500, an echo or a leaked detail. The
+# probes under /health are the only operations open without it.
+#
+# It runs against a throwaway stack of services:
+#   mssql     empty SQL Server
+#   redis     empty Redis (production refuses the in-memory store)
+#   migrate   the backend-migrate image, which waits for SQL Server,
+#             applies every migration, then stays up
+#   backend   the backend image, with secrets generated at start
+# The scan starts once GET /health/ready answers 200, which needs
+# the backend, the database and Redis.
+#
+# A gate like dast: any WARN or FAIL alert fails the job. Mark a rule
+# IGNORE in .zap/api-rules.tsv, with a reason, only when it does not
+# apply to this API. Set CI_DEBUG_SERVICES to "true" to see the
+# service logs when the stack does not come up.
+# ============================================================
+
+dast_api:
+  stage: security
+
+  image:
+    # Same pinned ZAP build as the dast job.
+    name: ghcr.io/zaproxy/zaproxy:stable@sha256:7aaa659b0d43078febd82e29bad112285c370727e86ab8340444220e17d9f0d2
+    entrypoint: [""]
+
+  services:
+    - name: "$CI_MSSQL_IMAGE"
+      alias: mssql
+
+    - name: "$CI_REDIS_IMAGE"
+      alias: redis
+
+    - name: "$CI_REGISTRY/devops/appcore/backend-migrate:$CI_COMMIT_SHA"
+      alias: migrate
+      entrypoint: ["sh", "-c"]
+      command:
+        - |
+          until node -e "require('net').connect(1433, 'mssql').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"; do
+            sleep 1
+          done
+          sleep 5
+          node scripts/db-setup.js && exec tail -f /dev/null
+
+    - name: "$CI_REGISTRY/devops/appcore/backend:$CI_COMMIT_SHA"
+      alias: backend
+      # The backend refuses to start without its secrets. As in dast,
+      # they are generated when the container starts; node keeps "$" out
+      # of the command.
+      entrypoint: ["node", "-e"]
+      command:
+        - |
+          const key = (bytes) => require('node:crypto').randomBytes(bytes).toString('base64');
+          Object.assign(process.env, {
+            JWT_ACCESS_SECRET: key(48),
+            MFA_SECRET_ENCRYPTION_KEY: key(32),
+            AUDIT_CHAIN_KEY: key(32),
+            SERVICE_CLIENTS: 'appcore-web:' + key(32),
+            PAYLOAD_ENCRYPTION_KEYS: 'k1:' + key(32),
+            SESSION_SECRET: key(48),
+            CRON_SECRET: key(32),
+          });
+          import('./dist/main.js');
+
+  rules:
+    - !reference [.gate_rules, rules]
+    - !reference [.staging_rules, rules]
+
+  variables:
+    # Services can reach each other (backend and migrate -> mssql)
+    # only on a network of their own per job.
+    FF_NETWORK_PER_BUILD: "true"
+
+    # Passed to every service. A throwaway server (see migration_check).
+    ACCEPT_EULA: "Y"
+    MSSQL_SA_PASSWORD: "$CI_MSSQL_SA_PASSWORD"
+    DATABASE_URL: "sqlserver://mssql:1433;database=appcore_dast;user=sa;password=$CI_MSSQL_SA_PASSWORD;encrypt=true;trustServerCertificate=true"
+    CHECKPOINT_DISABLE: "1"
+
+    # What production requires besides the secrets.
+    REDIS_URL: "redis://redis:6379/0"
+    CORS_ORIGINS: "http://dast-target:3000"
+    PAYLOAD_ENCRYPTION_ACTIVE_KEY_ID: k1
+
+    # The backend image listens on port 4000.
+    DAST_API_TARGET: "http://backend:4000"
+
+    GIT_STRATEGY: fetch
+
+  script:
+    - |
+      set -u
+
+      echo "=========================================="
+      echo "Target:  $DAST_API_TARGET (backend image of $CI_COMMIT_SHA)"
+      echo "API:     contracts/openapi.json"
+      echo "=========================================="
+
+      # Readiness. GET /health/ready answers 200 only when the backend is
+      # up and reaches both the database and Redis. Up to 3 min.
+      attempt=1
+      until [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$DAST_API_TARGET/health/ready")" = "200" ]; do
+        if [ "$attempt" -ge 90 ]; then
+          echo "ERROR: $DAST_API_TARGET/health/ready did not answer 200 within 3 minutes."
+          echo "Set CI_DEBUG_SERVICES to true and retry to see the logs"
+          echo "of the mssql, redis, migrate and backend services."
+          exit 3
+        fi
+
+        echo "Waiting for the backend, its database and Redis... attempt $attempt/90"
+        attempt=$((attempt + 1))
+        sleep 2
+      done
+
+      echo "Backend ready: GET /health/ready answers 200."
+
+      mkdir -p /zap/wrk "$CI_PROJECT_DIR/dast-api-results"
+      cp "$CI_PROJECT_DIR/contracts/openapi.json" /zap/wrk/openapi.json
+
+      # Like the dast job: -t, -r, -J and -c are file names relative to
+      # /zap/wrk. -O points the definition at the service.
+      set -- \
+        -t openapi.json \
+        -f openapi \
+        -O "$DAST_API_TARGET" \
+        -r dast-api-report.html \
+        -J dast-api-report.json
+
+      if [ -f "$CI_PROJECT_DIR/.zap/api-rules.tsv" ]; then
+        cp "$CI_PROJECT_DIR/.zap/api-rules.tsv" /zap/wrk/api-rules.tsv
+        set -- "$@" -c api-rules.tsv
+        echo "Rule overrides: .zap/api-rules.tsv"
+      fi
+
+      set +e
+      zap-api-scan.py "$@"
+      scan_status=$?
+      set -e
+
+      copy_failed=0
+
+      for report in dast-api-report.html dast-api-report.json; do
+        if [ -f "/zap/wrk/$report" ]; then
+          cp "/zap/wrk/$report" "$CI_PROJECT_DIR/dast-api-results/$report" || copy_failed=1
+        else
+          echo "WARNING: Expected report not generated: $report"
+          copy_failed=1
+        fi
+      done
+
+      if [ "$copy_failed" -ne 0 ]; then
+        echo "ERROR: DAST API report generation or collection failed."
+        exit 3
+      fi
+
+      echo "DAST API reports saved in dast-api-results/"
+
+      case "$scan_status" in
+        0)
+          echo "ZAP API scan completed without WARN or FAIL alerts."
+          exit 0
+          ;;
+        1)
+          echo "ZAP reported one or more FAIL alerts. Failing the pipeline."
+          exit 1
+          ;;
+        2)
+          echo "ZAP reported WARN alerts. Failing the pipeline."
+          exit 2
+          ;;
+        *)
+          echo "ERROR: ZAP API scan failed with exit code $scan_status."
+          exit 3
+          ;;
+      esac
+
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - dast-api-results/dast-api-report.html
+      - dast-api-results/dast-api-report.json
+
+  allow_failure: false
+
+# ============================================================
+# STAGING DEPLOYMENT
+# ============================================================
+
+deploy_staging:
+  stage: deploy
+
+  image: alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
+
+  rules:
+    # Deploy ONLY the staging branch. container_scan and dast share
+    # these rules, so the build deployed here has always been scanned.
+    - !reference [.staging_rules, rules]
+
+  # One staging deploy at a time: a second pipeline's deploy_staging
+  # waits for this one to finish instead of running alongside it.
+  resource_group: staging
+
+  # Never cancelled by a newer pipeline: stopping halfway could leave
+  # staging with new images but old containers, or a migration half
+  # applied. Once this job starts, its pipeline is not auto-cancelled.
+  interruptible: false
+
+  before_script:
+    # --------------------------------------------------------
+    # Install SSH client
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Installing SSH client..."
+    - echo "=========================================="
+
+    # openssh-keygen provides ssh-keygen, used below to look up the
+    # staging server in the pinned known_hosts.
+    - apk add --no-cache openssh-client openssh-keygen
+
+    # --------------------------------------------------------
+    # SSH directory
+    # --------------------------------------------------------
+
+    - mkdir -p ~/.ssh
+
+    - chmod 700 ~/.ssh
+
+    # --------------------------------------------------------
+    # SSH private key
+    # --------------------------------------------------------
+
+    - echo "$STAGING_SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+
+    - chmod 600 ~/.ssh/id_ed25519
+
+    # --------------------------------------------------------
+    # Trust only the pinned staging host key
+    #
+    # The server's public host key lives in the protected CI/CD
+    # variable STAGING_SSH_KNOWN_HOSTS, recorded once from a
+    # machine you trust and checked against the server itself.
+    # Running ssh-keyscan on every deploy instead would trust
+    # whatever answers on that address at that moment: anything
+    # that could intercept the connection would receive the
+    # deploy session.
+    #
+    # The variable holds known_hosts lines, as `ssh-keyscan -p
+    # <port> <server>` prints them, for the same server name or IP
+    # as STAGING_SERVER. It may also be a File-type variable. See
+    # item 5 in docs/ci-cd-recommendations.md.
+    # --------------------------------------------------------
+
+    - echo "Loading the pinned staging host key..."
+
+    - |
+      if [ -z "${STAGING_SSH_KNOWN_HOSTS:-}" ]; then
+        echo "ERROR: the CI/CD variable STAGING_SSH_KNOWN_HOSTS is not set."
+        echo "Deploying would mean trusting an unverified host key. Record"
+        echo "the staging host key as described in item 5 of"
+        echo "docs/ci-cd-recommendations.md, then retry this job."
+        exit 1
+      fi
+
+      # A File-type variable holds a path; a plain one holds the lines.
+      if [ -f "$STAGING_SSH_KNOWN_HOSTS" ]; then
+        cp "$STAGING_SSH_KNOWN_HOSTS" ~/.ssh/known_hosts
+      else
+        printf '%s\n' "$STAGING_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      fi
+
+      chmod 644 ~/.ssh/known_hosts
+
+      # known_hosts names a host on a non-default port as [host]:port.
+      if [ "$STAGING_SSH_PORT" = "22" ]; then
+        known_host="$STAGING_SERVER"
+      else
+        known_host="[$STAGING_SERVER]:$STAGING_SSH_PORT"
+      fi
+
+      if ! ssh-keygen -F "$known_host" -f ~/.ssh/known_hosts > /dev/null; then
+        echo "ERROR: STAGING_SSH_KNOWN_HOSTS has no key for $known_host."
+        echo "Record it again with: ssh-keyscan -p $STAGING_SSH_PORT $STAGING_SERVER"
+        echo "and check the fingerprints against the server before saving it."
+        exit 1
+      fi
+
+      echo "Pinned host key found for $known_host."
+
+  script:
+    # --------------------------------------------------------
+    # Start deployment
+    # --------------------------------------------------------
+
+    - echo "=========================================="
+    - echo "Deploying NIB AppCore to STAGING"
+    - echo "=========================================="
+
+    # --------------------------------------------------------
+    # SSH into staging server
+    #
+    # Deploys this pipeline's build by commit SHA, not by the
+    # :staging tag. The build jobs move :staging before the scans
+    # run, so it can point at an image that failed them. A SHA
+    # names one build, and it is the build container_scan and dast
+    # just passed.
+    #
+    # The compose file comes from this commit, not from whatever
+    # copy the server holds: the first step below sends it over,
+    # and the server's previous copy is kept as
+    # docker-compose.staging.yml.previous. backend/.env.staging and
+    # frontend/.env.staging, which hold the credentials and secrets,
+    # stay on the server only.
+    #
+    # Order on the server:
+    #   1. pull the images of this commit
+    #   2. check backend/.env.staging with this release's own
+    #      config:check. A setting the release needs and the file
+    #      lacks stops the deploy here, before anything has changed.
+    #   3. back up the database (db-backup service). If that fails,
+    #      nothing has changed yet and the deploy stops.
+    #   4. up -d: redis and migrate, then backend once both are
+    #      ready, then frontend once the backend is healthy
+    #   5. wait until backend and frontend both report healthy, or
+    #      fail with their logs. backend is healthy only when its
+    #      /health/ready reaches the database and Redis.
+    #   6. record IMAGE_TAG in .env, so .env always names the last
+    #      build that deployed healthy. docker compose ps, logs and
+    #      up on the server read it, so after a failed deploy a
+    #      manual `docker compose up -d` returns to that build.
+    #   7. permissions:sync: add the permissions and standard roles
+    #      this release defines and the database lacks. It changes
+    #      nothing that exists, and the audit trail records it under
+    #      the GitLab user who started the pipeline.
+    #
+    # Rollback: retry deploy_staging in an older pipeline, or use
+    # Operate > Environments > staging > Rollback. That redeploys
+    # the older images and compose file. It does not undo database
+    # migrations; for that, restore the backup taken before them (see
+    # db-backup in docker-compose.staging.yml and
+    # docs/ci-cd-recommendations.md).
+    #
+    # StrictHostKeyChecking=yes on every connection: refuse a host
+    # whose key is missing from, or differs from, the pinned
+    # known_hosts. Never add one.
+    # --------------------------------------------------------
+
+    # Send this commit's compose file through the SSH session's
+    # stdin, so the server needs nothing beyond ssh itself.
+    - echo "Copying docker-compose.staging.yml to the server..."
+
+    - |
+      ssh \
+        -p "$STAGING_SSH_PORT" \
+        -o StrictHostKeyChecking=yes \
+        "$STAGING_USER@$STAGING_SERVER" \
+        'cat > /home/getayet/appcore/docker-compose.staging.yml.new' \
+        < docker-compose.staging.yml
+
+    - |
+      ssh \
+        -p "$STAGING_SSH_PORT" \
+        -o StrictHostKeyChecking=yes \
+        "$STAGING_USER@$STAGING_SERVER" \
+        "
+          set -e
+
+          echo '=========================================='
+          echo 'Connected to staging server'
+          echo '=========================================='
+
+          cd /home/getayet/appcore
+
+          if [ -f docker-compose.staging.yml ]; then
+            cp docker-compose.staging.yml docker-compose.staging.yml.previous
+          fi
+
+          mv docker-compose.staging.yml.new docker-compose.staging.yml
+
+          export IMAGE_TAG='$CI_COMMIT_SHA'
+
+          echo '=========================================='
+          echo 'Checking which images will be deployed...'
+          echo '=========================================='
+
+          images=\$(docker compose \
+            -f docker-compose.staging.yml \
+            config --images migrate backend frontend)
+
+          echo \"\$images\"
+
+          # The list includes redis, which backend depends on. Third-party
+          # images are pinned by digest in the compose file itself; this
+          # checks the three images this pipeline built and scanned.
+          tagged=\$(echo \"\$images\" | grep -c '/devops/appcore/.*:$CI_COMMIT_SHA\$' || true)
+          other=\$(echo \"\$images\" | grep '/devops/appcore/' | grep -cv ':$CI_COMMIT_SHA\$' || true)
+
+          if [ \"\$tagged\" != 3 ] || [ \"\$other\" != 0 ]; then
+            echo 'ERROR: migrate, backend and frontend must each run an image'
+            echo 'tagged with this commit, $CI_COMMIT_SHA.'
+            echo 'docker-compose.staging.yml must take their tag from IMAGE_TAG.'
+            exit 1
+          fi
+
+          echo '=========================================='
+          echo 'Pulling the scanned images...'
+          echo '=========================================='
+
+          docker compose \
+            -f docker-compose.staging.yml \
+            pull
+
+          echo '=========================================='
+          echo 'Checking backend/.env.staging against this release...'
+          echo '=========================================='
+
+          # Errors stop the deploy; warnings (plain HTTP on staging,
+          # for example) are printed and do not.
+          docker compose \
+            -f docker-compose.staging.yml \
+            run --rm --no-deps -T backend \
+            node dist/cli/main.js config:check
+
+          echo '=========================================='
+          echo 'Backing up the database before migrating...'
+          echo '=========================================='
+
+          docker compose \
+            -f docker-compose.staging.yml \
+            run --rm -T db-backup
+
+          echo '=========================================='
+          echo 'Starting updated staging containers...'
+          echo '=========================================='
+
+          if ! docker compose \
+            -f docker-compose.staging.yml \
+            up -d; then
+            echo 'ERROR: the containers did not start. Recent logs:'
+            docker compose \
+              -f docker-compose.staging.yml \
+              logs --tail 100 migrate backend frontend
+            exit 1
+          fi
+
+          echo '=========================================='
+          echo 'Waiting for backend and frontend to be healthy...'
+          echo '=========================================='
+
+          for service in backend frontend; do
+            id=\$(docker compose \
+              -f docker-compose.staging.yml \
+              ps -q \$service)
+
+            if [ -z \"\$id\" ]; then
+              echo \"ERROR: \$service is not running. Recent logs:\"
+              docker compose \
+                -f docker-compose.staging.yml \
+                logs --tail 100 \$service
+              exit 1
+            fi
+
+            # Wait while the healthcheck is still starting, up to 90 s.
+            # Docker reports unhealthy only after five failed checks,
+            # so that, or no healthcheck at all, fails at once.
+            attempt=1
+
+            while :; do
+              health=\$(docker inspect \
+                --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' \
+                \"\$id\")
+
+              case \"\$health\" in
+                healthy)
+                  echo \"\$service is healthy.\"
+                  break
+                  ;;
+                starting)
+                  if [ \$attempt -lt 45 ]; then
+                    attempt=\$((attempt + 1))
+                    sleep 2
+                    continue
+                  fi
+                  ;;
+              esac
+
+              echo \"ERROR: \$service is \$health after \$attempt checks. Recent logs:\"
+              docker compose \
+                -f docker-compose.staging.yml \
+                logs --tail 100 \$service
+              exit 1
+            done
+          done
+
+          touch .env
+          sed -i '/^IMAGE_TAG=/d' .env
+          echo \"IMAGE_TAG=\$IMAGE_TAG\" >> .env
+
+          echo '=========================================='
+          echo 'Loading the permissions of this release...'
+          echo '=========================================='
+
+          docker compose \
+            -f docker-compose.staging.yml \
+            exec -T backend \
+            node dist/cli/main.js permissions:sync \
+              --operator 'gitlab-ci.$GITLAB_USER_LOGIN' \
+              --reason 'deploy $CI_COMMIT_SHA (pipeline $CI_PIPELINE_ID)' \
+              --yes
+
+          echo '=========================================='
+          echo 'Removing images of earlier deployments...'
+          echo '=========================================='
+
+          # Every build has its own tag now, so old images no longer
+          # turn dangling and docker image prune alone would keep them
+          # all. Rollback pulls from the registry again.
+          docker images --format '{{.Repository}}:{{.Tag}}' \
+            | grep '/devops/appcore/' \
+            | grep -v ':$CI_COMMIT_SHA\$' \
+            | xargs -r docker rmi || true
+
+          docker image prune -f
+
+          echo '=========================================='
+          echo 'STAGING DEPLOYMENT COMPLETED'
+          echo '=========================================='
+
+          docker compose \
+            -f docker-compose.staging.yml \
+            ps
+        "
+
+  environment:
+    name: staging
+
+    # Frontend published by docker-compose.staging.yml (3002:3000).
+    # Gives the Environments page a clickable link and exposes
+    # CI_ENVIRONMENT_URL to jobs in this environment. Sign-in needs
+    # HTTPS (item 10 in docs/ci-cd-recommendations.md); once a TLS
+    # proxy fronts staging, point this at its https:// address.
+    url: "http://$STAGING_SERVER:3002"
+
+# ============================================================
+# DEPENDENCY UPDATES - RENOVATE
+#
+# Runs only in a scheduled pipeline that sets RENOVATE=true. It
+# reads renovate.json and opens merge requests into dev for new
+# npm packages, Dockerfile base images and the pinned images in
+# this file and the compose files. Those merge requests run every
+# check above, like any other.
+#
+# One-time setup (item 13 in docs/ci-cd-recommendations.md):
+#   - a project access token (role Developer; scopes api and
+#     write_repository) saved as the masked, protected CI/CD
+#     variable RENOVATE_TOKEN
+#   - a pipeline schedule on dev with the variable RENOVATE=true
+# ============================================================
+
+renovate:
+  stage: build
+
+  # Uses the image's own entrypoint, which prepares the tools
+  # Renovate calls (npm, git).
+  image: renovate/renovate:44.131.3@sha256:a38ff447e54641e310f7d78029fbfa0005d936ec2b7a9cdf97ac4c2dfc55b70e
+
+  needs: []
+
+  # A push to dev would otherwise cancel a run halfway through
+  # creating branches and merge requests.
+  interruptible: false
+
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $RENOVATE == "true"'
+
+  variables:
+    RENOVATE_PLATFORM: gitlab
+    RENOVATE_ENDPOINT: "$CI_API_V4_URL"
+    RENOVATE_REPOSITORIES: "$CI_PROJECT_PATH"
+
+    # renovate.json is already in the repository, so no onboarding
+    # merge request.
+    RENOVATE_ONBOARDING: "false"
+
+    LOG_LEVEL: info
+
+  script:
+    - renovate

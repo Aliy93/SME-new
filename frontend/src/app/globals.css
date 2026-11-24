@@ -1,0 +1,416 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+/*
+ * AppCore design tokens.
+ *
+ * Brand, radius, density, elevation, font and sidebar values come from the
+ * product theme config (infrastructure/config/app.config.ts) and are injected
+ * as CSS variables by the root layout. The defaults below only apply if that
+ * injection is missing. Neutrals follow the NIB Internet Banking (Fluent) palette.
+ */
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  /* Brand (overridden per product) */
+  --brand-primary: #feb914;
+  --brand-primary-foreground: #1b1a19;
+  --brand-primary-hover: #efae13;
+  --brand-primary-active: #daa011;
+  --brand-primary-soft: #fff1c7;
+  --brand-primary-softer: #fff8e5;
+  --brand-primary-text: #8c660b;
+  --brand-secondary: #8b4e20;
+  --brand-secondary-foreground: #ffffff;
+  --brand-secondary-hover: #7a451c;
+  --brand-secondary-soft: #f1e5dc;
+
+  /* Shape, density, elevation (overridden per product) */
+  --radius-control-value: 4px;
+  --radius-surface-value: 8px;
+  --radius-item-value: 4px;
+  --radius-pill-value: 9999px;
+  --control-height: 32px;
+  --row-padding-y: 10px;
+  --cell-padding-x: 16px;
+  --layout-gap: 1rem;
+  --page-padding: 24px;
+  --shadow-card-value: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --shadow-raised-value: 0 1.6px 3.6px rgba(0, 0, 0, 0.11), 0 0.3px 0.9px rgba(0, 0, 0, 0.07);
+  --shadow-overlay-value: 0 6.4px 14.4px rgba(0, 0, 0, 0.11), 0 1.2px 3.6px rgba(0, 0, 0, 0.07);
+  --app-font-sans:
+    'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', var(--font-ethiopic),
+    sans-serif;
+  --font-scale: 1;
+  --sidebar-width: 260px;
+  --sidebar-collapsed-width: 56px;
+  --header-height: 48px;
+
+  /* Neutrals (light) */
+  --background: #faf9f8;
+  --foreground: #323130;
+  --surface: #ffffff;
+  --surface-muted: #faf9f8;
+  --muted: #f3f2f1;
+  --muted-foreground: #605e5c;
+  --subtle-foreground: #8a8886;
+  --border: #edebe9;
+  --border-strong: #d2d0ce;
+  --input: #c8c6c4;
+  --hover: #f3f2f1;
+
+  /* Status */
+  --success: #107c10;
+  --success-soft: #dff6dd;
+  --warning: #8a5d00;
+  --warning-soft: #fff4ce;
+  --danger: #d13438;
+  --danger-soft: #fde7e9;
+  --info: #0063b1;
+  --info-soft: #deecf9;
+  /* Text on solid status fills (buttons, count pills). */
+  --success-foreground: #ffffff;
+  --warning-foreground: #ffffff;
+  --danger-foreground: #ffffff;
+  --info-foreground: #ffffff;
+
+  /* Data visualisation palette: brand first, then calm, distinguishable hues (AA on white). */
+  --chart-1: var(--brand-primary);
+  --chart-2: var(--brand-secondary);
+  --chart-3: #0f7c7b;
+  --chart-4: #3b6fb6;
+  --chart-5: #c98a2b;
+  --chart-6: #6b7785;
+}
+
+.dark {
+  /*
+   * Dark palette (Fluent dark neutrals). Brand tokens for dark mode are
+   * generated from the product theme (infrastructure/config/theme.ts); the
+   * status colours below are lightened to keep WCAG AA on dark surfaces.
+   */
+  color-scheme: dark;
+  --background: #1b1a19;
+  --foreground: #f3f2f1;
+  --surface: #252423;
+  --surface-muted: #201f1e;
+  --muted: #323130;
+  --muted-foreground: #c8c6c4;
+  --subtle-foreground: #a19f9d;
+  --border: #3b3a39;
+  --border-strong: #484644;
+  --input: #605e5c;
+  --hover: #323130;
+  --success: #6ccb5f;
+  --success-soft: #0d3a0d;
+  --warning: #f2c661;
+  --warning-soft: #3d3000;
+  --danger: #f1707b;
+  --danger-soft: #442022;
+  --info: #6cb8f6;
+  --info-soft: #0f2f4d;
+  --success-foreground: #1b1a19;
+  --warning-foreground: #1b1a19;
+  --danger-foreground: #1b1a19;
+  --info-foreground: #1b1a19;
+  --chart-3: #3fb7b5;
+  --chart-4: #7aa7e6;
+  --chart-5: #e0a855;
+  --chart-6: #9aa5b1;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-hover: var(--hover);
+  --color-ring: var(--brand-primary);
+
+  --color-primary: var(--brand-primary);
+  --color-primary-foreground: var(--brand-primary-foreground);
+  --color-primary-hover: var(--brand-primary-hover);
+  --color-primary-active: var(--brand-primary-active);
+  --color-primary-soft: var(--brand-primary-soft);
+  --color-primary-softer: var(--brand-primary-softer);
+  --color-primary-text: var(--brand-primary-text);
+  --color-secondary: var(--brand-secondary);
+  --color-secondary-foreground: var(--brand-secondary-foreground);
+  --color-secondary-hover: var(--brand-secondary-hover);
+  --color-secondary-soft: var(--brand-secondary-soft);
+
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-danger-foreground: var(--danger-foreground);
+  --color-info-foreground: var(--info-foreground);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+
+  --radius-control: var(--radius-control-value);
+  --radius-surface: var(--radius-surface-value);
+  --radius-item: var(--radius-item-value);
+  --radius-pill: var(--radius-pill-value);
+
+  --shadow-card: var(--shadow-card-value);
+  --shadow-raised: var(--shadow-raised-value);
+  --shadow-overlay: var(--shadow-overlay-value);
+
+  --font-sans: var(--app-font-sans);
+  --spacing-control: var(--control-height);
+  --spacing-header: var(--header-height);
+  --spacing-sidebar: var(--sidebar-width);
+  --spacing-sidebar-collapsed: var(--sidebar-collapsed-width);
+  --spacing-page: var(--page-padding);
+}
+
+@layer base {
+  html {
+    font-size: calc(100% * var(--font-scale));
+  }
+  body {
+    @apply bg-background text-foreground font-sans text-sm antialiased;
+  }
+  * {
+    @apply border-border;
+  }
+  :focus-visible {
+    outline: 2px solid var(--brand-primary-text);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--brand-primary-soft);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+  /*
+   * Loading indicators are essential motion: under reduced motion they keep
+   * moving, slower and without scaling, instead of freezing (which reads as a
+   * hang). See shared/ui/spinner.tsx.
+   */
+  @media (prefers-reduced-motion: reduce) {
+    [data-motion='essential'],
+    [data-motion='essential'] * {
+      animation-duration: calc(var(--loader-duration, 1s) * 2.5) !important;
+    }
+  }
+}
+
+/*
+ * NIB IB surfaces: the honeycomb texture under a near-opaque white wash.
+ * Sidebar, header and page share a fixed attachment so the cells line up
+ * across panel edges (only hairline borders separate them).
+ */
+@layer components {
+  .surface-honeycomb {
+    background-color: var(--surface);
+    background-image:
+      linear-gradient(180deg, rgb(255 255 255 / 0.82) 0%, rgb(255 255 255 / 0.86) 100%),
+      url('/brand/honeycomb.png');
+    background-size:
+      cover,
+      480px auto;
+    background-repeat: no-repeat, repeat;
+    background-attachment: fixed, fixed;
+  }
+  .surface-honeycomb-local {
+    background-color: var(--surface);
+    background-image:
+      linear-gradient(180deg, rgb(255 255 255 / 0.78) 0%, rgb(255 255 255 / 0.84) 100%),
+      url('/brand/honeycomb.png');
+    background-size: cover, cover;
+    background-repeat: no-repeat, no-repeat;
+    background-position: center, center;
+  }
+  .dark .surface-honeycomb,
+  .dark .surface-honeycomb-local {
+    background-image:
+      linear-gradient(180deg, rgb(15 15 15 / 0.86) 0%, rgb(15 15 15 / 0.9) 100%),
+      url('/brand/honeycomb.png');
+  }
+  /* Gold → brown signature avatar (IB sidebar footer). */
+  .avatar-brand {
+    background: linear-gradient(135deg, var(--brand-primary) 0%, var(--brand-secondary) 100%);
+    color: #fff;
+    box-shadow:
+      0 1px 2px rgb(138 77 33 / 0.18),
+      inset 0 -1px 1px rgb(0 0 0 / 0.08),
+      inset 0 1px 1px rgb(255 255 255 / 0.18);
+  }
+  /* Hairline divider with a gold/brown glow (sidebar brand row). */
+  .divider-brand {
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgb(254 185 20 / 0.28) 20%,
+      rgb(138 77 33 / 0.18) 50%,
+      rgb(254 185 20 / 0.28) 80%,
+      transparent 100%
+    );
+  }
+}
+
+@layer utilities {
+  .scrollbar-hover {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  .scrollbar-hover:hover {
+    scrollbar-color: var(--border) transparent;
+  }
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ── Loading indicators (shared/ui/spinner.tsx) ─────────────────────────── */
+@keyframes loader-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* Material-style arc: grows and shrinks while it rotates. */
+@keyframes loader-dash {
+  0% {
+    stroke-dasharray: 1 150;
+    stroke-dashoffset: 0;
+  }
+  50% {
+    stroke-dasharray: 90 150;
+    stroke-dashoffset: -35;
+  }
+  100% {
+    stroke-dasharray: 90 150;
+    stroke-dashoffset: -124;
+  }
+}
+@keyframes loader-bounce {
+  0%,
+  80%,
+  100% {
+    transform: scale(0.55);
+    opacity: 0.4;
+  }
+  40% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes loader-bars {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+@keyframes loader-pulse {
+  0% {
+    transform: scale(0.3);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+/* Orbit variant (NIB IB spinner): breathing glow, pulsing centre dot, fading title. */
+@keyframes loader-glow {
+  0%,
+  100% {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+@keyframes loader-centre {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(0.6);
+    opacity: 0.5;
+  }
+}
+@keyframes loader-fade {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+@keyframes loader-indeterminate {
+  0% {
+    transform: translateX(-100%) scaleX(0.35);
+  }
+  50% {
+    transform: translateX(40%) scaleX(0.6);
+  }
+  100% {
+    transform: translateX(160%) scaleX(0.35);
+  }
+}
+/* Route progress bar (shared/layouts/route-progress.tsx): creep, then complete and fade. */
+@keyframes route-progress {
+  from {
+    transform: scaleX(0.02);
+  }
+  to {
+    transform: scaleX(0.9);
+  }
+}
+@keyframes route-progress-done {
+  0% {
+    transform: scaleX(0.9);
+    opacity: 1;
+  }
+  40% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}

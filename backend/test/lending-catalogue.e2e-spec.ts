@@ -1,0 +1,268 @@
+import { unique, useApi, type ApiClient } from './support/api.js';
+
+// The lending catalogue and books through the API: permission guards, maker–
+// checker through AppCore's approval queue (admin makes, approver checks), the
+// provider's chart of accounts, capital postings and ledger verification,
+// taxes, products (draft → tiers → active → quote), document types and
+// customer lists.
+
+const api = useApi();
+const PASSWORD = 'Passw0rd!2026';
+
+let admin: ApiClient;
+let approver: ApiClient;
+let jdoe: ApiClient;
+
+interface Ticket {
+  approvalId: string;
+  status: string;
+}
+
+beforeAll(async () => {
+  admin = await api.as('admin');
+  approver = await api.as('approver', PASSWORD);
+  jdoe = await api.as('jdoe');
+});
+
+/** The checker approves; returns the executed approval. */
+async function approve(approvalId: string) {
+  const reply = await approver.post<{ status: string; result?: unknown }>(
+    `/api/v1/approvals/${approvalId}/approve`,
+    { comment: 'Checked' },
+  );
+  expect(reply.status, JSON.stringify(reply.body.error)).toBe(200);
+  expect(reply.body.data.status).toBe('APPROVED');
+  return reply.body.data;
+}
+
+const code = unique('P').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
+let providerId = '';
+
+describe('lending permissions', () => {
+  it('refuses staff without lending rights', async () => {
+    expect((await jdoe.get('/api/v1/lending/providers')).status).toBe(403);
+    expect((await jdoe.get('/api/v1/lending/products')).status).toBe(403);
+    expect((await jdoe.get('/api/v1/lending/taxes')).status).toBe(403);
+  });
+});
+
+describe('a provider, under maker–checker', () => {
+  let approvalId = '';
+
+  it('validates the request now and keeps it out of the catalogue until approved', async () => {
+    const invalid = await admin.post('/api/v1/lending/providers', { code: 'bad code', name: '' });
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.error?.code).toBe('VALIDATION_FAILED');
+
+    const reply = await admin.post<Ticket>('/api/v1/lending/providers', {
+      code,
+      name: `E2E Lender ${code}`,
+      nplThresholdDays: 60,
+      collectionAccountNo: '',
+    });
+    expect(reply.status).toBe(202);
+    approvalId = reply.body.data.approvalId;
+
+    const list = await admin.get<Array<{ code: string }>>('/api/v1/lending/providers');
+    expect(list.body.data.some((p) => p.code === code)).toBe(false);
+  });
+
+  it('shows the checker a labelled view of the request', async () => {
+    const detail = await approver.get<{
+      presentation: { sentence: string; rows: Array<{ label: string }> } | null;
+    }>(`/api/v1/approvals/${approvalId}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.data.presentation?.sentence).toMatch(/create provider/);
+    expect(detail.body.data.presentation?.rows.map((r) => r.label)).toContain('Collection account');
+  });
+
+  it('never lets the maker decide their own request', async () => {
+    expect((await admin.post(`/api/v1/approvals/${approvalId}/approve`, {})).status).toBe(403);
+  });
+
+  it('creates the provider with its chart of accounts when approved', async () => {
+    await approve(approvalId);
+    const list = await admin.get<Array<{ id: string; code: string; nplThresholdDays: number }>>(
+      '/api/v1/lending/providers',
+    );
+    const provider = list.body.data.find((p) => p.code === code);
+    expect(provider?.nplThresholdDays).toBe(60);
+    providerId = provider!.id;
+
+    const accounts = await admin.get<Array<{ systemKey: string }>>(
+      `/api/v1/lending/accounting/accounts?providerId=${providerId}`,
+    );
+    expect(accounts.body.data.map((a) => a.systemKey)).toEqual(
+      expect.arrayContaining(['CASH', 'LOANS_RECEIVABLE', 'CAPITAL', 'TAX_PAYABLE']),
+    );
+  });
+
+  it('refuses a second provider with the same code', async () => {
+    const reply = await admin.post('/api/v1/lending/providers', { code, name: `Other ${code}` });
+    expect(reply.status).toBe(409);
+  });
+});
+
+describe('capital and the books', () => {
+  it('posts an approved capital injection and keeps the ledger balanced', async () => {
+    const reference = unique('CAP').replace(/[^\w.-]/g, '');
+    const reply = await admin.post<Ticket>('/api/v1/lending/accounting/capital', {
+      providerId,
+      direction: 'INJECT',
+      amount: '250000.00',
+      reference,
+    });
+    expect(reply.status).toBe(202);
+    await approve(reply.body.data.approvalId);
+
+    const overview = await admin.get<{ funds: { cash: number; available: number } }>(
+      `/api/v1/lending/accounting/overview?providerId=${providerId}`,
+    );
+    expect(overview.body.data.funds.cash).toBe(25_000_000);
+    expect(overview.body.data.funds.available).toBe(25_000_000);
+
+    const checks = await admin.get<Array<{ ok: boolean; check: string }>>(
+      `/api/v1/lending/accounting/verification?providerId=${providerId}`,
+    );
+    expect(checks.body.data.filter((c) => !c.ok)).toEqual([]);
+
+    const journals = await admin.get<Array<{ type: string; total: number }>>(
+      `/api/v1/lending/accounting/journals?providerId=${providerId}`,
+    );
+    expect(journals.body.data[0]).toMatchObject({ type: 'CAPITAL', total: 25_000_000 });
+  });
+
+  it('refuses a withdrawal larger than the fund before it reaches a checker', async () => {
+    const reply = await admin.post('/api/v1/lending/accounting/capital', {
+      providerId,
+      direction: 'WITHDRAW',
+      amount: '999999999.00',
+      reference: unique('W').replace(/[^\w.-]/g, ''),
+    });
+    expect(reply.status).toBe(409);
+  });
+
+  it('exports the trial balance as a balanced CSV', async () => {
+    const reply = await admin.get<{ filename: string; content: string }>(
+      `/api/v1/lending/accounting/trial-balance/export?providerId=${providerId}`,
+    );
+    expect(reply.status).toBe(200);
+    const csv = Buffer.from(reply.body.data.content, 'base64').toString('utf8');
+    expect(csv).toContain('"Total","","250000.00","250000.00"');
+  });
+});
+
+describe('products', () => {
+  let productId = '';
+  const productCode = unique('PR').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
+
+  it('creates an approved product as a draft', async () => {
+    const reply = await admin.post<Ticket>('/api/v1/lending/products', {
+      providerId,
+      code: productCode,
+      name: `Working capital ${productCode}`,
+      description: 'Short-term working capital.',
+      minAmount: '1000',
+      maxAmount: '50000',
+      durationDays: 30,
+      installmentCount: 1,
+      serviceFeeType: 'PERCENT',
+      serviceFeeValue: '2',
+      interestType: 'PERCENT_DAILY',
+      interestValue: '0.1',
+      interestBasis: 'SIMPLE',
+      accrueInterestAfterMaturity: false,
+      penaltyRules: [{ fromDay: 1, toDay: null, type: 'FIXED', value: '5', frequency: 'DAILY' }],
+      requiresScoring: false,
+    });
+    expect(reply.status, JSON.stringify(reply.body.error)).toBe(202);
+    await approve(reply.body.data.approvalId);
+
+    const list = await admin.get<Array<{ id: string; code: string; status: string }>>(
+      '/api/v1/lending/products',
+    );
+    const product = list.body.data.find((p) => p.code === productCode);
+    expect(product?.status).toBe('DRAFT');
+    productId = product!.id;
+  });
+
+  it('refuses tiers above the product maximum when requested', async () => {
+    const reply = await admin.put(`/api/v1/lending/products/${productId}/tiers`, {
+      tiers: [{ minScore: 0, maxScore: 100, maxAmount: '90000' }],
+    });
+    expect(reply.status).toBe(400);
+  });
+
+  it('activates an approved product and quotes it with the loan engine', async () => {
+    const reply = await admin.post<Ticket>(`/api/v1/lending/products/${productId}/status`, {
+      status: 'ACTIVE',
+    });
+    expect(reply.status).toBe(202);
+    await approve(reply.body.data.approvalId);
+    const product = await admin.get<{ status: string; version: number }>(
+      `/api/v1/lending/products/${productId}`,
+    );
+    expect(product.body.data.status).toBe('ACTIVE');
+
+    const quote = await admin.post<{ principal: number; fee: number; interest: number }>(
+      `/api/v1/lending/products/${productId}/quote`,
+      { amount: '10000' },
+    );
+    expect(quote.status).toBe(200);
+    expect(quote.body.data).toMatchObject({ principal: 10000, fee: 200, interest: 300 });
+  });
+});
+
+describe('taxes, document types and customer lists', () => {
+  it('creates an approved tax rule', async () => {
+    const name = unique('VAT').slice(0, 40);
+    const reply = await admin.post<Ticket>('/api/v1/lending/taxes', {
+      name,
+      ratePercent: '15',
+      appliesToFee: true,
+      appliesToInterest: false,
+      appliesToPenalty: false,
+      status: 'INACTIVE',
+    });
+    expect(reply.status).toBe(202);
+    await approve(reply.body.data.approvalId);
+    const taxes = await admin.get<Array<{ name: string }>>('/api/v1/lending/taxes');
+    expect(taxes.body.data.some((t) => t.name === name)).toBe(true);
+  });
+
+  it('creates an approved provider document type', async () => {
+    const name = unique('Licence').slice(0, 60);
+    const reply = await admin.post<Ticket>('/api/v1/lending/document-types', {
+      scope: 'PRODUCT',
+      providerId,
+      name,
+      kind: 'PDF',
+    });
+    expect(reply.status).toBe(202);
+    await approve(reply.body.data.approvalId);
+    const types = await admin.get<Array<{ name: string; providerId: string }>>(
+      '/api/v1/lending/document-types',
+    );
+    expect(types.body.data.find((t) => t.name === name)?.providerId).toBe(providerId);
+  });
+
+  it('uploads, exports and deletes a customer list', async () => {
+    const csv = 'phone,name\r\n0911223344,Abebe Bekele\r\n0911223344,Duplicate\r\nnot-a-phone,X\r\n';
+    const created = await admin.post<{
+      list: { id: string; entryCount: number };
+      summary: { total: number; duplicatesInFile: number; rejected: number };
+    }>('/api/v1/lending/eligibility-lists', {
+      providerId,
+      name: unique('Payroll').slice(0, 60),
+      file: { name: 'customers.csv', content: Buffer.from(csv).toString('base64') },
+    });
+    expect(created.status, JSON.stringify(created.body.error)).toBe(201);
+    expect(created.body.data.summary).toMatchObject({ total: 1, duplicatesInFile: 1, rejected: 1 });
+    const id = created.body.data.list.id;
+
+    const exported = await admin.get<{ content: string }>(`/api/v1/lending/eligibility-lists/${id}/export`);
+    expect(Buffer.from(exported.body.data.content, 'base64').toString('utf8')).toContain('0911223344');
+
+    expect((await admin.delete(`/api/v1/lending/eligibility-lists/${id}`)).status).toBe(200);
+  });
+});

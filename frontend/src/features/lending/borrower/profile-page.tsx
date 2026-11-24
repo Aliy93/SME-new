@@ -1,0 +1,119 @@
+'use client';
+
+import { LogOut, Phone, RefreshCw } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
+import { describeError } from '@/shared/errors/error-messages';
+import { formatDate } from '@/shared/lib/format';
+import { Button } from '@/shared/ui/button';
+import { Card } from '@/shared/ui/card';
+import { Skeleton } from '@/shared/ui/feedback';
+import { toast } from '@/shared/ui/toaster';
+import { LocaleSwitcher } from '@/shared/i18n/locale-switcher';
+import { QueryError } from '../components/shared/query-error';
+import { useMoney } from '../hooks/use-money';
+import { displayPhone } from '../lib/format';
+import { DocumentList } from './document-list';
+import { useLogout, useMe, useProfile, useRefreshAccounts } from './use-borrower-app';
+
+/** The borrower: their bank accounts, documents, borrowing so far, language and sign-out. */
+export function BorrowerProfilePage({
+  locales,
+}: Readonly<{ locales: Array<{ code: string; label: string }> }>) {
+  const t = useTranslations('lending.app.me');
+  const te = useTranslations('errors');
+  const locale = useLocale();
+  const money = useMoney();
+  const me = useMe();
+  const profile = useProfile();
+  const refresh = useRefreshAccounts();
+  const logout = useLogout();
+  if (profile.isPending) return <Skeleton className="h-96 w-full" />;
+  if (profile.error || !profile.data)
+    return <QueryError error={profile.error} onRetry={() => profile.refetch()} />;
+  const p = profile.data;
+  const loans = Object.values(p.loansByStatus).reduce((sum, n) => sum + n, 0);
+
+  return (
+    <div className="space-y-4">
+      <Card className="p-4">
+        <p className="text-lg font-bold">{me.data?.fullName ?? t('borrower')}</p>
+        <p className="text-sm text-muted-foreground">{displayPhone(me.data?.phoneNumber)}</p>
+        <p className="mt-2 text-xs text-muted-foreground">
+          {t('history', { count: loans, amount: money(p.borrowed) })}
+        </p>
+      </Card>
+
+      <section className="space-y-2">
+        <div className="flex items-center justify-between">
+          <h2 className="font-bold">{t('accounts')}</h2>
+          <Button
+            size="sm"
+            variant="ghost"
+            loading={refresh.isPending}
+            onClick={async () => {
+              try {
+                await refresh.mutateAsync();
+                toast.success(t('refreshed'));
+              } catch (e) {
+                toast.error(describeError(e, te).message);
+              }
+            }}
+          >
+            <RefreshCw aria-hidden />
+            {t('refresh')}
+          </Button>
+        </div>
+        {p.accounts.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t('noAccounts')}</p>
+        ) : (
+          <ul className="divide-y divide-border rounded-surface border border-border bg-surface text-sm">
+            {p.accounts.map((a) => (
+              <li key={a.accountNumber} className="px-3 py-2">
+                <p className="font-mono font-semibold">{a.accountNumber}</p>
+                <p className="text-xs text-muted-foreground">
+                  {a.accountName ?? ''} ·{' '}
+                  {t('verified', { date: formatDate(a.verifiedAt, locale) })}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="font-bold">{t('documents')}</h2>
+        {p.documents.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t('noDocuments')}</p>
+        ) : (
+          <DocumentList items={p.documents} />
+        )}
+      </section>
+
+      <section className="flex items-center justify-between rounded-surface border border-border bg-surface p-3">
+        <span className="text-sm">{t('language')}</span>
+        <LocaleSwitcher locales={locales} />
+      </section>
+
+      {p.supportPhone ? (
+        <Button asChild variant="outline" className="w-full">
+          <a href={`tel:${p.supportPhone}`}>
+            <Phone aria-hidden />
+            {t('support', { phone: p.supportPhone })}
+          </a>
+        </Button>
+      ) : null}
+      <Button
+        variant="ghost"
+        className="w-full"
+        loading={logout.isPending}
+        onClick={async () => {
+          await logout.mutateAsync().catch(() => undefined);
+          window.location.replace('/connect');
+        }}
+      >
+        <LogOut aria-hidden />
+        {t('signOut')}
+      </Button>
+    </div>
+  );
+}
