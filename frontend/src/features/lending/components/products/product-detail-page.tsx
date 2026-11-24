@@ -324,15 +324,15 @@ function QuoteCalculator({ product }: Readonly<{ product: Product }>) {
             items={[
               {
                 label: t('quote.principal'),
-                value: money(result.principal * 100, result.currency),
+                value: money(result.principal, result.currency),
               },
-              { label: t('quote.fee'), value: money(result.fee * 100) },
-              { label: t('quote.taxOnFee'), value: money(result.taxOnFee * 100) },
-              { label: t('quote.interest'), value: money(result.interest * 100) },
-              { label: t('quote.taxOnInterest'), value: money(result.taxOnInterest * 100) },
+              { label: t('quote.fee'), value: money(result.fee) },
+              { label: t('quote.taxOnFee'), value: money(result.taxOnFee) },
+              { label: t('quote.interest'), value: money(result.interest) },
+              { label: t('quote.taxOnInterest'), value: money(result.taxOnInterest) },
               {
                 label: t('quote.total'),
-                value: <strong>{money(result.totalRepayable * 100)}</strong>,
+                value: <strong>{money(result.totalRepayable)}</strong>,
               },
               { label: t('quote.disbursed'), value: formatDate(result.disbursementDate, locale) },
               { label: t('quote.maturity'), value: formatDate(result.maturityDate, locale) },
@@ -349,7 +349,7 @@ function QuoteCalculator({ product }: Readonly<{ product: Product }>) {
                 id: 'principal',
                 header: t('quote.principal'),
                 align: 'end',
-                cell: (r) => money(r.principal * 100),
+                cell: (r) => money(r.principal),
               },
             ]}
           />

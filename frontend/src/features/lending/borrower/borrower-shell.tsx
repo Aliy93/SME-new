@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { cn } from '@/shared/lib/cn';
-import { daysBetween } from './borrower-format';
+import { isDueSoon } from './borrower-logic';
 import { useHome, useMe } from './use-borrower-app';
 
 const TABS = [
@@ -24,13 +24,9 @@ export function BorrowerShell({ children }: Readonly<{ children: ReactNode }>) {
   const t = useTranslations('lending.app');
   const pathname = usePathname();
   const me = useMe();
+  // The same query as the home page (cached and shared), read once by this layout.
   const home = useHome();
-  // Something to act on, not a count that is always there: overdue, or due within three days.
-  const dueSoon = (home.data?.loans ?? []).some(
-    (l) =>
-      l.daysPastDue > 0 ||
-      (l.nextInstallment !== null && daysBetween(l.asOf, l.nextInstallment.dueDate) <= 3),
-  );
+  const dueSoon = isDueSoon(home.data?.loans ?? []);
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col bg-background">
       {me.data?.isTest ? (

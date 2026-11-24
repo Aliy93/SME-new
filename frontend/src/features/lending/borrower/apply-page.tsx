@@ -25,28 +25,13 @@ import {
   usePenaltyText,
   useReason,
 } from './borrower-format';
+import { inRange, quickPicks } from './borrower-logic';
 import { DocumentList } from './document-list';
 import { useApply, useEligibility, useQuote, useRefreshAccounts } from './use-borrower-app';
 
 type Submitted = ApiSchemas['LendingApplicationSubmitted'];
+/** Money in minor units, like the rest of the API. */
 type Quote = ApiSchemas['LendingQuote'];
-type Eligibility = ApiSchemas['LendingBorrowerEligibility'];
-
-/** Round amounts people pick from (in currency units). */
-const ROUND_AMOUNTS = [500, 1_000, 2_000, 5_000, 10_000, 20_000, 50_000, 100_000, 200_000, 500_000];
-
-/** Up to three round amounts inside the range, below its maximum (which gets its own pick). */
-export function quickPicks(minMinor: number, maxMinor: number): number[] {
-  const inside = ROUND_AMOUNTS.filter((a) => a * 100 >= minMinor && a * 100 < maxMinor);
-  return inside.slice(-3);
-}
-
-function inRange(text: string, e: Pick<Eligibility, 'minAmount' | 'maxAmount'>): boolean {
-  const value = parseAmount(text);
-  if (!Number.isFinite(value)) return false;
-  const minor = Math.round(value * 100);
-  return minor >= e.minAmount && minor <= e.maxAmount;
-}
 
 /**
  * Applying for one product: whether the borrower qualifies and for how much,
@@ -352,7 +337,6 @@ function CostSummary({
   const money = useMoney();
   const date = useBorrowerDate();
   const penalties = usePenaltyText();
-  const cents = (value: number) => Math.round(value * 100);
 
   if (!quote) {
     return (
@@ -373,20 +357,18 @@ function CostSummary({
     );
   }
 
-  const late = penalties(quote.penaltyRules, cents(quote.principal));
+  const late = penalties(quote.penaltyRules, quote.principal);
   const last = quote.schedule.at(-1)?.dueDate ?? quote.maturityDate;
   return (
     <Card className={cn('space-y-2 p-4 text-sm', working && 'opacity-60')} aria-live="polite">
       <div className="flex justify-between gap-2">
         <span>{t('summary.get')}</span>
-        <span className="font-semibold tabular">
-          {money(cents(quote.principal), quote.currency)}
-        </span>
+        <span className="font-semibold tabular">{money(quote.principal, quote.currency)}</span>
       </div>
       <div className="flex items-baseline justify-between gap-2">
         <span>{t('summary.repay')}</span>
         <span className="text-xl font-bold tabular">
-          {money(cents(quote.totalRepayable), quote.currency)}
+          {money(quote.totalRepayable, quote.currency)}
         </span>
       </div>
       <p className="text-xs">
@@ -399,7 +381,7 @@ function CostSummary({
           {quote.schedule.map((s) => (
             <li key={s.number} className="flex justify-between gap-2">
               <span>{date(s.dueDate)}</span>
-              <span className="tabular">{money(cents(s.principal), quote.currency)}</span>
+              <span className="tabular">{money(s.principal, quote.currency)}</span>
             </li>
           ))}
         </ul>
@@ -407,12 +389,12 @@ function CostSummary({
       <hr className="border-border" />
       <div className="flex justify-between gap-2 text-xs">
         <span className="text-muted-foreground">{t('summary.fee')}</span>
-        <span className="tabular">{money(cents(quote.fee + quote.taxOnFee), quote.currency)}</span>
+        <span className="tabular">{money(quote.fee + quote.taxOnFee, quote.currency)}</span>
       </div>
       <div className="flex justify-between gap-2 text-xs">
         <span className="text-muted-foreground">{t('summary.interest')}</span>
         <span className="tabular">
-          {money(cents(quote.interest + quote.taxOnInterest), quote.currency)}
+          {money(quote.interest + quote.taxOnInterest, quote.currency)}
         </span>
       </div>
       <div className="flex justify-between gap-2 text-xs">
@@ -441,11 +423,10 @@ function ConfirmRows({
   const t = useTranslations('lending.app.apply');
   const money = useMoney();
   const date = useBorrowerDate();
-  const cents = (value: number) => Math.round(value * 100);
   const last = quote.schedule.at(-1)?.dueDate ?? quote.maturityDate;
   const rows: Array<[string, string]> = [
-    [t('summary.get'), money(cents(quote.principal), quote.currency)],
-    [t('summary.repay'), money(cents(quote.totalRepayable), quote.currency)],
+    [t('summary.get'), money(quote.principal, quote.currency)],
+    [t('summary.repay'), money(quote.totalRepayable, quote.currency)],
     [
       t('summary.dates'),
       quote.schedule.length > 1

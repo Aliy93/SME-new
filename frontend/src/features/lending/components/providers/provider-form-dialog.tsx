@@ -13,7 +13,7 @@ import { useSaveProvider, type ProviderInput } from '../../hooks/use-catalogue';
 import { EntityFormDialog } from '../shared/entity-form-dialog';
 import { MAX_PROVIDER_ICON_BYTES, PROVIDER_ICONS, ProviderIcon } from '../shared/provider-icon';
 import { useUploadLabels } from '../shared/use-upload-labels';
-import { contrastRatio, textOn } from '../../borrower/borrower-format';
+import { contrastRatio, MIN_CONTRAST, textOn } from '../../lib/colour';
 
 type Provider = ApiSchemas['LendingProvider'];
 
@@ -206,8 +206,8 @@ function ColorPreview() {
         <p className="text-sm font-semibold">{name || t('fields.name')}</p>
         <p className="text-2xl font-bold tabular">1,000.00</p>
       </div>
-      <p className={ratio < 4.5 ? 'text-xs text-danger' : 'text-xs text-muted-foreground'}>
-        {t(ratio < 4.5 ? 'fields.colorLowContrast' : 'fields.colorContrast', {
+      <p className={ratio < MIN_CONTRAST ? 'text-xs text-danger' : 'text-xs text-muted-foreground'}>
+        {t(ratio < MIN_CONTRAST ? 'fields.colorLowContrast' : 'fields.colorContrast', {
           ratio: ratio.toFixed(1),
         })}
       </p>

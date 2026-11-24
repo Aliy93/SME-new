@@ -48,6 +48,8 @@ export interface StartRepaymentResult {
   status: 'PENDING' | 'COMPLETED';
   paymentToken: string | null;
   receiptNo: string | null;
+  /** When a pending payment stops being accepted (the configured timeout); null once completed. */
+  expiresAt: Date | null;
 }
 
 export interface CallbackResult {
@@ -153,7 +155,7 @@ export class WalletPayments {
         return posted.repayment.receiptNo;
       });
       void this.notifyRepayment(input.loanId, input.amount, receiptNo);
-      return { transactionId, status: 'COMPLETED', paymentToken: null, receiptNo };
+      return { transactionId, status: 'COMPLETED', paymentToken: null, receiptNo, expiresAt: null };
     }
 
     // Repayments are collected into the lending provider's own account.
@@ -189,7 +191,13 @@ export class WalletPayments {
         entityId: input.loanId,
         details: { transactionId, amount: centsToDecimal(input.amount), collectionAccountNo: config.accountNo },
       });
-      return { transactionId, status: 'PENDING', paymentToken, receiptNo: null };
+      return {
+        transactionId,
+        status: 'PENDING',
+        paymentToken,
+        receiptNo: null,
+        expiresAt: new Date(intent.createdAt.getTime() + timeoutMinutes * 60_000),
+      };
     } catch (error) {
       await this.intents.markFailed(intent.id, error instanceof Error ? error.message : 'Initiation failed.');
       throw error;

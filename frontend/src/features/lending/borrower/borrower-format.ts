@@ -15,7 +15,11 @@ function dayDate(value: string): Date {
   return new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00Z` : value);
 }
 
-/** A date in the Ethiopian calendar ("21 ኅዳር 2019"), the way Amharic readers plan. */
+/**
+ * A date in the Ethiopian calendar ("21 ኅዳር 2019 ዓ.ም."), the way Amharic
+ * readers plan. The era says which calendar it is, so 2019 is never read as a
+ * year long past. The SMS use the same form (backend formatDayEthiopic).
+ */
 export function ethiopicDate(value: string | null | undefined): string {
   if (!value) return '—';
   const date = dayDate(value);
@@ -29,10 +33,25 @@ export function ethiopicDate(value: string | null | undefined): string {
     }).formatToParts(date);
     const part = (type: Intl.DateTimeFormatPartTypes) =>
       parts.find((p) => p.type === type)?.value ?? '';
-    return `${part('day')} ${part('month')} ${part('year')}`;
+    return `${part('day')} ${part('month')} ${part('year')} ዓ.ም.`;
   } catch {
     return formatDate(date, 'am');
   }
+}
+
+/** Intl locale for times of day in the app's language. */
+const timeLocale = (locale: string) => (locale === 'am' ? 'am-ET' : 'en-US');
+
+/** A time of day ("2:30 PM") in the app's language, not the phone's. */
+export function useBorrowerTime(): (value: Date | number | string) => string {
+  const locale = useLocale();
+  return useCallback(
+    (value) =>
+      new Intl.DateTimeFormat(timeLocale(locale), { hour: '2-digit', minute: '2-digit' }).format(
+        new Date(value),
+      ),
+    [locale],
+  );
 }
 
 /** Customer dates: the Ethiopian calendar in Amharic, the usual medium date otherwise. */
@@ -54,7 +73,7 @@ export function useBorrowerDateTime(): (value: string | null | undefined) => str
   return useCallback(
     (value) => {
       if (!value) return '—';
-      const time = new Intl.DateTimeFormat(locale === 'am' ? 'am-ET' : 'en-US', {
+      const time = new Intl.DateTimeFormat(timeLocale(locale), {
         timeStyle: 'short',
       }).format(new Date(value));
       return `${date(value)} · ${time}`;
@@ -82,32 +101,6 @@ export function parseAmount(text: string): number {
 /** An account number shown by its last four digits ("••••7890"). */
 export function lastFour(account: string | null | undefined): string {
   return account ? `••••${account.slice(-4)}` : '—';
-}
-
-/** WCAG relative luminance of a #RRGGBB colour (0 black … 1 white). */
-export function luminance(hex: string): number | null {
-  if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return null;
-  const [r, g, b] = [1, 3, 5].map((i) => {
-    const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  }) as [number, number, number];
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-/** Contrast ratio between two #RRGGBB colours (1 … 21). */
-export function contrastRatio(a: string, b: string): number {
-  const la = luminance(a) ?? 0;
-  const lb = luminance(b) ?? 0;
-  const [hi, lo] = la > lb ? [la, lb] : [lb, la];
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-export const DARK_TEXT = '#1A1A1A';
-export const LIGHT_TEXT = '#FFFFFF';
-
-/** Dark or white text, whichever reads better on a lender's colour. */
-export function textOn(hex: string): string {
-  return contrastRatio(hex, DARK_TEXT) >= contrastRatio(hex, LIGHT_TEXT) ? DARK_TEXT : LIGHT_TEXT;
 }
 
 /** Why a borrower cannot borrow, in their language; the server's English text otherwise. */

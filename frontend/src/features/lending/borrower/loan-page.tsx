@@ -22,6 +22,7 @@ import {
   parseAmount,
   useBorrowerDate,
   useBorrowerDateTime,
+  useBorrowerTime,
 } from './borrower-format';
 import { BorrowerStatus } from './borrower-status';
 import { requestWalletApproval } from './superapp-bridge';
@@ -33,7 +34,10 @@ type Repayment = Detail['repayments'][number];
 type PendingPayment = NonNullable<Detail['pendingPayment']>;
 type Started = ApiSchemas['LendingRepaymentStarted'];
 
-/** How long the page waits for a PIN before it stops asking (the server's default timeout). */
+/**
+ * How long the page waits for a PIN when the server gives no expiry (its
+ * default timeout). The server normally says when the payment expires.
+ */
 const WAIT_MS = 30 * 60_000;
 
 /** One loan: what is owed and what to pay next, paying from the wallet, the schedule and past payments. */
@@ -47,13 +51,8 @@ export function BorrowerLoanPage({ id }: Readonly<{ id: string }>) {
   if (detail.error || !detail.data)
     return <QueryError error={detail.error} onRetry={() => detail.refetch()} />;
   const { loan, repayments, pendingPayment } = detail.data;
+  // Every figure below is worked out by the server (overdue principal, charges and credit included).
   const next = loan.nextInstallment;
-  const charges =
-    loan.outstanding.interest +
-    loan.outstanding.fee +
-    loan.outstanding.penalty +
-    loan.outstanding.tax;
-  const payToday = next ? Math.max(0, next.principal + charges - loan.credit) : 0;
 
   return (
     <div className="space-y-4">
@@ -88,12 +87,15 @@ export function BorrowerLoanPage({ id }: Readonly<{ id: string }>) {
             </p>
             <p className="text-xs text-muted-foreground">
               {t('madeOf', {
-                principal: money(next.amount - next.charges),
+                principal: money(next.principalDueBy),
                 charges: money(next.charges),
               })}
+              {loan.credit > 0 ? ` ${t('lessCredit', { credit: money(loan.credit) })}` : null}
             </p>
-            {payToday > 0 && payToday < next.amount ? (
-              <p className="text-xs text-success">{t('payToday', { amount: money(payToday) })}</p>
+            {next.payToday > 0 && next.payToday < next.amount ? (
+              <p className="text-xs text-success">
+                {t('payToday', { amount: money(next.payToday) })}
+              </p>
             ) : null}
           </div>
         ) : null}
@@ -150,18 +152,20 @@ export function BorrowerLoanPage({ id }: Readonly<{ id: string }>) {
           <h2 className="font-bold">{t('schedule')}</h2>
           <ul className="divide-y divide-border rounded-surface border border-border bg-surface text-sm">
             {loan.installments.map((i) => {
+              // Each row shows its own principal; the "to be on track" total, which
+              // also counts earlier unpaid rows, is shown once, in Next payment.
               const principalLeft = i.principalDue - i.principalPaid;
               const isNext = next?.number === i.number;
               return (
                 <li key={i.number} className="flex items-center justify-between gap-2 px-3 py-2">
-                  <span>
+                  <span className={cn(isNext && 'font-semibold')}>
                     {date(i.dueDate)}
-                    <span className="block text-xs text-muted-foreground">
+                    <span className="block text-xs font-normal text-muted-foreground">
                       {i.status === 'PAID'
                         ? money(i.principalDue)
-                        : isNext && next
-                          ? money(next.amount)
-                          : t('scheduleLater', { amount: money(principalLeft) })}
+                        : t(i.status === 'OVERDUE' ? 'scheduleOverdue' : 'scheduleLater', {
+                            amount: money(principalLeft),
+                          })}
                     </span>
                   </span>
                   <BorrowerStatus status={i.status} />
@@ -303,6 +307,7 @@ function RepayPanel({
   const t = useTranslations('lending.app.repay');
   const te = useTranslations('errors');
   const money = useMoney();
+  const time = useBorrowerTime();
   const qc = useQueryClient();
   const repay = useRepay();
   const [amount, setAmount] = useState(
@@ -328,13 +333,17 @@ function RepayPanel({
   );
   const state = status.data?.status;
 
-  // A payment found pending on the loan (say, after a second Pay was refused): wait on it.
+  // On every fresh read of the loan, a payment still open on it is waited on
+  // instead of being shown as an error: say, after a second Pay was refused
+  // because of it. Clicking "Try again" does not read the loan, so it shows the
+  // form; the next refused Pay reads it and picks the payment up.
   const pendingId = pending?.transactionId ?? null;
   useEffect(() => {
-    if (!pendingId) return;
-    setWaiting((current) => current ?? resumeOf(pending));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new pending payment matters
-  }, [pendingId]);
+    if (!pending || stopped || waiting) return;
+    setError(null);
+    setWaiting(resumeOf(pending));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on each new read of the loan, not on local state
+  }, [pendingId, updatedAt]);
 
   // A ticking clock while waiting, so the customer sees the page is alive.
   useEffect(() => {
@@ -423,13 +432,7 @@ function RepayPanel({
             {t('steps.approve')}
             <span className="block text-xs text-muted-foreground">
               {resumed
-                ? t('pending', {
-                    amount: money(waiting.amount),
-                    time: new Date(waiting.until).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    }),
-                  })
+                ? t('pending', { amount: money(waiting.amount), time: time(waiting.until) })
                 : t('waitingFor', { time: elapsed })}
             </span>
           </Step>
@@ -511,7 +514,8 @@ function RepayPanel({
               amount: paid,
               token: started.paymentToken,
               startedAt,
-              until: startedAt + WAIT_MS,
+              // The server's timeout (a setting), not a guess.
+              until: started.expiresAt ? Date.parse(started.expiresAt) : startedAt + WAIT_MS,
             });
             if (started.paymentToken) handOff(started.paymentToken);
           } catch (e) {

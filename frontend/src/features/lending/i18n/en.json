@@ -202,7 +202,9 @@
         "help": "Posts the mirror-image journal and puts the amounts back on the loan. Charges accrued since are not recomputed.",
         "submit": "Request reversal",
         "done": "Repayment reversed."
-      }
+      },
+      "receiptPdf": "Receipt",
+      "receiptPdfFor": "Download receipt {receipt} as PDF"
     },
     "applications": {
       "title": "Applications",
@@ -1292,7 +1294,9 @@
           "SUPERAPP": "Wallet",
           "MANUAL": "At the branch",
           "TEST": "Test"
-        }
+        },
+        "lessCredit": "less {credit} you overpaid before",
+        "scheduleOverdue": "{amount} loan, plus charges"
       },
       "repay": {
         "title": "Repay from your wallet",
