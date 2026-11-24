@@ -34,7 +34,7 @@
     "clsx": "^2.1.1",
     "input-otp": "^1.5.0",
     "lucide-react": "^1.48.0",
-    "next": "^16.4.2",
+    "next": "^16.4.6",
     "next-auth": "^5.0.0-beta.32",
     "next-intl": "^4.14.7",
     "pino": "^10.3.1",
@@ -52,7 +52,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@next/eslint-plugin-next": "^16.4.2",
+    "@next/eslint-plugin-next": "^16.4.6",
     "@tailwindcss/postcss": "^4.3.3",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
