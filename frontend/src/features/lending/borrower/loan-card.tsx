@@ -2,19 +2,23 @@
 
 import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import type { ApiSchemas } from '@/shared/api';
-import { formatDate } from '@/shared/lib/format';
 import { Card } from '@/shared/ui/card';
-import { LendingStatus } from '../components/shared/lending-status';
 import { useMoney } from '../hooks/use-money';
+import { useBorrowerDate } from './borrower-format';
+import { BorrowerStatus } from './borrower-status';
 
 type Loan = ApiSchemas['LendingBorrowerLoan'];
 
-/** A loan as the borrower sees it: what is owed, what is due next, and how far behind. */
+/**
+ * A loan as the borrower sees it: what is owed, what to pay by the next due
+ * date (charges included, so paying it keeps the loan on track), and how far
+ * behind.
+ */
 export function LoanCard({ loan }: Readonly<{ loan: Loan }>) {
   const t = useTranslations('lending.app.loans');
-  const locale = useLocale();
+  const date = useBorrowerDate();
   const money = useMoney();
   const next = loan.nextInstallment;
   return (
@@ -25,7 +29,7 @@ export function LoanCard({ loan }: Readonly<{ loan: Loan }>) {
             <p className="truncate font-semibold">{loan.productName}</p>
             <p className="font-mono text-xs text-muted-foreground">{loan.loanNumber}</p>
           </div>
-          <LendingStatus status={loan.status} />
+          <BorrowerStatus status={loan.status} />
         </div>
         <div className="mt-3 flex items-end justify-between gap-2">
           <div>
@@ -42,7 +46,7 @@ export function LoanCard({ loan }: Readonly<{ loan: Loan }>) {
           </p>
         ) : next ? (
           <p className="mt-2 text-xs text-muted-foreground">
-            {t('nextDue', { amount: money(next.amount), date: formatDate(next.dueDate, locale) })}
+            {t('nextDue', { amount: money(next.amount), date: date(next.dueDate) })}
           </p>
         ) : null}
       </Card>

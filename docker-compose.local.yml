@@ -88,6 +88,9 @@ services:
       REDIS_URL: redis://redis:6379/0
       # pino-pretty is a devDependency, so the image does not have it.
       LOG_PRETTY: "false"
+      # backend/.env may pick another port for local dev; the container,
+      # its health check and the frontend's BACKEND_URL all use 4000.
+      PORT: 4000
     ports:
       - "4000:4000"
     depends_on:

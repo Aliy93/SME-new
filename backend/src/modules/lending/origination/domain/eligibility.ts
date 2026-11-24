@@ -85,9 +85,39 @@ export interface EligibilityLimits {
   outstandingWithProvider: Cents;
 }
 
+/**
+ * Why a borrower may not borrow, as a code the borrower app translates
+ * (`reason` stays the English sentence for staff and logs).
+ */
+export type EligibilityReasonCode =
+  | 'ELIGIBLE'
+  | 'PRODUCT_UNAVAILABLE'
+  | 'APPLICATIONS_PAUSED'
+  | 'ACCOUNT_BLOCKED'
+  | 'SERIOUSLY_OVERDUE'
+  | 'WRITTEN_OFF_BEFORE'
+  | 'NOT_ON_LIST'
+  | 'TOO_MANY_OPEN'
+  | 'ALREADY_OPEN'
+  | 'APPLICATION_PENDING'
+  | 'NOT_ALONGSIDE'
+  | 'EXCLUSIVE_OPEN'
+  | 'PROFILE_MISMATCH'
+  | 'LENDER_NOT_READY'
+  | 'BANK_UNAVAILABLE'
+  | 'SCORE_TOO_LOW'
+  | 'PRODUCT_UNAVAILABLE_NOW'
+  | 'CYCLE_LOCKED'
+  | 'LIMIT_REACHED'
+  | 'BELOW_MINIMUM';
+
+export type ReasonParams = Record<string, string | number>;
+
 export interface EligibilityResult {
   eligible: boolean;
   reason: string;
+  reasonCode: EligibilityReasonCode;
+  reasonParams: ReasonParams;
   score: number | null;
   maxScore: number | null;
   breakdown: ScoreBreakdown[];
@@ -137,12 +167,14 @@ export interface EligibilityFacts {
 
 function refuse(
   product: ProductFacts | null,
-  reason: string,
+  [reasonCode, reason, reasonParams = {}]: [EligibilityReasonCode, string, ReasonParams?],
   extra: Partial<EligibilityResult> = {},
 ): EligibilityResult {
   return {
     eligible: false,
     reason,
+    reasonCode,
+    reasonParams,
     score: null,
     maxScore: null,
     breakdown: [],
@@ -174,42 +206,65 @@ function refuse(
  */
 export function decideEligibility(f: EligibilityFacts): EligibilityResult {
   const product = f.product;
-  if (!product || !product.available) return refuse(product, 'This loan product is not available.');
+  if (!product || !product.available) return refuse(product, ['PRODUCT_UNAVAILABLE', 'This loan product is not available.']);
   if (!f.settings.applicationsEnabled) {
-    return refuse(product, 'New applications are paused at the moment. Please try again later.');
+    return refuse(product, ['APPLICATIONS_PAUSED', 'New applications are paused at the moment. Please try again later.']);
   }
   if (f.borrower.status !== 'ACTIVE') {
-    return refuse(product, 'Your account cannot apply for loans. Please contact support.');
+    return refuse(product, ['ACCOUNT_BLOCKED', 'Your account cannot apply for loans. Please contact support.']);
   }
   if (f.borrower.isNpl) {
-    return refuse(product, 'You have a loan that is seriously overdue. Please repay it before applying again.');
+    return refuse(product, [
+      'SERIOUSLY_OVERDUE',
+      'You have a loan that is seriously overdue. Please repay it before applying again.',
+    ]);
   }
   if (f.settings.refuseAfterWriteOff && f.writtenOffLoans > 0) {
-    return refuse(
-      product,
+    return refuse(product, [
+      'WRITTEN_OFF_BEFORE',
       'A previous loan of yours was not repaid, so new loans are not available. Please contact support.',
-    );
+    ]);
   }
   // Ahead of the loan-count checks: someone the product is not offered to
   // should hear that, not advice about repaying their other loans first.
-  if (product.eligibilityListId && f.onList === false) return refuse(product, NOT_ON_LIST_MESSAGE);
+  if (product.eligibilityListId && f.onList === false) return refuse(product, ['NOT_ON_LIST', NOT_ON_LIST_MESSAGE]);
 
   const maxOpen = f.settings.maxOpenLoans || 3;
   if (f.openLoans.length + f.pendingApplications.length >= maxOpen) {
-    return refuse(product, `You can have at most ${maxOpen} open loans and applications at a time.`);
+    return refuse(product, [
+      'TOO_MANY_OPEN',
+      `You can have at most ${maxOpen} open loans and applications at a time.`,
+      { max: maxOpen },
+    ]);
   }
   if (f.openLoans.some((l) => l.productId === product.id)) {
-    return refuse(product, `You already have an open ${product.name} loan. Repay it before applying again.`);
+    return refuse(product, [
+      'ALREADY_OPEN',
+      `You already have an open ${product.name} loan. Repay it before applying again.`,
+      { product: product.name },
+    ]);
   }
   if (f.pendingApplications.some((a) => a.productId === product.id)) {
-    return refuse(product, `Your ${product.name} application is still being reviewed.`);
+    return refuse(product, [
+      'APPLICATION_PENDING',
+      `Your ${product.name} application is still being reviewed.`,
+      { product: product.name },
+    ]);
   }
   if (!product.allowConcurrentLoans && (f.openLoans.length > 0 || f.pendingApplications.length > 0)) {
-    return refuse(product, `${product.name} cannot be taken alongside another loan. Repay your open loans first.`);
+    return refuse(product, [
+      'NOT_ALONGSIDE',
+      `${product.name} cannot be taken alongside another loan. Repay your open loans first.`,
+      { product: product.name },
+    ]);
   }
   const exclusive = f.openLoans.find((l) => !l.allowConcurrentLoans);
   if (exclusive) {
-    return refuse(product, `Your ${exclusive.productName} loan must be repaid before you take another loan.`);
+    return refuse(product, [
+      'EXCLUSIVE_OPEN',
+      `Your ${exclusive.productName} loan must be repaid before you take another loan.`,
+      { product: exclusive.productName },
+    ]);
   }
 
   if (product.eligibilityFilter) {
@@ -221,7 +276,7 @@ export function decideEligibility(f: EligibilityFacts): EligibilityResult {
         .filter(Boolean)
         .includes(actual);
     });
-    if (!matches) return refuse(product, 'This loan product is not available for your profile.');
+    if (!matches) return refuse(product, ['PROFILE_MISMATCH', 'This loan product is not available for your profile.']);
   }
 
   let cap = product.maxAmount;
@@ -231,13 +286,16 @@ export function decideEligibility(f: EligibilityFacts): EligibilityResult {
   let tierMax: Cents | null = null;
 
   if (product.requiresScoring) {
-    if (f.scoringModel.length === 0) return refuse(product, 'This lender is not accepting applications yet.');
+    if (f.scoringModel.length === 0) return refuse(product, ['LENDER_NOT_READY', 'This lender is not accepting applications yet.']);
     // Scoring without the bank's figures would quietly score those rules zero.
     const needsBank = f.scoringModel.some((p) =>
       p.rules.some((r) => CORE_BANKING_FIELD_KEYS.has(normalizeFieldName(r.field))),
     );
     if (needsBank && !f.features.coreBanking) {
-      return refuse(product, 'We could not check your bank records just now. Please try again in a few minutes.');
+      return refuse(product, [
+        'BANK_UNAVAILABLE',
+        'We could not check your bank records just now. Please try again in a few minutes.',
+      ]);
     }
     const scored = scoreBorrower(f.scoringModel, f.features.values);
     score = scored.total;
@@ -246,7 +304,7 @@ export function decideEligibility(f: EligibilityFacts): EligibilityResult {
     const tier = product.tiers.find((t) => t.minScore <= scored.total && t.maxScore >= scored.total);
     tierMax = tier ? toCents(tier.maxAmount) : 0;
     if (!tierMax) {
-      return refuse(product, 'Your credit score does not qualify for this product yet.', {
+      return refuse(product, ['SCORE_TOO_LOW', 'Your credit score does not qualify for this product yet.'], {
         score,
         maxScore,
         breakdown,
@@ -265,13 +323,13 @@ export function decideEligibility(f: EligibilityFacts): EligibilityResult {
 
   let percent: number | null = null;
   let cycleStage: string | null = null;
-  if (product.cycleUnreadable) return refuse(product, 'This loan product is not available right now.');
+  if (product.cycleUnreadable) return refuse(product, ['PRODUCT_UNAVAILABLE_NOW', 'This loan product is not available right now.']);
   if (product.cycle) {
     const position = loanCyclePosition(product.cycle, f.features.history, score);
     percent = position.percent;
     cycleStage = position.description;
     if (percent === 0) {
-      return refuse(product, 'This loan opens up as you repay loans with this lender. Repay on time to unlock it.', {
+      return refuse(product, ['CYCLE_LOCKED', 'This loan opens up as you repay loans with this lender. Repay on time to unlock it.'], {
         score,
         maxScore,
         breakdown,
@@ -311,14 +369,16 @@ export function decideEligibility(f: EligibilityFacts): EligibilityResult {
     return refuse(
       product,
       outstandingWithProvider > 0
-        ? 'You have reached your limit with this lender. Repay your open loans to borrow again.'
-        : 'Your current limit is below the minimum amount for this product.',
+        ? ['LIMIT_REACHED', 'You have reached your limit with this lender. Repay your open loans to borrow again.']
+        : ['BELOW_MINIMUM', 'Your current limit is below the minimum amount for this product.'],
       { score, maxScore, breakdown, limits },
     );
   }
   return {
     eligible: true,
     reason: 'You are eligible.',
+    reasonCode: 'ELIGIBLE',
+    reasonParams: {},
     score,
     maxScore,
     breakdown,

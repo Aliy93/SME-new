@@ -6,7 +6,8 @@ import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { cn } from '@/shared/lib/cn';
-import { useMe } from './use-borrower-app';
+import { daysBetween } from './borrower-format';
+import { useHome, useMe } from './use-borrower-app';
 
 const TABS = [
   { href: '/home', key: 'home', icon: Home },
@@ -23,6 +24,13 @@ export function BorrowerShell({ children }: Readonly<{ children: ReactNode }>) {
   const t = useTranslations('lending.app');
   const pathname = usePathname();
   const me = useMe();
+  const home = useHome();
+  // Something to act on, not a count that is always there: overdue, or due within three days.
+  const dueSoon = (home.data?.loans ?? []).some(
+    (l) =>
+      l.daysPastDue > 0 ||
+      (l.nextInstallment !== null && daysBetween(l.asOf, l.nextInstallment.dueDate) <= 3),
+  );
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col bg-background">
       {me.data?.isTest ? (
@@ -49,9 +57,9 @@ export function BorrowerShell({ children }: Readonly<{ children: ReactNode }>) {
             >
               <Icon className="size-5" aria-hidden />
               {t(`nav.${key}`)}
-              {key === 'loans' && me.data?.openLoans ? (
-                <span className="absolute top-1 right-[30%] rounded-pill bg-primary px-1.5 text-[10px] leading-4 font-bold text-primary-foreground tabular">
-                  {me.data.openLoans}
+              {key === 'loans' && dueSoon ? (
+                <span className="absolute top-1 right-[26%] rounded-pill bg-warning px-1.5 text-[10px] leading-4 font-bold text-warning-foreground">
+                  {t('nav.due')}
                 </span>
               ) : null}
             </Link>

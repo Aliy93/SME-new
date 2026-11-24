@@ -48,14 +48,22 @@ export const useBorrowerDocumentList = () =>
   useLendingData<'GET /lending/app/documents'>('/documents', undefined, B);
 export const useBorrowerAccounts = () =>
   useLendingData<'GET /lending/app/accounts'>('/accounts', undefined, B);
-export const usePaymentStatus = (transactionId: string | null) =>
+/**
+ * A wallet payment while it waits for the customer's PIN: polled every two
+ * seconds until it settles or `until` (ms since epoch) passes.
+ */
+export const usePaymentStatus = (transactionId: string | null, until = Number.POSITIVE_INFINITY) =>
   useLendingData<'GET /lending/app/payments/{transactionId}'>(
     `/payments/${seg(transactionId ?? '')}`,
     undefined,
     {
       ...B,
       enabled: !!transactionId,
-      refetchInterval: 2_000,
+      refetchInterval: (data) => {
+        const status = (data as { status?: string } | undefined)?.status;
+        if (status && status !== 'PENDING') return false;
+        return Date.now() < until ? 2_000 : false;
+      },
       background: true,
     },
   );

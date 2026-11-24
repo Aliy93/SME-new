@@ -54,7 +54,14 @@ import {
 
 const BorrowerLoanDetailDto = apiSchema(
   'LendingBorrowerLoanDetail',
-  z.object({ loan: BorrowerLoanDto.zod, repayments: z.array(RepaymentSchema) }),
+  z.object({
+    loan: BorrowerLoanDto.zod,
+    repayments: z.array(RepaymentSchema),
+    /** A wallet payment still waiting for the PIN: the app resumes waiting on it. */
+    pendingPayment: z
+      .object({ transactionId: z.string(), amount: z.int(), expiresAt: z.string() })
+      .nullable(),
+  }),
 );
 const BorrowerAccountDto = apiSchema(
   'LendingBorrowerAccount',
@@ -293,8 +300,12 @@ export class BorrowerAppController extends BaseController {
     @CurrentBorrower() ctx: BorrowerContext,
     @Param('id', zod(LendingId)) id: string,
   ): Promise<ApiResult<ApiDto<typeof BorrowerLoanDetailDto>>> {
-    const { view, repayments } = await this.app.loan(session(ctx), id);
-    return this.ok({ loan: loanViewDto(view), repayments: repayments.map(repaymentDto) });
+    const { view, repayments, pendingPayment } = await this.app.loan(session(ctx), id);
+    return this.ok({
+      loan: loanViewDto(view),
+      repayments: repayments.map(repaymentDto),
+      pendingPayment: pendingPayment && { ...pendingPayment, expiresAt: pendingPayment.expiresAt.toISOString() },
+    });
   }
 
   @Post('loans/:id/repay')

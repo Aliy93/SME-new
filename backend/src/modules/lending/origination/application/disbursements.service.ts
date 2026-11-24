@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Principal } from '#core/application/security/principal.js';
-import { formatDay } from '#modules/lending/domain/business-date.js';
+import { formatDay, formatDayEthiopic } from '#modules/lending/domain/business-date.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
 import { centsToDecimal, formatAmount } from '#modules/lending/domain/money.js';
 import { SYSTEM_ACTOR, type LendingActor } from '#modules/lending/kernel/application/actor.js';
@@ -110,6 +110,7 @@ export class Disbursements {
               loanNumber: loan.loanNumber,
               dueDate: firstDue ? formatDay(firstDue.dueDay) : '',
             },
+            varsAm: { dueDate: firstDue ? formatDayEthiopic(firstDue.dueDay) : '' },
             entity: 'Loan',
             entityId: loanId,
           });

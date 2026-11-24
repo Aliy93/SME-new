@@ -67,6 +67,9 @@ export interface ProductOffer {
   serviceFee: string;
   interest: string;
   penalties: string[];
+  /** Price as values, so the borrower app can word it in the reader's language. */
+  feeRule: { type: string; value: string };
+  interestRule: { type: string; value: string; basis: string };
   requiresReview: boolean;
   /** What this borrower is approved for, before deducting what they owe. */
   ceiling: Cents;
@@ -75,6 +78,8 @@ export interface ProductOffer {
   floor: Cents;
   eligible: boolean;
   reason: string;
+  reasonCode: string;
+  reasonParams: Record<string, string | number>;
   /** Principal owed to this provider, plus amounts awaiting a decision. */
   committed: Cents;
   documentsNeeded: number;
@@ -298,12 +303,16 @@ export class ApplicationsUseCases {
           serviceFee: describeFee(d.serviceFeeType, d.serviceFeeValue),
           interest: describeInterest(d.interestType, d.interestValue, d.interestBasis),
           penalties: d.penaltyRules.map(describePenalty),
+          feeRule: { type: d.serviceFeeType, value: d.serviceFeeValue },
+          interestRule: { type: d.interestType, value: d.interestValue, basis: d.interestBasis },
           requiresReview: d.requiresReview,
           ceiling: result.limits.ceiling,
           available: result.eligible ? result.maxAmount : 0,
           floor: result.minAmount,
           eligible: result.eligible,
           reason: result.reason,
+          reasonCode: result.reasonCode,
+          reasonParams: result.reasonParams,
           committed: result.limits.outstandingWithProvider,
           documentsNeeded: outstanding.length,
           documentsWaiting: outstanding.filter((item) => item.status === 'PENDING').length,

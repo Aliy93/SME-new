@@ -1,9 +1,8 @@
 'use client';
 
 import { LogOut, Phone, RefreshCw } from 'lucide-react';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { describeError } from '@/shared/errors/error-messages';
-import { formatDate } from '@/shared/lib/format';
 import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
 import { Skeleton } from '@/shared/ui/feedback';
@@ -12,6 +11,7 @@ import { LocaleSwitcher } from '@/shared/i18n/locale-switcher';
 import { QueryError } from '../components/shared/query-error';
 import { useMoney } from '../hooks/use-money';
 import { displayPhone } from '../lib/format';
+import { useBorrowerDate } from './borrower-format';
 import { DocumentList } from './document-list';
 import { useLogout, useMe, useProfile, useRefreshAccounts } from './use-borrower-app';
 
@@ -21,13 +21,20 @@ export function BorrowerProfilePage({
 }: Readonly<{ locales: Array<{ code: string; label: string }> }>) {
   const t = useTranslations('lending.app.me');
   const te = useTranslations('errors');
-  const locale = useLocale();
+  const date = useBorrowerDate();
   const money = useMoney();
   const me = useMe();
   const profile = useProfile();
   const refresh = useRefreshAccounts();
   const logout = useLogout();
-  if (profile.isPending) return <Skeleton className="h-96 w-full" />;
+  if (profile.isPending)
+    return (
+      <div className="space-y-4" aria-busy>
+        <Skeleton className="h-24 w-full rounded-surface" />
+        <Skeleton className="h-28 w-full rounded-surface" />
+        <Skeleton className="h-40 w-full rounded-surface" />
+      </div>
+    );
   if (profile.error || !profile.data)
     return <QueryError error={profile.error} onRetry={() => profile.refetch()} />;
   const p = profile.data;
@@ -71,8 +78,7 @@ export function BorrowerProfilePage({
               <li key={a.accountNumber} className="px-3 py-2">
                 <p className="font-mono font-semibold">{a.accountNumber}</p>
                 <p className="text-xs text-muted-foreground">
-                  {a.accountName ?? ''} ·{' '}
-                  {t('verified', { date: formatDate(a.verifiedAt, locale) })}
+                  {a.accountName ?? ''} · {t('verified', { date: date(a.verifiedAt) })}
                 </p>
               </li>
             ))}
@@ -102,18 +108,22 @@ export function BorrowerProfilePage({
           </a>
         </Button>
       ) : null}
-      <Button
-        variant="ghost"
-        className="w-full"
-        loading={logout.isPending}
-        onClick={async () => {
-          await logout.mutateAsync().catch(() => undefined);
-          window.location.replace('/connect');
-        }}
-      >
-        <LogOut aria-hidden />
-        {t('signOut')}
-      </Button>
+      {/* Real sessions belong to the super app (signing out here only leads to a
+          page asking to open the app again); test sessions can switch borrower. */}
+      {me.data?.isTest ? (
+        <Button
+          variant="ghost"
+          className="w-full"
+          loading={logout.isPending}
+          onClick={async () => {
+            await logout.mutateAsync().catch(() => undefined);
+            window.location.replace('/connect?test=1');
+          }}
+        >
+          <LogOut aria-hidden />
+          {t('signOut')}
+        </Button>
+      ) : null}
     </div>
   );
 }

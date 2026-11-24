@@ -53,12 +53,40 @@ export interface LoanView {
   overduePrincipal: Cents;
   /** What must be paid today to clear all arrears (overdue principal plus every charge owed). */
   amountDueNow: Cents;
-  nextInstallment: { number: number; dueDate: string; amount: Cents } | null;
+  /**
+   * The next installment and what keeps the loan on track by its due date:
+   * `amount` is everything that must be paid by then (overdue and this
+   * installment's principal, plus every charge accrued to that day, less any
+   * credit), because payments clear charges before principal. `principal`
+   * is this installment's unpaid principal alone.
+   */
+  nextInstallment: { number: number; dueDate: string; amount: Cents; principal: Cents; charges: Cents } | null;
   installments: InstallmentView[];
   terms: LoanTerms;
   repaymentBehavior: string | null;
   createdAt: string;
   closedAt: string | null;
+}
+
+/**
+ * What must be paid by `targetDay` for no installment due by then to be
+ * left short: the unpaid principal of every installment due on or before it,
+ * plus all charges accrued to that day, less credit held on the loan. Null
+ * when the loan is not active.
+ */
+export function amountDueBy(
+  loan: LoanRecord,
+  targetDay: Day,
+  asOfDay: Day = today(),
+): { total: Cents; principal: Cents; charges: Cents } | null {
+  const state = projectState(loan, asOfDay);
+  if (!state || state.status !== 'ACTIVE') return null;
+  const at = targetDay > state.accruedThrough ? accrue(state, compileTerms(parseTerms(loan.terms)), targetDay).state : state;
+  const principal = at.installments
+    .filter((i) => i.dueDay <= targetDay)
+    .reduce((sum, i) => sum + Math.max(0, i.principalDue - i.principalPaid), 0);
+  const charges = at.interest + at.fee + at.penalty + at.tax;
+  return { total: Math.max(0, principal + charges - at.credit), principal, charges };
 }
 
 /** The loan's state as of a day (accrued in memory when behind). Null before disbursement. */
@@ -103,6 +131,7 @@ export function buildLoanView(
     state?.status === 'ACTIVE'
       ? state.installments.find((i) => i.principalPaid < i.principalDue && i.dueDay >= asOfDay)
       : undefined;
+  const dueByNext = next ? amountDueBy(loan, next.dueDay, asOfDay) : null;
   return {
     id: loan.id,
     loanNumber: loan.loanNumber,
@@ -140,9 +169,16 @@ export function buildLoanView(
     daysPastDue: arrears.daysPastDue,
     overduePrincipal: arrears.overduePrincipal,
     amountDueNow: arrears.overduePrincipal + (arrears.overduePrincipal > 0 ? charges : 0),
-    nextInstallment: next
-      ? { number: next.number, dueDate: dayToIso(next.dueDay), amount: next.principalDue - next.principalPaid }
-      : null,
+    nextInstallment:
+      next && dueByNext
+        ? {
+            number: next.number,
+            dueDate: dayToIso(next.dueDay),
+            amount: dueByNext.total,
+            principal: next.principalDue - next.principalPaid,
+            charges: dueByNext.charges,
+          }
+        : null,
     installments,
     terms,
     repaymentBehavior: loan.repaymentBehavior,

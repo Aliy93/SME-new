@@ -3,18 +3,18 @@
 import { ArrowLeft, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { describeError } from '@/shared/errors/error-messages';
-import { formatDate } from '@/shared/lib/format';
 import { Button } from '@/shared/ui/button';
 import { Card } from '@/shared/ui/card';
 import { Alert, Skeleton } from '@/shared/ui/feedback';
 import { ConfirmDialog } from '@/shared/ui/overlay';
 import { toast } from '@/shared/ui/toaster';
-import { LendingStatus } from '../components/shared/lending-status';
 import { QueryError } from '../components/shared/query-error';
 import { useMoney } from '../hooks/use-money';
+import { useBorrowerDate } from './borrower-format';
+import { BorrowerStatus } from './borrower-status';
 import {
   useBorrowerApplication,
   useBorrowerApplications,
@@ -24,10 +24,17 @@ import {
 /** The borrower's applications, newest first. */
 export function BorrowerApplicationsPage() {
   const t = useTranslations('lending.app.applications');
-  const locale = useLocale();
+  const date = useBorrowerDate();
   const money = useMoney();
   const list = useBorrowerApplications();
-  if (list.isPending) return <Skeleton className="h-48 w-full" />;
+  if (list.isPending)
+    return (
+      <div className="space-y-3" aria-busy>
+        <Skeleton className="h-7 w-40" />
+        <Skeleton className="h-16 w-full rounded-surface" />
+        <Skeleton className="h-16 w-full rounded-surface" />
+      </div>
+    );
   if (list.error || !list.data)
     return <QueryError error={list.error} onRetry={() => list.refetch()} />;
   return (
@@ -42,11 +49,11 @@ export function BorrowerApplicationsPage() {
             <div className="min-w-0">
               <p className="truncate font-semibold">{a.productName}</p>
               <p className="text-xs text-muted-foreground">
-                {money(a.requestedAmount)} · {formatDate(a.createdAt, locale)}
+                {money(a.requestedAmount)} · {date(a.createdAt)}
               </p>
             </div>
             <span className="flex items-center gap-2">
-              <LendingStatus status={a.status} />
+              <BorrowerStatus status={a.status} />
               <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
             </span>
           </Card>
@@ -61,13 +68,13 @@ export function BorrowerApplicationPage({ id }: Readonly<{ id: string }>) {
   const t = useTranslations('lending.app.applications');
   const tc = useTranslations('common');
   const te = useTranslations('errors');
-  const locale = useLocale();
+  const date = useBorrowerDate();
   const money = useMoney();
   const router = useRouter();
   const application = useBorrowerApplication(id);
   const cancel = useCancelApplication();
   const [confirming, setConfirming] = useState(false);
-  if (application.isPending) return <Skeleton className="h-48 w-full" />;
+  if (application.isPending) return <Skeleton className="h-48 w-full rounded-surface" />;
   if (application.error || !application.data) {
     return <QueryError error={application.error} onRetry={() => application.refetch()} />;
   }
@@ -88,7 +95,7 @@ export function BorrowerApplicationPage({ id }: Readonly<{ id: string }>) {
               {a.providerName} · <span className="font-mono">{a.applicationNo}</span>
             </p>
           </div>
-          <LendingStatus status={a.status} />
+          <BorrowerStatus status={a.status} />
         </div>
         <dl className="space-y-1 text-sm">
           <div className="flex justify-between">
@@ -103,7 +110,7 @@ export function BorrowerApplicationPage({ id }: Readonly<{ id: string }>) {
           ) : null}
           <div className="flex justify-between">
             <dt className="text-muted-foreground">{t('submitted')}</dt>
-            <dd>{formatDate(a.createdAt, locale)}</dd>
+            <dd>{date(a.createdAt)}</dd>
           </div>
         </dl>
         {a.status === 'SUBMITTED' ? <Alert tone="info">{t('waiting')}</Alert> : null}
@@ -115,7 +122,7 @@ export function BorrowerApplicationPage({ id }: Readonly<{ id: string }>) {
         {a.documents.length ? (
           <p className="text-xs text-muted-foreground">
             {t('documentsUsed', {
-              names: a.documents.map((d) => `${d.name} (v${d.version})`).join(', '),
+              names: a.documents.map((d) => d.name).join(', '),
             })}
           </p>
         ) : null}

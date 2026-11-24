@@ -11,7 +11,14 @@ import { useBorrowerLoans } from './use-borrower-app';
 export function BorrowerLoansPage() {
   const t = useTranslations('lending.app.loans');
   const loans = useBorrowerLoans();
-  if (loans.isPending) return <Skeleton className="h-48 w-full" />;
+  if (loans.isPending)
+    return (
+      <div className="space-y-3" aria-busy>
+        <Skeleton className="h-7 w-32" />
+        <Skeleton className="h-32 w-full rounded-surface" />
+        <Skeleton className="h-32 w-full rounded-surface" />
+      </div>
+    );
   if (loans.error || !loans.data)
     return <QueryError error={loans.error} onRetry={() => loans.refetch()} />;
   const open = loans.data.filter(

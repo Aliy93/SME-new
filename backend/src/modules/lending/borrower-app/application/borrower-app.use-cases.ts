@@ -20,6 +20,9 @@ import { WalletPayments } from '#modules/lending/servicing/application/wallet-pa
 import { buildLoanView } from '#modules/lending/servicing/domain/loan-view.js';
 import { BORROWER_APP_QUERIES, type BorrowerAppQueries } from './ports/borrower-app-queries.port.js';
 
+/** The amount an offer's cost example is worked out for (ETB 1,000), within the product's limits. */
+const EXAMPLE_AMOUNT: Cents = 100_000;
+
 export interface BorrowerSession {
   borrower: BorrowerRecord;
   isTest: boolean;
@@ -154,6 +157,10 @@ export class BorrowerAppUseCases {
     return {
       eligible: result.eligible,
       reason: result.reason,
+      reasonCode: result.reasonCode,
+      reasonParams: result.reasonParams,
+      // What the borrower is applying for, and whether a loan officer decides first.
+      product: product ? { name: product.name, requiresReview: product.definition().requiresReview } : null,
       minAmount: result.minAmount,
       maxAmount: result.maxAmount,
       documents: checklist.map(borrowerView),
@@ -174,7 +181,27 @@ export class BorrowerAppUseCases {
     if (!(await this.queries.providers(numbers)).some((p) => p.id === providerId)) {
       throw new ApiError(404, 'Lender not found.');
     }
-    return this.applications.providerCredit(s.borrower, providerId);
+    const credit = await this.applications.providerCredit(s.borrower, providerId);
+    const offers = await Promise.all(
+      credit.offers.map(async (offer) => ({ ...offer, example: await this.costExample(offer) })),
+    );
+    return { ...credit, offers };
+  }
+
+  /**
+   * What a round amount costs in money ("borrow 1,000, repay 1,057.50"), so
+   * an offer can lead with birr instead of daily rates. Null when the product
+   * cannot be quoted.
+   */
+  private async costExample(offer: { id: string; minAmount: Cents; maxAmount: Cents }) {
+    const amount = Math.min(Math.max(EXAMPLE_AMOUNT, offer.minAmount), offer.maxAmount);
+    try {
+      const quote = await this.catalogue.quote(offer.id, amount, { activeOnly: true });
+      return { amount, totalRepayable: Math.round(quote.totalRepayable * 100) };
+    } catch (error) {
+      this.logger.warn({ err: error, productId: offer.id }, 'Cost example failed');
+      return null;
+    }
   }
 
   apply(s: BorrowerSession, input: { productId: string; amount: Cents; accountNumber: string; acceptedTermsId: string | null }) {
@@ -207,7 +234,11 @@ export class BorrowerAppUseCases {
   async loan(s: BorrowerSession, loanId: string) {
     const row = await this.queries.loan(s.borrower.id, loanId);
     if (!row) throw new ApiError(404, 'Loan not found.');
-    return { view: buildLoanView(row.loan, row), repayments: await this.repayments.forLoan(row.loan.id) };
+    const [repayments, pendingPayment] = await Promise.all([
+      this.repayments.forLoan(row.loan.id),
+      this.payments.pendingPayment(row.loan.id),
+    ]);
+    return { view: buildLoanView(row.loan, row), repayments, pendingPayment };
   }
 
   repay(s: BorrowerSession, loanId: string, amount: Cents) {

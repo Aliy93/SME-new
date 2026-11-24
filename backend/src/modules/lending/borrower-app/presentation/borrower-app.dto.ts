@@ -32,6 +32,9 @@ export const MeDto = apiSchema(
   }),
 );
 
+/** Why a borrower cannot borrow, as a code the app translates; `reason` is the English text. */
+const ReasonParams = z.record(z.string(), z.union([z.string(), z.number()]));
+
 const AccountSchema = z.object({ accountNumber: z.string(), accountName: z.string().nullable() });
 
 const DocumentItemSchema = z.object({
@@ -107,6 +110,9 @@ export const BorrowerEligibilityDto = apiSchema(
   z.object({
     eligible: z.boolean(),
     reason: z.string(),
+    reasonCode: z.string(),
+    reasonParams: ReasonParams,
+    product: z.object({ name: z.string(), requiresReview: z.boolean() }).nullable(),
     minAmount: Money,
     maxAmount: Money,
     documents: z.array(DocumentItemSchema),
@@ -138,12 +144,18 @@ export const ProviderCreditDto = apiSchema(
         serviceFee: z.string(),
         interest: z.string(),
         penalties: z.array(z.string()),
+        feeRule: z.object({ type: z.string(), value: z.string() }),
+        interestRule: z.object({ type: z.string(), value: z.string(), basis: z.string() }),
         requiresReview: z.boolean(),
         ceiling: Money,
         available: Money,
         floor: Money,
         eligible: z.boolean(),
         reason: z.string(),
+        reasonCode: z.string(),
+        reasonParams: ReasonParams,
+        /** What a round amount costs in money, for the offer card. */
+        example: z.object({ amount: Money, totalRepayable: Money }).nullable(),
         committed: Money,
         documentsNeeded: z.int(),
         documentsWaiting: z.int(),

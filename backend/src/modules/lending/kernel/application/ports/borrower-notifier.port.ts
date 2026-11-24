@@ -7,6 +7,8 @@ export interface BorrowerMessage {
   phone: string;
   template: TemplateName;
   vars: Record<string, string>;
+  /** Values that read differently in the Amharic message, such as dates in the Ethiopian calendar. */
+  varsAm?: Record<string, string>;
   /** The record the message is about (for the delivery log). */
   entity?: string;
   entityId?: string;

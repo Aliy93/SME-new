@@ -68,8 +68,13 @@ export class SmsBorrowerNotifier implements BorrowerNotifier {
       // "send English", not "go back to the default Amharic".
       const bodyEn = saved?.bodyEn ?? definition.bodyEn;
       const bodyAm = saved ? saved.bodyAm : definition.bodyAm;
-      const source = language === 'am' && bodyAm?.trim() ? bodyAm : bodyEn;
-      const body = renderTemplate(source, { platform: platform || 'SME Lending', ...input.vars });
+      const amharic = language === 'am' && Boolean(bodyAm?.trim());
+      const source = amharic && bodyAm ? bodyAm : bodyEn;
+      const body = renderTemplate(source, {
+        platform: platform || 'SME Lending',
+        ...input.vars,
+        ...(amharic ? input.varsAm : undefined),
+      });
 
       const skipped = !enabled
         ? 'Borrower SMS is switched off in Settings.'

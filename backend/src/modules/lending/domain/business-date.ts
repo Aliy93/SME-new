@@ -98,6 +98,22 @@ export function parseIsoDay(value: string | null | undefined, fallback: Day): Da
   }
 }
 
+/**
+ * A day in the Ethiopian calendar, for Amharic messages ("21 ኅዳር 2019 ዓ.ም.").
+ * Built from Intl parts so the era reads in Amharic whatever the ICU data says.
+ */
+export function formatDayEthiopic(day: Day | null | undefined): string {
+  if (day === null || day === undefined) return '—';
+  const parts = new Intl.DateTimeFormat('am-ET-u-ca-ethiopic', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).formatToParts(dateFromDay(day));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
+  return `${part('day')} ${part('month')} ${part('year')} ዓ.ም.`;
+}
+
 export function formatDay(day: Day | null | undefined): string {
   if (day === null || day === undefined) return '—';
   return dateFromDay(day).toLocaleDateString('en-GB', {

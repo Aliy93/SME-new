@@ -57,7 +57,8 @@
       "SUPERSEDED": "Replaced",
       "WITHDRAWN": "Withdrawn",
       "MISSING": "Needed",
-      "SKIPPED": "Skipped"
+      "SKIPPED": "Skipped",
+      "DUE_TODAY": "Due today"
     },
     "fields": {
       "loan": "Loan",
@@ -440,7 +441,10 @@
         "icon": "Icon",
         "iconUpload": "Or upload a logo",
         "iconHint": "PNG, JPG, WEBP or SVG, up to 64 KB.",
-        "iconUnreadable": "That image could not be read."
+        "iconUnreadable": "That image could not be read.",
+        "colorPreview": "How borrowers see the card",
+        "colorContrast": "Text contrast {ratio}:1, easy to read.",
+        "colorLowContrast": "Text contrast {ratio}:1. Choose a lighter or darker colour so the card is easy to read."
       },
       "form": {
         "newTitle": "New provider",
@@ -1088,7 +1092,8 @@
         "home": "Home",
         "loans": "Loans",
         "applications": "Applications",
-        "me": "Me"
+        "me": "Me",
+        "due": "Due"
       },
       "connect": {
         "openFromSuperApp": "Open {brand} from the super app",
@@ -1138,7 +1143,19 @@
         "upTo": "Up to",
         "documentsNeeded": "{count, plural, one {# document} other {# documents}} needed before you can apply",
         "documentsWaiting": "{count} document(s) waiting for review",
-        "repayEarly": "Repay early, pay less interest"
+        "repayEarly": "Repay early, pay less interest",
+        "example": "Borrow {amount}, repay {total} in {days, plural, one {# day} other {# days}}",
+        "payments": "{count, plural, one {One payment} other {# payments}}",
+        "instant": "Money in minutes",
+        "reviewed": "Reviewed first",
+        "nextPayment": "Next payment · {lender}",
+        "payBy": "by {date} · {product}",
+        "dueIn": "{days, plural, =0 {Due today} one {Tomorrow} other {In # days}}",
+        "overdueBy": "{days, plural, one {# day overdue} other {# days overdue}}",
+        "payToday": "Pay today and it is {amount}",
+        "payNow": "Pay now",
+        "viewLoan": "View the loan",
+        "borrowFrom": "Borrow from {lender}"
       },
       "apply": {
         "back": "Back",
@@ -1147,13 +1164,13 @@
         "documents": "Documents",
         "documentsReady": "Your documents are approved.",
         "documentsHelp": "Provide the documents below to unlock this loan. Each is checked once and reused for your next loans.",
-        "amount": "How much?",
+        "amount": "How much do you need?",
         "outOfRange": "Choose an amount from {min} to {max}.",
         "seeCost": "See what it costs",
-        "account": "Pay it to",
+        "account": "Send it to",
         "noAccounts": "We have no bank account for you yet. Load your accounts below.",
         "refreshAccounts": "Load my accounts from the bank",
-        "terms": "Terms & conditions (version {version})",
+        "terms": "Terms and conditions",
         "accept": "I have read and accept the terms and conditions.",
         "applyAfterDocuments": "Apply once your documents are approved.",
         "apply": "Apply",
@@ -1184,6 +1201,48 @@
             "title": "We could not send the money",
             "body": "Nothing is owed. Please try again later or call us."
           }
+        },
+        "range": "From {min} to {max}",
+        "max": "Max {amount}",
+        "reviewApply": "Review and apply",
+        "summary": {
+          "get": "You get",
+          "repay": "You repay",
+          "single": "One payment by {date}",
+          "installments": "{count} payments, the last by {date}",
+          "fee": "Service fee and tax",
+          "interest": "Interest and tax",
+          "arrives": "Money arrives",
+          "instant": "In minutes",
+          "review": "After a loan officer's review",
+          "late": "If you pay late:",
+          "lateNone": "No late charges.",
+          "lateTax": "Tax is added where it applies.",
+          "updating": "Working out the cost…",
+          "enterAmount": "Enter an amount to see what it costs.",
+          "dates": "Payment dates"
+        },
+        "penalty": {
+          "once": "{amount} once",
+          "daily": "{amount} a day",
+          "balanceOnce": "{value}% of what is overdue, once",
+          "balanceDaily": "{value}% of what is overdue, a day",
+          "until": "(until day {day})",
+          "then": ", then "
+        },
+        "missing": {
+          "amount": "Enter an amount within your range.",
+          "account": "Choose the account to receive the money.",
+          "terms": "Tick the terms to continue.",
+          "documents": "Wait until your documents are approved.",
+          "quote": "Wait for the cost to appear."
+        },
+        "confirm": {
+          "title": "Check your loan",
+          "description": "This is what you agree to. You can still change it.",
+          "account": "Paid to",
+          "submit": "Apply now",
+          "change": "Change"
         }
       },
       "loans": {
@@ -1194,7 +1253,7 @@
         "owed": "Owed",
         "owedToday": "Owed today",
         "overdue": "{days} days overdue",
-        "nextDue": "{amount} due {date}",
+        "nextDue": "Pay {amount} by {date}",
         "credit": "{amount} overpaid — kept for you",
         "schedule": "Payment schedule",
         "payments": "Payments",
@@ -1205,6 +1264,34 @@
           "penalties": "Penalties",
           "tax": "Tax",
           "borrowed": "Borrowed"
+        },
+        "nextPayment": "Next payment",
+        "payBy": "{amount} by {date}",
+        "madeOf": "{principal} loan + {charges} interest, fees and tax",
+        "payToday": "{amount} if you pay today",
+        "scheduleLater": "{amount} loan, plus interest to that date",
+        "details": {
+          "borrowed": "Borrowed",
+          "borrowedOn": "{amount} on {date}",
+          "paidTo": "Paid out to",
+          "lastDay": "Last day to repay",
+          "account": "Account {account}"
+        },
+        "receipt": {
+          "title": "Receipt {receiptNo}",
+          "view": "View receipt",
+          "amount": "Amount paid",
+          "time": "Received",
+          "channel": "Paid from",
+          "split": "How it was applied",
+          "loan": "Loan",
+          "excess": "Kept as credit",
+          "close": "Close"
+        },
+        "channels": {
+          "SUPERAPP": "Wallet",
+          "MANUAL": "At the branch",
+          "TEST": "Test"
         }
       },
       "repay": {
@@ -1222,7 +1309,20 @@
         "doneHelp": "{amount} has been applied to your loan.",
         "failed": "The payment did not go through",
         "failedHelp": "Nothing was taken from your wallet.",
-        "tryAgain": "Try again"
+        "tryAgain": "Try again",
+        "doneBalance": "Your balance is now {balance}.",
+        "paying": "Paying {amount} from your wallet",
+        "steps": {
+          "sent": "Payment request sent",
+          "approve": "Approve with your PIN in the super app",
+          "applied": "Applied to your loan"
+        },
+        "waitingFor": "Waiting {time}",
+        "showAgain": "Show the PIN prompt again",
+        "stopWaiting": "Stop waiting",
+        "reassure": "Nothing leaves your wallet until you enter your PIN. If you approve it later, it still counts.",
+        "pending": "A payment of {amount} is waiting for your PIN until {time}.",
+        "stopped": "We stopped waiting. If you approve the payment in the super app, it will still be applied."
       },
       "applications": {
         "title": "My applications",
@@ -1253,6 +1353,45 @@
         "language": "Language",
         "support": "Call us: {phone}",
         "signOut": "Sign out"
+      },
+      "status": {
+        "ACTIVE": "Repaying",
+        "SUBMITTED": "In review",
+        "PENDING_DISBURSEMENT": "Sending to your account",
+        "DISBURSEMENT_FAILED": "Not sent. You owe nothing",
+        "PAID_OFF": "Fully repaid",
+        "WRITTEN_OFF": "Please contact us"
+      },
+      "reasons": {
+        "ELIGIBLE": "You are eligible.",
+        "PRODUCT_UNAVAILABLE": "This loan product is not available.",
+        "APPLICATIONS_PAUSED": "New applications are paused at the moment. Please try again later.",
+        "ACCOUNT_BLOCKED": "Your account cannot apply for loans. Please contact support.",
+        "SERIOUSLY_OVERDUE": "You have a loan that is seriously overdue. Please repay it before applying again.",
+        "WRITTEN_OFF_BEFORE": "A previous loan of yours was not repaid, so new loans are not available. Please contact support.",
+        "NOT_ON_LIST": "This loan is offered to selected customers only, and your number is not on the list.",
+        "TOO_MANY_OPEN": "You can have at most {max} open loans and applications at a time.",
+        "ALREADY_OPEN": "You already have an open {product} loan. Repay it before applying again.",
+        "APPLICATION_PENDING": "Your {product} application is still being reviewed.",
+        "NOT_ALONGSIDE": "{product} cannot be taken alongside another loan. Repay your open loans first.",
+        "EXCLUSIVE_OPEN": "Your {product} loan must be repaid before you take another loan.",
+        "PROFILE_MISMATCH": "This loan product is not available for your profile.",
+        "LENDER_NOT_READY": "This lender is not accepting applications yet.",
+        "BANK_UNAVAILABLE": "We could not check your bank records just now. Please try again in a few minutes.",
+        "SCORE_TOO_LOW": "Your credit score does not qualify for this product yet.",
+        "PRODUCT_UNAVAILABLE_NOW": "This loan product is not available right now.",
+        "CYCLE_LOCKED": "This loan opens up as you repay loans with this lender. Repay on time to unlock it.",
+        "LIMIT_REACHED": "You have reached your limit with this lender. Repay your open loans to borrow again.",
+        "BELOW_MINIMUM": "Your current limit is below the minimum amount for this product."
+      },
+      "rules": {
+        "feeNone": "No service fee",
+        "feeFixed": "{amount} fee",
+        "feePercent": "{value}% fee",
+        "interestNone": "No interest",
+        "interestFixedDaily": "{amount} a day",
+        "interestPercentDaily": "{value}% a day",
+        "interestPercentDailyCompound": "{value}% a day, compounding"
       }
     }
   }

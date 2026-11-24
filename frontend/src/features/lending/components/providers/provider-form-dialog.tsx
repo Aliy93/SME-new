@@ -13,6 +13,7 @@ import { useSaveProvider, type ProviderInput } from '../../hooks/use-catalogue';
 import { EntityFormDialog } from '../shared/entity-form-dialog';
 import { MAX_PROVIDER_ICON_BYTES, PROVIDER_ICONS, ProviderIcon } from '../shared/provider-icon';
 import { useUploadLabels } from '../shared/use-upload-labels';
+import { contrastRatio, textOn } from '../../borrower/borrower-format';
 
 type Provider = ApiSchemas['LendingProvider'];
 
@@ -112,6 +113,7 @@ export function ProviderFormDialog({
             type="color"
             className="[&_input]:h-10 [&_input]:p-1"
           />
+          <ColorPreview />
           <SelectField<Values>
             name="status"
             label={t('fields.status')}
@@ -182,6 +184,33 @@ function IconPicker() {
           form.setValue('icon', uri, { shouldDirty: true });
         }}
       />
+    </div>
+  );
+}
+
+/**
+ * The lender card as borrowers will see it: the app puts dark or white text
+ * on the colour, whichever reads better, and the ratio shows how well.
+ */
+function ColorPreview() {
+  const t = useTranslations('lending.providers');
+  const color = useWatch<Values, 'colorHex'>({ name: 'colorHex' });
+  const name = useWatch<Values, 'name'>({ name: 'name' });
+  if (!/^#[0-9a-fA-F]{6}$/.test(color ?? '')) return null;
+  const ink = textOn(color);
+  const ratio = contrastRatio(color, ink);
+  return (
+    <div className="col-span-full space-y-1">
+      <Label>{t('fields.colorPreview')}</Label>
+      <div className="rounded-surface p-4" style={{ background: color, color: ink }}>
+        <p className="text-sm font-semibold">{name || t('fields.name')}</p>
+        <p className="text-2xl font-bold tabular">1,000.00</p>
+      </div>
+      <p className={ratio < 4.5 ? 'text-xs text-danger' : 'text-xs text-muted-foreground'}>
+        {t(ratio < 4.5 ? 'fields.colorLowContrast' : 'fields.colorContrast', {
+          ratio: ratio.toFixed(1),
+        })}
+      </p>
     </div>
   );
 }

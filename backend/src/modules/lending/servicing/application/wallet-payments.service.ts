@@ -196,6 +196,22 @@ export class WalletPayments {
     }
   }
 
+  /**
+   * A wallet payment for the loan still waiting for the customer's PIN, so
+   * the app can keep waiting on it instead of starting a second one (which is
+   * refused while this one is open).
+   */
+  async pendingPayment(loanId: string): Promise<{ transactionId: string; amount: Cents; expiresAt: Date } | null> {
+    const timeoutMinutes = (await this.settings.pendingPaymentTimeoutMinutes()) || 30;
+    const intent = await this.intents.pendingFor(loanId, new Date(Date.now() - timeoutMinutes * 60_000));
+    if (!intent) return null;
+    return {
+      transactionId: intent.transactionId,
+      amount: intent.amount,
+      expiresAt: new Date(intent.createdAt.getTime() + timeoutMinutes * 60_000),
+    };
+  }
+
   /** The SMS after a repayment: a receipt with the balance, or the paid-off message. */
   private async notifyRepayment(loanId: string, amount: Cents, receiptNo: string): Promise<void> {
     const [loan, currency, subject] = await Promise.all([

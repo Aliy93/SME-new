@@ -56,6 +56,16 @@ describe('decideEligibility', () => {
     ).toBe(NOT_ON_LIST_MESSAGE);
   });
 
+  it('gives every answer a code the borrower app can translate', () => {
+    expect(decideEligibility(facts())).toMatchObject({ reasonCode: 'ELIGIBLE', reasonParams: {} });
+    expect(decideEligibility(facts({ borrower: { status: 'ACTIVE', isNpl: true } })).reasonCode).toBe(
+      'SERIOUSLY_OVERDUE',
+    );
+    expect(decideEligibility(facts({ product: product({ eligibilityListId: 'l1' }), onList: false })).reasonCode).toBe(
+      'NOT_ON_LIST',
+    );
+  });
+
   it('counts principal still owed to the provider and applications awaiting review against the limit', () => {
     const result = decideEligibility(
       facts({

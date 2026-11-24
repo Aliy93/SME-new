@@ -55,7 +55,8 @@ export function cleanQuery(query: LendingQuery = {}): Record<string, string> {
 export interface LendingQueryOptions {
   enabled?: boolean;
   staleTime?: number;
-  refetchInterval?: number | false;
+  /** A number, or a function of the current data (return false to stop polling). */
+  refetchInterval?: number | false | ((data: unknown) => number | false);
   /** Polling that should not keep an idle session alive or toast on failure. */
   background?: boolean;
   /** Borrower-app call (/api/app, borrower cookie) instead of the staff console. */
@@ -86,9 +87,14 @@ export function useLendingData<K extends Operation>(
       ).data,
     enabled: options.enabled,
     staleTime: options.staleTime,
-    refetchInterval: options.refetchInterval,
+    refetchInterval: intervalOf(options.refetchInterval),
     meta: options.background ? { backgroundErrorToast: false } : undefined,
   });
+}
+
+function intervalOf(interval: LendingQueryOptions['refetchInterval']) {
+  if (typeof interval !== 'function') return interval;
+  return (query: { state: { data: unknown } }) => interval(query.state.data);
 }
 
 type ItemOf<K extends Operation> = ApiData<K> extends Array<infer T> ? T : never;

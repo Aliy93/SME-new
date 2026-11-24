@@ -57,7 +57,8 @@
       "SUPERSEDED": "ተተክቷል",
       "WITHDRAWN": "ተነስቷል",
       "MISSING": "ያስፈልጋል",
-      "SKIPPED": "ተዘሏል"
+      "SKIPPED": "ተዘሏል",
+      "DUE_TODAY": "ዛሬ የሚከፈል"
     },
     "fields": {
       "loan": "ብድር",
@@ -440,7 +441,10 @@
         "icon": "አዶ",
         "iconUpload": "ወይም አርማ ይጫኑ",
         "iconHint": "PNG፣ JPG፣ WEBP ወይም SVG፣ እስከ 64 ኪባ።",
-        "iconUnreadable": "ምስሉ ሊነበብ አልቻለም።"
+        "iconUnreadable": "ምስሉ ሊነበብ አልቻለም።",
+        "colorPreview": "ደንበኞች ካርዱን የሚያዩት እንዲህ ነው",
+        "colorContrast": "የጽሑፍ ንፅፅር {ratio}:1፣ በቀላሉ ይነበባል።",
+        "colorLowContrast": "የጽሑፍ ንፅፅር {ratio}:1። ካርዱ በቀላሉ እንዲነበብ ይበልጥ ፈዛዛ ወይም ጠቆር ያለ ቀለም ይምረጡ።"
       },
       "form": {
         "newTitle": "አዲስ አበዳሪ",
@@ -1088,7 +1092,8 @@
         "home": "መነሻ",
         "loans": "ብድሮች",
         "applications": "ማመልከቻዎች",
-        "me": "እኔ"
+        "me": "እኔ",
+        "due": "የሚከፈል"
       },
       "connect": {
         "openFromSuperApp": "{brand}ን ከሱፐር አፑ ይክፈቱ",
@@ -1138,7 +1143,19 @@
         "upTo": "እስከ",
         "documentsNeeded": "ከማመልከትዎ በፊት {count} ሰነድ(ዎች) ያስፈልጋሉ",
         "documentsWaiting": "{count} ሰነድ(ዎች) ግምገማ በመጠበቅ ላይ",
-        "repayEarly": "ቀድመው ይክፈሉ፣ ያነሰ ወለድ ይክፈሉ"
+        "repayEarly": "ቀድመው ይክፈሉ፣ ያነሰ ወለድ ይክፈሉ",
+        "example": "{amount} ይበደሩ፣ በ{days} ቀናት ውስጥ {total} ይመልሱ",
+        "payments": "{count, plural, one {አንድ ክፍያ} other {# ክፍያዎች}}",
+        "instant": "ገንዘቡ በደቂቃዎች ውስጥ",
+        "reviewed": "መጀመሪያ ይገመገማል",
+        "nextPayment": "ቀጣይ ክፍያ · {lender}",
+        "payBy": "እስከ {date} · {product}",
+        "dueIn": "{days, plural, =0 {ዛሬ} one {ነገ} other {በ# ቀናት ውስጥ}}",
+        "overdueBy": "{days} ቀናት ዘግይቷል",
+        "payToday": "ዛሬ ከከፈሉ {amount} ነው",
+        "payNow": "አሁን ይክፈሉ",
+        "viewLoan": "ብድሩን ይመልከቱ",
+        "borrowFrom": "ከ{lender} ይበደሩ"
       },
       "apply": {
         "back": "ተመለስ",
@@ -1147,13 +1164,13 @@
         "documents": "ሰነዶች",
         "documentsReady": "ሰነዶችዎ ጸድቀዋል።",
         "documentsHelp": "ይህን ብድር ለመክፈት ከዚህ በታች ያሉትን ሰነዶች ያቅርቡ። እያንዳንዱ አንድ ጊዜ ተረጋግጦ ለቀጣይ ብድሮችዎ ይውላል።",
-        "amount": "ምን ያህል?",
+        "amount": "ምን ያህል ይፈልጋሉ?",
         "outOfRange": "ከ{min} እስከ {max} ያለ መጠን ይምረጡ።",
         "seeCost": "ዋጋውን ይመልከቱ",
-        "account": "የሚከፈልበት",
+        "account": "የሚላክበት ሂሳብ",
         "noAccounts": "እስካሁን የባንክ ሂሳብዎ የለንም። ሂሳቦችዎን ከታች ይጫኑ።",
         "refreshAccounts": "ሂሳቦቼን ከባንኩ ጫን",
-        "terms": "ውሎችና ሁኔታዎች (ስሪት {version})",
+        "terms": "ውሎችና ሁኔታዎች",
         "accept": "ውሎቹንና ሁኔታዎቹን አንብቤ ተቀብያለሁ።",
         "applyAfterDocuments": "ሰነዶችዎ ሲጸድቁ ያመልክቱ።",
         "apply": "አመልክት",
@@ -1184,6 +1201,48 @@
             "title": "ገንዘቡን መላክ አልቻልንም",
             "body": "ምንም ዕዳ የለም። እባክዎ ቆይተው ይሞክሩ ወይም ይደውሉልን።"
           }
+        },
+        "range": "ከ{min} እስከ {max}",
+        "max": "ከፍተኛ {amount}",
+        "reviewApply": "ይገምግሙና ያመልክቱ",
+        "summary": {
+          "get": "የሚያገኙት",
+          "repay": "የሚመልሱት",
+          "single": "አንድ ክፍያ እስከ {date}",
+          "installments": "{count} ክፍያዎች፣ የመጨረሻው እስከ {date}",
+          "fee": "የአገልግሎት ክፍያና ግብር",
+          "interest": "ወለድና ግብር",
+          "arrives": "ገንዘቡ የሚደርሰው",
+          "instant": "በደቂቃዎች ውስጥ",
+          "review": "የብድር ባለሙያ ከገመገመ በኋላ",
+          "late": "ዘግይተው ከከፈሉ፦",
+          "lateNone": "የዘገየ ክፍያ ቅጣት የለም።",
+          "lateTax": "አስፈላጊ ሲሆን ግብር ይጨመራል።",
+          "updating": "ወጪውን በማስላት ላይ…",
+          "enterAmount": "ወጪውን ለማየት መጠን ያስገቡ።",
+          "dates": "የክፍያ ቀናት"
+        },
+        "penalty": {
+          "once": "{amount} አንድ ጊዜ",
+          "daily": "በቀን {amount}",
+          "balanceOnce": "ካለፈው ዕዳ {value}%፣ አንድ ጊዜ",
+          "balanceDaily": "ካለፈው ዕዳ በቀን {value}%",
+          "until": "(እስከ {day}ኛው ቀን)",
+          "then": "፣ ከዚያም "
+        },
+        "missing": {
+          "amount": "በክልልዎ ውስጥ ያለ መጠን ያስገቡ።",
+          "account": "ገንዘቡ የሚገባበትን ሂሳብ ይምረጡ።",
+          "terms": "ለመቀጠል ውሎቹን ይቀበሉ።",
+          "documents": "ሰነዶችዎ እስኪጸድቁ ይጠብቁ።",
+          "quote": "ወጪው እስኪታይ ይጠብቁ።"
+        },
+        "confirm": {
+          "title": "ብድርዎን ያረጋግጡ",
+          "description": "የሚስማሙበት ይህ ነው። አሁንም መቀየር ይችላሉ።",
+          "account": "የሚላክበት",
+          "submit": "አሁን ያመልክቱ",
+          "change": "ይቀይሩ"
         }
       },
       "loans": {
@@ -1194,7 +1253,7 @@
         "owed": "ዕዳ",
         "owedToday": "የዛሬ ዕዳ",
         "overdue": "{days} ቀናት ዘግይቷል",
-        "nextDue": "{amount} እስከ {date}",
+        "nextDue": "{amount} እስከ {date} ይክፈሉ",
         "credit": "{amount} ትርፍ ተከፍሏል — ለእርስዎ ተይዟል",
         "schedule": "የክፍያ መርሐ ግብር",
         "payments": "ክፍያዎች",
@@ -1205,6 +1264,34 @@
           "penalties": "ቅጣቶች",
           "tax": "ግብር",
           "borrowed": "የተበደሩት"
+        },
+        "nextPayment": "ቀጣይ ክፍያ",
+        "payBy": "{amount} እስከ {date}",
+        "madeOf": "{principal} ብድር + {charges} ወለድ፣ ክፍያዎችና ግብር",
+        "payToday": "ዛሬ ከከፈሉ {amount}",
+        "scheduleLater": "{amount} ብድር፣ እስከዚያ ቀን ያለውን ወለድ ጨምሮ",
+        "details": {
+          "borrowed": "የተበደሩት",
+          "borrowedOn": "{amount} በ{date}",
+          "paidTo": "የተላከበት ሂሳብ",
+          "lastDay": "የመጨረሻ የክፍያ ቀን",
+          "account": "ሂሳብ {account}"
+        },
+        "receipt": {
+          "title": "ደረሰኝ {receiptNo}",
+          "view": "ደረሰኙን ይመልከቱ",
+          "amount": "የተከፈለው መጠን",
+          "time": "የደረሰበት ጊዜ",
+          "channel": "የተከፈለው ከ",
+          "split": "እንዴት እንደዋለ",
+          "loan": "ብድር",
+          "excess": "እንደ ቀሪ ሂሳብ የተያዘ",
+          "close": "ዝጋ"
+        },
+        "channels": {
+          "SUPERAPP": "ዋሌት",
+          "MANUAL": "በቅርንጫፍ",
+          "TEST": "ሙከራ"
         }
       },
       "repay": {
@@ -1222,7 +1309,20 @@
         "doneHelp": "{amount} ለብድርዎ ውሏል።",
         "failed": "ክፍያው አልተሳካም",
         "failedHelp": "ከዋሌትዎ ምንም አልተወሰደም።",
-        "tryAgain": "እንደገና ይሞክሩ"
+        "tryAgain": "እንደገና ይሞክሩ",
+        "doneBalance": "ቀሪ ዕዳዎ አሁን {balance} ነው።",
+        "paying": "{amount} ከዋሌትዎ በመክፈል ላይ",
+        "steps": {
+          "sent": "የክፍያ ጥያቄ ተልኳል",
+          "approve": "በሱፐር አፑ ውስጥ በፒንዎ ያጽድቁ",
+          "applied": "ለብድርዎ ዋለ"
+        },
+        "waitingFor": "{time} በመጠበቅ ላይ",
+        "showAgain": "የፒን መጠየቂያውን እንደገና አሳይ",
+        "stopWaiting": "መጠበቅ አቁም",
+        "reassure": "ፒንዎን እስኪያስገቡ ድረስ ከዋሌትዎ ምንም አይወጣም። ቆይተው ቢያጸድቁትም ይቆጠራል።",
+        "pending": "የ{amount} ክፍያ እስከ {time} ድረስ ፒንዎን እየጠበቀ ነው።",
+        "stopped": "መጠበቅ አቁመናል። ክፍያውን በሱፐር አፑ ካጸደቁት አሁንም ይውላል።"
       },
       "applications": {
         "title": "ማመልከቻዎቼ",
@@ -1253,6 +1353,45 @@
         "language": "ቋንቋ",
         "support": "ይደውሉልን፦ {phone}",
         "signOut": "ውጣ"
+      },
+      "status": {
+        "ACTIVE": "በመክፈል ላይ",
+        "SUBMITTED": "በግምገማ ላይ",
+        "PENDING_DISBURSEMENT": "ወደ ሂሳብዎ በመላክ ላይ",
+        "DISBURSEMENT_FAILED": "አልተላከም። ምንም ዕዳ የለብዎትም",
+        "PAID_OFF": "ሙሉ በሙሉ ተከፍሏል",
+        "WRITTEN_OFF": "እባክዎ ያግኙን"
+      },
+      "reasons": {
+        "ELIGIBLE": "ብቁ ነዎት።",
+        "PRODUCT_UNAVAILABLE": "ይህ የብድር ዓይነት አይገኝም።",
+        "APPLICATIONS_PAUSED": "አዲስ ማመልከቻዎች ለጊዜው ተቋርጠዋል። እባክዎ ቆይተው እንደገና ይሞክሩ።",
+        "ACCOUNT_BLOCKED": "መለያዎ ለብድር ማመልከት አይችልም። እባክዎ የደንበኞች አገልግሎትን ያግኙ።",
+        "SERIOUSLY_OVERDUE": "ጊዜው በጣም ያለፈ ብድር አለብዎት። እንደገና ከማመልከትዎ በፊት እባክዎ ይክፈሉት።",
+        "WRITTEN_OFF_BEFORE": "ቀደም ሲል የወሰዱት ብድር ስላልተከፈለ አዲስ ብድር አይገኝም። እባክዎ የደንበኞች አገልግሎትን ያግኙ።",
+        "NOT_ON_LIST": "ይህ ብድር የሚሰጠው ለተመረጡ ደንበኞች ብቻ ሲሆን ቁጥርዎ በዝርዝሩ ውስጥ የለም።",
+        "TOO_MANY_OPEN": "በአንድ ጊዜ ቢበዛ {max} ክፍት ብድሮችና ማመልከቻዎች ሊኖሩዎት ይችላሉ።",
+        "ALREADY_OPEN": "ክፍት የ{product} ብድር አለዎት። እንደገና ከማመልከትዎ በፊት ይክፈሉት።",
+        "APPLICATION_PENDING": "የ{product} ማመልከቻዎ አሁንም በግምገማ ላይ ነው።",
+        "NOT_ALONGSIDE": "{product} ከሌላ ብድር ጋር አብሮ መውሰድ አይቻልም። መጀመሪያ ክፍት ብድሮችዎን ይክፈሉ።",
+        "EXCLUSIVE_OPEN": "ሌላ ብድር ከመውሰድዎ በፊት የ{product} ብድርዎ መከፈል አለበት።",
+        "PROFILE_MISMATCH": "ይህ የብድር ዓይነት ለእርስዎ መገለጫ አይገኝም።",
+        "LENDER_NOT_READY": "ይህ አበዳሪ ገና ማመልከቻ እየተቀበለ አይደለም።",
+        "BANK_UNAVAILABLE": "የባንክ መረጃዎን አሁን ማረጋገጥ አልቻልንም። እባክዎ ከጥቂት ደቂቃዎች በኋላ እንደገና ይሞክሩ።",
+        "SCORE_TOO_LOW": "የብድር ውጤትዎ ለዚህ የብድር ዓይነት ገና አያበቃም።",
+        "PRODUCT_UNAVAILABLE_NOW": "ይህ የብድር ዓይነት አሁን አይገኝም።",
+        "CYCLE_LOCKED": "ይህ ብድር ከዚህ አበዳሪ የወሰዷቸውን ብድሮች ሲከፍሉ ይከፈታል። ለማግኘት በወቅቱ ይክፈሉ።",
+        "LIMIT_REACHED": "ከዚህ አበዳሪ ያለዎት ገደብ ሞልቷል። እንደገና ለመበደር ክፍት ብድሮችዎን ይክፈሉ።",
+        "BELOW_MINIMUM": "አሁን ያለዎት ገደብ ለዚህ የብድር ዓይነት ከሚፈለገው ዝቅተኛ መጠን በታች ነው።"
+      },
+      "rules": {
+        "feeNone": "የአገልግሎት ክፍያ የለም",
+        "feeFixed": "{amount} የአገልግሎት ክፍያ",
+        "feePercent": "{value}% የአገልግሎት ክፍያ",
+        "interestNone": "ወለድ የለም",
+        "interestFixedDaily": "በቀን {amount}",
+        "interestPercentDaily": "በቀን {value}%",
+        "interestPercentDailyCompound": "በቀን {value}%፣ ተደራራቢ"
       }
     }
   }

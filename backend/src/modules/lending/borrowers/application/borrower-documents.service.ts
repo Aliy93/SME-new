@@ -4,7 +4,7 @@ import {
   type TransactionManager,
 } from '#core/application/ports/transaction.port.js';
 import type { Principal } from '#core/application/security/principal.js';
-import { dayToIso, formatDay, today, type Day } from '#modules/lending/domain/business-date.js';
+import { dayToIso, formatDay, formatDayEthiopic, today, type Day } from '#modules/lending/domain/business-date.js';
 import { cleanFileName } from '#modules/lending/domain/document-files.js';
 import { MAX_ANSWER_LENGTH } from '#modules/lending/domain/document-kinds.js';
 import {
@@ -409,6 +409,7 @@ export class BorrowerDocuments {
         phone: doc.phoneNumber,
         template: 'DOCUMENT_EXPIRING',
         vars: { document: doc.typeName, expiryDate: formatDay(doc.expiresDay) },
+        varsAm: { expiryDate: formatDayEthiopic(doc.expiresDay) },
         entity: 'Borrower',
         entityId: doc.borrowerId,
         providerId: doc.providerId ?? undefined,

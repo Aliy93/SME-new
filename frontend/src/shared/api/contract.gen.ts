@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Hash of the contract this file was generated from. */
-export const CONTRACT_HASH = 'd06eeca2d6c18112';
+export const CONTRACT_HASH = 'e27bcf3c22eb8e83';
 
 export interface ApprovalPolicyEntry {
   action: string;
@@ -753,7 +753,13 @@ export interface LendingBorrowerEligibility {
   eligible: boolean;
   maxAmount: number;
   minAmount: number;
+  product: {
+    name: string;
+    requiresReview: boolean;
+  } | null;
   reason: string;
+  reasonCode: string;
+  reasonParams: Record<string, string | number>;
   terms: {
     alreadyAccepted: boolean;
     content: string;
@@ -804,8 +810,10 @@ export interface LendingBorrowerHome {
     maturityDate: string | null;
     nextInstallment: {
       amount: number;
+      charges: number;
       dueDate: string;
       number: number;
+      principal: number;
     } | null;
     outstanding: {
       fee: number;
@@ -888,8 +896,10 @@ export interface LendingBorrowerLoan {
   maturityDate: string | null;
   nextInstallment: {
     amount: number;
+    charges: number;
     dueDate: string;
     number: number;
+    principal: number;
   } | null;
   outstanding: {
     fee: number;
@@ -946,8 +956,10 @@ export interface LendingBorrowerLoanDetail {
     maturityDate: string | null;
     nextInstallment: {
       amount: number;
+      charges: number;
       dueDate: string;
       number: number;
+      principal: number;
     } | null;
     outstanding: {
       fee: number;
@@ -965,6 +977,11 @@ export interface LendingBorrowerLoanDetail {
     status: string;
     terms: Record<string, unknown>;
   };
+  pendingPayment: {
+    amount: number;
+    expiresAt: string;
+    transactionId: string;
+  } | null;
   repayments: Array<{
     amount: number;
     channel: string;
@@ -1577,8 +1594,10 @@ export interface LendingLoanDetail {
     maturityDate: string | null;
     nextInstallment: {
       amount: number;
+      charges: number;
       dueDate: string;
       number: number;
+      principal: number;
     } | null;
     outstanding: {
       fee: number;
@@ -1873,7 +1892,7 @@ export interface LendingProviderCredit {
   committed: number;
   currency: string;
   maxLimit: number;
-  offers: {
+  offers: Array<{
     available: number;
     ceiling: number;
     committed: number;
@@ -1882,18 +1901,33 @@ export interface LendingProviderCredit {
     documentsWaiting: number;
     durationDays: number;
     eligible: boolean;
+    example: {
+      amount: number;
+      totalRepayable: number;
+    } | null;
+    feeRule: {
+      type: string;
+      value: string;
+    };
     floor: number;
     id: string;
     installmentCount: number;
     interest: string;
+    interestRule: {
+      basis: string;
+      type: string;
+      value: string;
+    };
     maxAmount: number;
     minAmount: number;
     name: string;
     penalties: string[];
     reason: string;
+    reasonCode: string;
+    reasonParams: Record<string, string | number>;
     requiresReview: boolean;
     serviceFee: string;
-  }[];
+  }>;
   providerId: string;
 }
 

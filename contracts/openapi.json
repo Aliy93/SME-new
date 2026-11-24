@@ -3703,8 +3703,41 @@
             "minimum": -9007199254740991,
             "type": "integer"
           },
+          "product": {
+            "additionalProperties": false,
+            "nullable": true,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "requiresReview": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "requiresReview"
+            ],
+            "type": "object"
+          },
           "reason": {
             "type": "string"
+          },
+          "reasonCode": {
+            "type": "string"
+          },
+          "reasonParams": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "type": "object"
           },
           "terms": {
             "additionalProperties": false,
@@ -3737,6 +3770,9 @@
         "required": [
           "eligible",
           "reason",
+          "reasonCode",
+          "reasonParams",
+          "product",
           "minAmount",
           "maxAmount",
           "documents",
@@ -3950,10 +3986,20 @@
                       "minimum": -9007199254740991,
                       "type": "integer"
                     },
+                    "charges": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
                     "dueDate": {
                       "type": "string"
                     },
                     "number": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "principal": {
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
                       "type": "integer"
@@ -3962,7 +4008,9 @@
                   "required": [
                     "number",
                     "dueDate",
-                    "amount"
+                    "amount",
+                    "principal",
+                    "charges"
                   ],
                   "type": "object"
                 },
@@ -4375,10 +4423,20 @@
                 "minimum": -9007199254740991,
                 "type": "integer"
               },
+              "charges": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
               "dueDate": {
                 "type": "string"
               },
               "number": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "principal": {
                 "maximum": 9007199254740991,
                 "minimum": -9007199254740991,
                 "type": "integer"
@@ -4387,7 +4445,9 @@
             "required": [
               "number",
               "dueDate",
-              "amount"
+              "amount",
+              "principal",
+              "charges"
             ],
             "type": "object"
           },
@@ -4674,10 +4734,20 @@
                     "minimum": -9007199254740991,
                     "type": "integer"
                   },
+                  "charges": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
                   "dueDate": {
                     "type": "string"
                   },
                   "number": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "principal": {
                     "maximum": 9007199254740991,
                     "minimum": -9007199254740991,
                     "type": "integer"
@@ -4686,7 +4756,9 @@
                 "required": [
                   "number",
                   "dueDate",
-                  "amount"
+                  "amount",
+                  "principal",
+                  "charges"
                 ],
                 "type": "object"
               },
@@ -4790,6 +4862,29 @@
             ],
             "type": "object"
           },
+          "pendingPayment": {
+            "additionalProperties": false,
+            "nullable": true,
+            "properties": {
+              "amount": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "expiresAt": {
+                "type": "string"
+              },
+              "transactionId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "transactionId",
+              "amount",
+              "expiresAt"
+            ],
+            "type": "object"
+          },
           "repayments": {
             "items": {
               "additionalProperties": false,
@@ -4881,7 +4976,8 @@
         },
         "required": [
           "loan",
-          "repayments"
+          "repayments",
+          "pendingPayment"
         ],
         "type": "object"
       },
@@ -7687,10 +7783,20 @@
                     "minimum": -9007199254740991,
                     "type": "integer"
                   },
+                  "charges": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
                   "dueDate": {
                     "type": "string"
                   },
                   "number": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "principal": {
                     "maximum": 9007199254740991,
                     "minimum": -9007199254740991,
                     "type": "integer"
@@ -7699,7 +7805,9 @@
                 "required": [
                   "number",
                   "dueDate",
-                  "amount"
+                  "amount",
+                  "principal",
+                  "charges"
                 ],
                 "type": "object"
               },
@@ -9140,6 +9248,43 @@
                 "eligible": {
                   "type": "boolean"
                 },
+                "example": {
+                  "additionalProperties": false,
+                  "nullable": true,
+                  "properties": {
+                    "amount": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "totalRepayable": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "amount",
+                    "totalRepayable"
+                  ],
+                  "type": "object"
+                },
+                "feeRule": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "value"
+                  ],
+                  "type": "object"
+                },
                 "floor": {
                   "maximum": 9007199254740991,
                   "minimum": -9007199254740991,
@@ -9155,6 +9300,26 @@
                 },
                 "interest": {
                   "type": "string"
+                },
+                "interestRule": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "basis": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "value",
+                    "basis"
+                  ],
+                  "type": "object"
                 },
                 "maxAmount": {
                   "maximum": 9007199254740991,
@@ -9178,6 +9343,22 @@
                 "reason": {
                   "type": "string"
                 },
+                "reasonCode": {
+                  "type": "string"
+                },
+                "reasonParams": {
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ]
+                  },
+                  "type": "object"
+                },
                 "requiresReview": {
                   "type": "boolean"
                 },
@@ -9196,12 +9377,17 @@
                 "serviceFee",
                 "interest",
                 "penalties",
+                "feeRule",
+                "interestRule",
                 "requiresReview",
                 "ceiling",
                 "available",
                 "floor",
                 "eligible",
                 "reason",
+                "reasonCode",
+                "reasonParams",
+                "example",
                 "committed",
                 "documentsNeeded",
                 "documentsWaiting"

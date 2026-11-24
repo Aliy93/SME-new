@@ -1,11 +1,10 @@
 'use client';
 
 import { CheckCircle2, Clock, FileUp, XCircle } from 'lucide-react';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import type { ApiSchemas } from '@/shared/api';
 import { describeError } from '@/shared/errors/error-messages';
-import { formatDate } from '@/shared/lib/format';
 import { Button } from '@/shared/ui/button';
 import { Alert } from '@/shared/ui/feedback';
 import { FileUpload } from '@/shared/ui/file-upload';
@@ -14,6 +13,7 @@ import { Dialog, DialogContent } from '@/shared/ui/overlay';
 import { toast } from '@/shared/ui/toaster';
 import { fileToUpload } from '../hooks/lending-api';
 import { useUploadLabels } from '../components/shared/use-upload-labels';
+import { useBorrowerDate } from './borrower-format';
 import { useSubmitDocument } from './use-borrower-app';
 
 type Item = ApiSchemas['LendingBorrowerDocumentItem'];
@@ -31,7 +31,7 @@ const ACCEPT: Record<string, string> = {
  */
 export function DocumentList({ items }: Readonly<{ items: Item[] }>) {
   const t = useTranslations('lending.app.documents');
-  const locale = useLocale();
+  const date = useBorrowerDate();
   const [giving, setGiving] = useState<Item | null>(null);
   return (
     <>
@@ -60,7 +60,7 @@ export function DocumentList({ items }: Readonly<{ items: Item[] }>) {
                   <p className="text-xs text-muted-foreground">
                     {item.providerName ?? t('bank')}
                     {item.approved?.expiresOn
-                      ? ` · ${t('validUntil', { date: formatDate(item.approved.expiresOn, locale) })}`
+                      ? ` · ${t('validUntil', { date: date(item.approved.expiresOn) })}`
                       : ''}
                   </p>
                   {item.description ? (

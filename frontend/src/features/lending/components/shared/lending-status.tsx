@@ -5,7 +5,7 @@ import { StatusBadge, type BadgeTone } from '@/shared/ui/badge';
 import { humanize } from '../../lib/format';
 
 /** One colour language for every lending status, whatever record it belongs to. */
-const TONES: Record<string, BadgeTone> = {
+export const LENDING_TONES: Record<string, BadgeTone> = {
   ACTIVE: 'success',
   APPROVED: 'success',
   DISBURSED: 'success',
@@ -34,6 +34,9 @@ const TONES: Record<string, BadgeTone> = {
   WRITTEN_OFF: 'danger',
   BLOCKED: 'danger',
   OVERDUE: 'danger',
+  DUE_TODAY: 'warning',
+  DUE: 'warning',
+  UPCOMING: 'neutral',
   MISSING: 'danger',
 };
 
@@ -46,7 +49,7 @@ export function LendingStatus({
   return (
     <StatusBadge
       status={status}
-      map={TONES}
+      map={LENDING_TONES}
       label={t.has(status) ? t(status) : humanize(status)}
       className={className}
     />

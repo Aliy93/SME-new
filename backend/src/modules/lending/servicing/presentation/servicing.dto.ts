@@ -45,7 +45,9 @@ export const LoanViewSchema = z.object({
   daysPastDue: z.int(),
   overduePrincipal: Money,
   amountDueNow: Money,
-  nextInstallment: z.object({ number: z.int(), dueDate: z.string(), amount: Money }).nullable(),
+  nextInstallment: z
+    .object({ number: z.int(), dueDate: z.string(), amount: Money, principal: Money, charges: Money })
+    .nullable(),
   installments: z.array(
     z.object({
       number: z.int(),

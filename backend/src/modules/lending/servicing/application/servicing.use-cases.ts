@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Principal } from '#core/application/security/principal.js';
-import { formatDay, type Day } from '#modules/lending/domain/business-date.js';
+import { formatDay, formatDayEthiopic, type Day } from '#modules/lending/domain/business-date.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
 import { formatMoney } from '#modules/lending/domain/money.js';
 import { LendingSettings } from '#modules/lending/kernel/application/lending-settings.js';
@@ -13,7 +13,7 @@ import {
   type PaymentGateway,
 } from '#modules/lending/kernel/application/ports/payment-gateway.port.js';
 import { assertProviderAccess, providerScopeOf } from '#modules/lending/kernel/application/staff-scope.js';
-import { buildLoanView } from '../domain/loan-view.js';
+import { amountDueBy, buildLoanView } from '../domain/loan-view.js';
 import { LoanBook } from './loan-book.service.js';
 import {
   SERVICING_QUERIES,
@@ -99,10 +99,15 @@ export class ServicingUseCases {
     const target = day + daysBefore;
     let sent = 0;
     for (const due of await this.queries.dueOn(target)) {
+      // Everything that must be paid by the due day, charges included: payments
+      // clear charges before principal, so principal alone would leave it short.
+      const amount = (await this.amountDueBy(due.loanId, target, day)) ?? due.due;
+      if (amount <= 0) continue;
       const outcome = await this.notifier.notify({
         phone: due.phone,
         template: 'DUE_REMINDER',
-        vars: { amount: formatMoney(due.due, currency), dueDate: formatDay(target), loanNumber: due.loanNumber },
+        vars: { amount: formatMoney(amount, currency), dueDate: formatDay(target), loanNumber: due.loanNumber },
+        varsAm: { dueDate: formatDayEthiopic(target) },
         entity: 'Loan',
         entityId: due.loanId,
         providerId: due.providerId,
@@ -112,7 +117,16 @@ export class ServicingUseCases {
     return sent;
   }
 
-  assertActive(status: string, message: string): void {
+/** The reminder's amount; null (fall back to principal) if the loan cannot be read. */
+  private async amountDueBy(loanId: string, target: Day, day: Day): Promise<number | null> {
+    try {
+      return amountDueBy(await this.book.find(loanId), target, day)?.total ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+    assertActive(status: string, message: string): void {
     if (status !== 'ACTIVE') throw new ApiError(409, message);
   }
 }
