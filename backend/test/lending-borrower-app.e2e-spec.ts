@@ -375,6 +375,28 @@ describe('borrowing', () => {
     expect(detail.body.data.loan.outstanding.fee).toBe(0);
   });
 
+  it('prints the loan statement and the repayment receipt as PDF for staff', async () => {
+    // The file travels base64-encoded in the envelope; the BFF streams it to the browser.
+    type Rendered = { filename: string; contentType: string; content: string };
+    const isPdf = (file: Rendered) => Buffer.from(file.content, 'base64').subarray(0, 5).toString() === '%PDF-';
+
+    const statement = await admin.get<Rendered>(`/api/v1/documents/lending-loans/${loanId}/pdf`);
+    expect(statement.status, JSON.stringify(statement.body.error)).toBe(200);
+    expect(statement.body.data).toMatchObject({ contentType: 'application/pdf' });
+    expect(statement.body.data.filename).toMatch(/^loan-statement-.+\.pdf$/);
+    expect(isPdf(statement.body.data)).toBe(true);
+
+    const detail = await borrower<{ repayments: Array<{ id: string; receiptNo: string }> }>(
+      'GET',
+      `/api/v1/lending/app/loans/${loanId}`,
+    );
+    const paid = detail.body.data.repayments[0]!;
+    const receipt = await admin.get<Rendered>(`/api/v1/documents/lending-repayments/${paid.id}/pdf`);
+    expect(receipt.status, JSON.stringify(receipt.body.error)).toBe(200);
+    expect(receipt.body.data.filename).toBe(`receipt-${paid.receiptNo}.pdf`);
+    expect(isPdf(receipt.body.data)).toBe(true);
+  });
+
   it('refuses another borrower’s loan as not found', async () => {
     const reply = await borrower('GET', '/api/v1/lending/app/loans/does-not-exist');
     expect(reply.status).toBe(404);
