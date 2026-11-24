@@ -238,17 +238,18 @@ export const ProductFormOptionsDto = apiSchema(
 
 export const QuoteDto = apiSchema(
   'LendingQuote',
+  // Money in minor units (100 = 1.00), like every other lending response.
   z.object({
     currency: z.string(),
-    principal: z.number(),
-    fee: z.number(),
-    taxOnFee: z.number(),
-    interest: z.number(),
-    taxOnInterest: z.number(),
-    totalRepayable: z.number(),
+    principal: z.int(),
+    fee: z.int(),
+    taxOnFee: z.int(),
+    interest: z.int(),
+    taxOnInterest: z.int(),
+    totalRepayable: z.int(),
     disbursementDate: z.string(),
     maturityDate: z.string(),
-    schedule: z.array(z.object({ number: z.int(), dueDate: z.string(), principal: z.number() })),
+    schedule: z.array(z.object({ number: z.int(), dueDate: z.string(), principal: z.int() })),
     penaltyRules: z.array(
       z.object({
         fromDay: z.int(),

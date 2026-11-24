@@ -203,7 +203,7 @@ ok(Boolean(accountNumber), 'the borrower has a verified account');
 const eligibility = await borrower.api('GET', `/api/app/products/${productId}/eligibility`);
 ok(eligibility.data?.eligible === true, 'eligible for the product', short(eligibility.data ?? eligibility.error));
 const quote = await borrower.api('POST', `/api/app/products/${productId}/quote`, { json: { amount: '1000' } });
-ok(quote.status === 200 && quote.data?.fee === 20, 'quote through the BFF', short(quote.data ?? quote.error));
+ok(quote.status === 200 && quote.data?.fee === 2000, 'quote through the BFF (minor units)', short(quote.data ?? quote.error));
 const applied = await borrower.api('POST', '/api/app/applications', { json: { productId, amount: '1000', accountNumber } });
 ok(applied.data?.status === 'DISBURSED', 'apply → disbursed at once (simulated core banking)', `${applied.status} ${short(applied.data ?? applied.error)}`);
 const loanId = applied.data?.loanId;

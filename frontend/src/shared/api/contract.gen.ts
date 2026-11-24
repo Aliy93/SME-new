@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Hash of the contract this file was generated from. */
-export const CONTRACT_HASH = 'e27bcf3c22eb8e83';
+export const CONTRACT_HASH = 'b2f3e830979aa624';
 
 export interface ApprovalPolicyEntry {
   action: string;
@@ -758,7 +758,7 @@ export interface LendingBorrowerEligibility {
     requiresReview: boolean;
   } | null;
   reason: string;
-  reasonCode: string;
+  reasonCode: "ELIGIBLE" | "PRODUCT_UNAVAILABLE" | "APPLICATIONS_PAUSED" | "ACCOUNT_BLOCKED" | "SERIOUSLY_OVERDUE" | "WRITTEN_OFF_BEFORE" | "NOT_ON_LIST" | "TOO_MANY_OPEN" | "ALREADY_OPEN" | "APPLICATION_PENDING" | "NOT_ALONGSIDE" | "EXCLUSIVE_OPEN" | "PROFILE_MISMATCH" | "LENDER_NOT_READY" | "BANK_UNAVAILABLE" | "SCORE_TOO_LOW" | "PRODUCT_UNAVAILABLE_NOW" | "CYCLE_LOCKED" | "LIMIT_REACHED" | "BELOW_MINIMUM";
   reasonParams: Record<string, string | number>;
   terms: {
     alreadyAccepted: boolean;
@@ -813,7 +813,9 @@ export interface LendingBorrowerHome {
       charges: number;
       dueDate: string;
       number: number;
+      payToday: number;
       principal: number;
+      principalDueBy: number;
     } | null;
     outstanding: {
       fee: number;
@@ -899,7 +901,9 @@ export interface LendingBorrowerLoan {
     charges: number;
     dueDate: string;
     number: number;
+    payToday: number;
     principal: number;
+    principalDueBy: number;
   } | null;
   outstanding: {
     fee: number;
@@ -959,7 +963,9 @@ export interface LendingBorrowerLoanDetail {
       charges: number;
       dueDate: string;
       number: number;
+      payToday: number;
       principal: number;
+      principalDueBy: number;
     } | null;
     outstanding: {
       fee: number;
@@ -1597,7 +1603,9 @@ export interface LendingLoanDetail {
       charges: number;
       dueDate: string;
       number: number;
+      payToday: number;
       principal: number;
+      principalDueBy: number;
     } | null;
     outstanding: {
       fee: number;
@@ -1923,7 +1931,7 @@ export interface LendingProviderCredit {
     name: string;
     penalties: string[];
     reason: string;
-    reasonCode: string;
+    reasonCode: "ELIGIBLE" | "PRODUCT_UNAVAILABLE" | "APPLICATIONS_PAUSED" | "ACCOUNT_BLOCKED" | "SERIOUSLY_OVERDUE" | "WRITTEN_OFF_BEFORE" | "NOT_ON_LIST" | "TOO_MANY_OPEN" | "ALREADY_OPEN" | "APPLICATION_PENDING" | "NOT_ALONGSIDE" | "EXCLUSIVE_OPEN" | "PROFILE_MISMATCH" | "LENDER_NOT_READY" | "BANK_UNAVAILABLE" | "SCORE_TOO_LOW" | "PRODUCT_UNAVAILABLE_NOW" | "CYCLE_LOCKED" | "LIMIT_REACHED" | "BELOW_MINIMUM";
     reasonParams: Record<string, string | number>;
     requiresReview: boolean;
     serviceFee: string;
@@ -2084,6 +2092,7 @@ export interface LendingRepaymentRow {
 }
 
 export interface LendingRepaymentStarted {
+  expiresAt: string | null;
   paymentToken: string | null;
   receiptNo: string | null;
   status: string;

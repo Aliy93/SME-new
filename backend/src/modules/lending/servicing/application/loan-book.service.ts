@@ -89,6 +89,11 @@ export class LoanBook {
     return loan;
   }
 
+  /** Several loans in a few reads (any order); ids with no loan are left out. */
+  findMany(loanIds: readonly string[]): Promise<LoanRecord[]> {
+    return loanIds.length ? this.loans.findMany(loanIds) : Promise.resolve([]);
+  }
+
   private record(actor: LendingActor, action: string, loanId: string, details?: unknown) {
     this.audit.recordOnCommit({
       actorId: actor.id,

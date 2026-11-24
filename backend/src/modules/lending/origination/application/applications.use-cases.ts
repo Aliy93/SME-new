@@ -43,6 +43,7 @@ import {
 import type { LoanProduct } from '#modules/lending/catalogue/domain/product.entity.js';
 import type { ScoringParameterDraft } from '#modules/lending/domain/scoring.js';
 import { Disbursements, type DisbursementRunStatus } from './disbursements.service.js';
+import type { EligibilityReasonCode } from '../domain/eligibility.js';
 import { EligibilityService, type EligibilityBorrower } from './eligibility.service.js';
 import { LoanOrigination } from './loan-origination.service.js';
 import { APPLICATIONS, type ApplicationRecord, type ApplicationRepository } from './ports/application.repository.js';
@@ -78,7 +79,7 @@ export interface ProductOffer {
   floor: Cents;
   eligible: boolean;
   reason: string;
-  reasonCode: string;
+  reasonCode: EligibilityReasonCode;
   reasonParams: Record<string, string | number>;
   /** Principal owed to this provider, plus amounts awaiting a decision. */
   committed: Cents;

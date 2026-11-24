@@ -46,7 +46,20 @@ export const LoanViewSchema = z.object({
   overduePrincipal: Money,
   amountDueNow: Money,
   nextInstallment: z
-    .object({ number: z.int(), dueDate: z.string(), amount: Money, principal: Money, charges: Money })
+    .object({
+      number: z.int(),
+      dueDate: z.string(),
+      /** Everything to pay by the due date, charges included. */
+      amount: Money,
+      /** The same, paid today (less interest has built up). */
+      payToday: Money,
+      /** This installment's unpaid principal alone. */
+      principal: Money,
+      /** Unpaid principal of every installment due by then, overdue ones included. */
+      principalDueBy: Money,
+      /** Charges accrued to the due date. */
+      charges: Money,
+    })
     .nullable(),
   installments: z.array(
     z.object({

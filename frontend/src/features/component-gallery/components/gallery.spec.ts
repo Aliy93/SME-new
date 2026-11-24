@@ -16,6 +16,7 @@ const render = (node: ReactElement, settings: UiSettings = DEFAULT_UI_SETTINGS) 
   renderToStaticMarkup(
     createElement(NextIntlClientProvider, {
       locale: 'en',
+      timeZone: 'UTC',
       messages: { ...shared, ...en },
       children: createElement(QueryClientProvider, {
         client: new QueryClient(),

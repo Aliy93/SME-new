@@ -1,0 +1,136 @@
+# The checks on every pull request and every push to main, on GitHub where
+# the code is hosted. They mirror the test stage of .gitlab-ci.yml (lint,
+# test_backend, test_frontend, test_tools); the security, image and deploy
+# stages stay in GitLab.
+#
+# Actions are pinned to a commit, as the GitLab images are pinned to a digest
+# (renovate.json keeps both current, after 14 days).
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: 24.21.0
+  # No Prisma update check calling out from CI.
+  CHECKPOINT_DISABLE: '1'
+
+jobs:
+  tools:
+    name: Generator and workspace CLI
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      # Nothing to install: the generator and the CLI have no dependencies.
+      - run: node --test tools/generator/generator.test.mjs tools/cli/cli.test.mjs
+
+  backend:
+    name: Backend (types, lint, unit tests, contract, routes)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      # The font the PDF renderer uses for Amharic text (the image copies the
+      # same face from Alpine's font-freefont), so its test covers that path.
+      - run: sudo apt-get install -y --no-install-recommends fonts-freefont-otf
+      # backend/.env and frontend/.env.local with matching random secrets: the
+      # configuration is validated as soon as it is imported, unit tests included.
+      - run: node ../tools/cli/index.mjs setup --skip-install --skip-db
+      # With install scripts: postinstall runs prisma generate.
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      # contracts/openapi.json must be what the controllers declare (builds dist/).
+      - run: npm run contract:check
+      # Every endpoint declares its authorization.
+      - run: node dist/cli/main.js routes:list --check
+
+  frontend:
+    name: Frontend (contract types, types, lint, format, tests, translations, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: node ../tools/cli/index.mjs setup --skip-install --skip-db
+      - run: npm ci --ignore-scripts
+      # api:check, typecheck, lint, format:check, tests, config/i18n/route checks.
+      - run: npm run check
+      - run: npm run build
+
+  e2e:
+    name: Backend API tests on SQL Server
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: 'Y'
+          # A throwaway server that lives as long as this job (as in GitLab).
+          MSSQL_SA_PASSWORD: Ci-Throwaway-Db-1433!
+        ports:
+          - 1433:1433
+    env:
+      # The API tests refuse any database whose name does not end in _test,
+      # _ci or _e2e, and create it when it is missing. Wins over backend/.env.
+      DATABASE_URL: sqlserver://localhost:1433;database=appcore_test;user=sa;password=Ci-Throwaway-Db-1433!;encrypt=true;trustServerCertificate=true
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: sudo apt-get install -y --no-install-recommends fonts-freefont-otf
+      - run: node ../tools/cli/index.mjs setup --skip-install --skip-db
+      - run: npm ci
+      - name: Wait for SQL Server
+        run: |
+          for i in $(seq 1 60); do
+            if node -e "require('net').connect(1433, '127.0.0.1').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"; then
+              break
+            fi
+            if [ "$i" = "60" ]; then
+              echo "SQL Server did not accept connections within 120 s."
+              exit 1
+            fi
+            sleep 2
+          done
+          # It opens the port a little before it accepts logins.
+          sleep 5
+      # test/global-setup.ts applies every migration, then loads the development seed.
+      - run: npm run test:e2e

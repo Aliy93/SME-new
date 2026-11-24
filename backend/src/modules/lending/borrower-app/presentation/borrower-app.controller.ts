@@ -36,6 +36,7 @@ import {
   DocumentUploadSchema,
   HomeDto,
   MeDto,
+  Money,
   PaymentStatusDto,
   ProfileDto,
   ProviderCreditDto,
@@ -59,7 +60,7 @@ const BorrowerLoanDetailDto = apiSchema(
     repayments: z.array(RepaymentSchema),
     /** A wallet payment still waiting for the PIN: the app resumes waiting on it. */
     pendingPayment: z
-      .object({ transactionId: z.string(), amount: z.int(), expiresAt: z.string() })
+      .object({ transactionId: z.string(), amount: Money, expiresAt: z.string() })
       .nullable(),
   }),
 );
@@ -320,7 +321,8 @@ export class BorrowerAppController extends BaseController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<ApiResult<ApiDto<typeof RepayStartedDto>>> {
     await enforceLimit(this.limits, res, 'paymentInitiation', ctx.borrower.id);
-    return this.ok(await this.app.repay(session(ctx), id, cents(body.amount)));
+    const started = await this.app.repay(session(ctx), id, cents(body.amount));
+    return this.ok({ ...started, expiresAt: started.expiresAt?.toISOString() ?? null });
   }
 
   @Get('payments/:transactionId')

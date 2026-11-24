@@ -80,7 +80,18 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --omit=optional --ignore-scripts
 
 # ---------------------------------------------------------------------------
-# 6. Runtime image.
+# 6. A font that prints Amharic in PDF documents. FreeSerif (GNU FreeFont,
+#    GPL with font exception) has Latin and Ethiopic letters in one file;
+#    Noto Sans Ethiopic has no Latin letters or digits, so it cannot print
+#    "21 ኅዳር 2019". Only this one file goes into the runtime image, not the
+#    6.8 MiB package. The renderer finds it at this path (see
+#    UNICODE_FONT_CANDIDATES in pdfkit-document.renderer.ts).
+# ---------------------------------------------------------------------------
+FROM node:24-alpine AS fonts
+RUN apk add --no-cache font-freefont
+
+# ---------------------------------------------------------------------------
+# 7. Runtime image.
 # ---------------------------------------------------------------------------
 FROM runtime-base AS runner
 WORKDIR /app
@@ -88,6 +99,7 @@ WORKDIR /app
 ENV NODE_ENV=production \
     PORT=4000
 
+COPY --from=fonts /usr/share/fonts/freefont/FreeSerif.otf /usr/share/fonts/freefont/FreeSerif.otf
 COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=builder   --chown=node:node /app/dist ./dist
 

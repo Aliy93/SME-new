@@ -3,6 +3,7 @@ import { CatalogueModule } from '../catalogue/catalogue.module.js';
 import { LedgerModule } from '../ledger/ledger.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
 import { LoanBook } from './application/loan-book.service.js';
+import { LoanStatementSource, RepaymentReceiptSource } from './application/loan-documents.source.js';
 import { PAYMENT_INTENTS } from './application/ports/payment-intent.repository.js';
 import { LOANS } from './application/ports/loan.repository.js';
 import { REPAYMENTS } from './application/ports/repayment.repository.js';
@@ -33,6 +34,9 @@ import { LoansController } from './presentation/loans.controller.js';
     WalletPayments,
     ServicingUseCases,
     ServicingApprovalHandlers,
+    // Loan statements and repayment receipts as PDF (GET /documents/{source}/{id}/pdf).
+    LoanStatementSource,
+    RepaymentReceiptSource,
   ],
   exports: [LOANS, REPAYMENTS, LoanBook, WalletPayments, ServicingUseCases],
 })

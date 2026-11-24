@@ -13,6 +13,7 @@ import {
   type PaymentGateway,
 } from '#modules/lending/kernel/application/ports/payment-gateway.port.js';
 import { assertProviderAccess, providerScopeOf } from '#modules/lending/kernel/application/staff-scope.js';
+import type { LoanRecord } from '../domain/loan.js';
 import { amountDueBy, buildLoanView } from '../domain/loan-view.js';
 import { LoanBook } from './loan-book.service.js';
 import {
@@ -97,11 +98,13 @@ export class ServicingUseCases {
     // Switched off under Notifications: skip the batch rather than log thousands of skips.
     if (!(await this.notifier.isTemplateActive('DUE_REMINDER'))) return 0;
     const target = day + daysBefore;
+    const dues = await this.queries.dueOn(target);
+    const loans = await this.loansById(dues.map((d) => d.loanId));
     let sent = 0;
-    for (const due of await this.queries.dueOn(target)) {
+    for (const due of dues) {
       // Everything that must be paid by the due day, charges included: payments
       // clear charges before principal, so principal alone would leave it short.
-      const amount = (await this.amountDueBy(due.loanId, target, day)) ?? due.due;
+      const amount = this.reminderAmount(loans.get(due.loanId), target, day) ?? due.due;
       if (amount <= 0) continue;
       const outcome = await this.notifier.notify({
         phone: due.phone,
@@ -117,16 +120,30 @@ export class ServicingUseCases {
     return sent;
   }
 
-/** The reminder's amount; null (fall back to principal) if the loan cannot be read. */
-  private async amountDueBy(loanId: string, target: Day, day: Day): Promise<number | null> {
+  /**
+   * The loans behind a batch of reminders, read in a few queries rather than
+   * one per loan. A failed read leaves the map empty, so each reminder falls
+   * back to the installment's principal instead of the whole batch failing.
+   */
+  private async loansById(ids: readonly string[]): Promise<Map<string, LoanRecord>> {
     try {
-      return amountDueBy(await this.book.find(loanId), target, day)?.total ?? null;
+      return new Map((await this.book.findMany(ids)).map((loan) => [loan.id, loan]));
+    } catch {
+      return new Map();
+    }
+  }
+
+  /** The reminder's amount; null (fall back to the installment's principal) when it cannot be worked out. */
+  private reminderAmount(loan: LoanRecord | undefined, target: Day, day: Day): number | null {
+    if (!loan) return null;
+    try {
+      return amountDueBy(loan, target, day)?.total ?? null;
     } catch {
       return null;
     }
   }
 
-    assertActive(status: string, message: string): void {
+  assertActive(status: string, message: string): void {
     if (status !== 'ACTIVE') throw new ApiError(409, message);
   }
 }

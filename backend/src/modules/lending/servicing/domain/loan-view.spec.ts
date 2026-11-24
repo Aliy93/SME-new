@@ -97,6 +97,41 @@ describe('the next installment as the borrower sees it', () => {
     const loan = { ...loanFrom(terms()), status: 'PAID_OFF' };
     expect(amountDueBy(loan, D0 + 14, D0)).toBeNull();
   });
+
+  it('asks for less when paid today, with the charges so far, and that still settles the installment', () => {
+    const t = terms();
+    const loan = loanFrom(t);
+    const today = D0 + 7;
+    const next = buildLoanView(loan, names, today).nextInstallment!;
+    expect(next.payToday).toBeLessThan(next.amount);
+
+    const now = accrue(stateFrom(loan), compileTerms(t), today).state;
+    const paid = applyPayment(now, next.payToday).state.installments[0]!;
+    expect(paid.principalPaid).toBe(paid.principalDue);
+  });
+
+  // ETB 9,000 in three installments, five days after the first fell due: the
+  // app once showed "3,316.25 if you pay today" (this installment's principal
+  // and the charges), leaving the overdue 3,000.00 unpaid.
+  it('counts overdue principal in the amount to pay today', () => {
+    const t = terms({ principal: '9000.00', durationDays: 90, installmentCount: 3 });
+    const loan = loanFrom(t);
+    const [first, second] = loan.installments;
+    const today = first!.dueDay + 5;
+    const view = buildLoanView(loan, names, today);
+    const next = view.nextInstallment!;
+
+    expect(next.number).toBe(2);
+    expect(next.principal).toBe(second!.principalDue);
+    expect(next.principalDueBy).toBe(first!.principalDue + second!.principalDue);
+    expect(next.payToday).toBe(631_625);
+
+    const now = accrue(stateFrom(loan), compileTerms(t), today).state;
+    const after = applyPayment(now, next.payToday).state;
+    for (const installment of after.installments.slice(0, 2)) {
+      expect(installment.principalPaid).toBe(installment.principalDue);
+    }
+  });
 });
 
 function stateFrom(loan: LoanRecord) {

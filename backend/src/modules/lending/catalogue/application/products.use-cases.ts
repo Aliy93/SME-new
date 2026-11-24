@@ -8,7 +8,7 @@ import { ConcurrencyError } from '#core/domain/errors/app-error.js';
 import { dayToIso, today } from '#modules/lending/domain/business-date.js';
 import { quoteLoan } from '#modules/lending/domain/engine.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
-import { centsToNumber, toCents, type Cents } from '#modules/lending/domain/money.js';
+import { toCents, type Cents } from '#modules/lending/domain/money.js';
 import type { AmountTier } from '#modules/lending/domain/scoring.js';
 import {
   buildTerms,
@@ -49,17 +49,18 @@ export interface ProductListItem {
   figures: ProductFigures;
 }
 
+/** A loan worked out for an amount. Money in minor units, like the rest of the API. */
 export interface QuoteView {
   currency: string;
-  principal: number;
-  fee: number;
-  taxOnFee: number;
-  interest: number;
-  taxOnInterest: number;
-  totalRepayable: number;
+  principal: Cents;
+  fee: Cents;
+  taxOnFee: Cents;
+  interest: Cents;
+  taxOnInterest: Cents;
+  totalRepayable: Cents;
   disbursementDate: string;
   maturityDate: string;
-  schedule: Array<{ number: number; dueDate: string; principal: number }>;
+  schedule: Array<{ number: number; dueDate: string; principal: Cents }>;
   penaltyRules: PenaltyRule[];
 }
 
@@ -261,21 +262,20 @@ export class ProductsUseCases {
     const terms = buildTerms(definition, amount, taxes.map((t) => t.details()), currency);
     const start = today();
     const quote = quoteLoan(compileTerms(terms), start);
-    const n = centsToNumber;
     return {
       currency,
-      principal: n(quote.principal),
-      fee: n(quote.fee),
-      taxOnFee: n(quote.taxOnFee),
-      interest: n(quote.interest),
-      taxOnInterest: n(quote.taxOnInterest),
-      totalRepayable: n(quote.totalRepayable),
+      principal: quote.principal,
+      fee: quote.fee,
+      taxOnFee: quote.taxOnFee,
+      interest: quote.interest,
+      taxOnInterest: quote.taxOnInterest,
+      totalRepayable: quote.totalRepayable,
       disbursementDate: dayToIso(start),
       maturityDate: dayToIso(quote.maturityDay),
       schedule: quote.schedule.map((s) => ({
         number: s.number,
         dueDate: dayToIso(s.dueDay),
-        principal: n(s.principalDue),
+        principal: s.principalDue,
       })),
       penaltyRules: terms.penaltyRules,
     };

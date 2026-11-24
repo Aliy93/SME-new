@@ -1,0 +1,132 @@
+// @vitest-environment jsdom
+import { screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { ApiSchemas } from '@/shared/api';
+import { mockApi, renderApp } from '@/testing/render';
+import { BorrowerLoanPage } from './loan-page';
+
+vi.mock('next/navigation', async () => (await import('@/testing/render')).nextNavigationModule());
+
+type Detail = ApiSchemas['LendingBorrowerLoanDetail'];
+
+const installment = (number: number, dueDate: string, status: string) => ({
+  number,
+  dueDate,
+  principalDue: 300_000,
+  principalPaid: 0,
+  penaltyAccrued: 0,
+  penaltyPaid: 0,
+  status,
+});
+
+/**
+ * ETB 9,000 in three installments, five days after the first fell due and
+ * nothing paid: the figures the loan engine gives (loan-view.spec.ts).
+ */
+function detail(
+  overrides: Partial<Detail['loan']> = {},
+  pendingPayment: Detail['pendingPayment'] = null,
+): Detail {
+  const zero = 0;
+  return {
+    loan: {
+      id: 'loan-1',
+      loanNumber: 'LN-000184',
+      status: 'ACTIVE',
+      productName: 'Quick Advance 90',
+      providerName: 'Nile Microcredit',
+      currency: 'ETB',
+      principal: 900_000,
+      disbursementAccount: '1000234567890',
+      disbursementDate: '2025-11-08',
+      maturityDate: '2026-02-06',
+      asOf: '2025-12-13',
+      accruedThrough: '2025-12-12',
+      outstanding: {
+        principal: 900_000,
+        interest: 17_500,
+        fee: 2_500,
+        penalty: 7_500,
+        tax: 4_125,
+        total: 931_625,
+      },
+      credit: 0,
+      lifetime: {
+        interestAccrued: zero,
+        feeCharged: zero,
+        penaltyAccrued: zero,
+        taxAccrued: zero,
+        principalPaid: zero,
+        interestPaid: zero,
+        feePaid: zero,
+        penaltyPaid: zero,
+        taxPaid: zero,
+        writtenOff: zero,
+      },
+      daysPastDue: 5,
+      overduePrincipal: 300_000,
+      amountDueNow: 331_625,
+      nextInstallment: {
+        number: 2,
+        dueDate: '2026-01-07',
+        amount: 689_125,
+        payToday: 631_625,
+        principal: 300_000,
+        principalDueBy: 600_000,
+        charges: 89_125,
+      },
+      installments: [
+        installment(1, '2025-12-08', 'OVERDUE'),
+        installment(2, '2026-01-07', 'UPCOMING'),
+        installment(3, '2026-02-06', 'UPCOMING'),
+      ],
+      terms: {},
+      repaymentBehavior: null,
+      createdAt: '2025-11-08T09:00:00Z',
+      closedAt: null,
+      ...overrides,
+    },
+    repayments: [],
+    pendingPayment,
+  };
+}
+
+const count = (pattern: RegExp) => (document.body.textContent?.match(pattern) ?? []).length;
+
+describe('the borrower’s loan page', () => {
+  it('asks for the server’s amount to pay today, overdue principal included', async () => {
+    mockApi({ 'GET /api/app/loans/loan-1': detail() });
+    renderApp(<BorrowerLoanPage id="loan-1" />);
+    expect(await screen.findByText(/6,316\.25 if you pay today/)).toBeTruthy();
+    // Once shown "3,316.25": this installment's principal and the charges, without the overdue 3,000.00.
+    expect(count(/3,316\.25 if you pay today/)).toBe(0);
+    expect(screen.getByText(/6,000\.00 loan \+ .*891\.25 interest, fees and tax/)).toBeTruthy();
+  });
+
+  it('lists each installment’s own principal, so the schedule does not count overdue principal twice', async () => {
+    mockApi({ 'GET /api/app/loans/loan-1': detail() });
+    renderApp(<BorrowerLoanPage id="loan-1" />);
+    await screen.findByText(/6,316\.25 if you pay today/);
+    expect(screen.getByText(/3,000\.00 loan, plus charges/)).toBeTruthy();
+    expect(screen.getAllByText(/3,000\.00 loan, plus interest to that date/)).toHaveLength(2);
+    // The on-track total appears once: in Next payment.
+    expect(count(/6,891\.25/g)).toBe(1);
+  });
+
+  it('takes credit held on the loan off the amount, and says so', async () => {
+    mockApi({ 'GET /api/app/loans/loan-1': detail({ credit: 5_000 }) });
+    renderApp(<BorrowerLoanPage id="loan-1" />);
+    expect(await screen.findByText(/less .*50\.00 you overpaid before/)).toBeTruthy();
+  });
+
+  it('waits on a wallet payment still open on the loan instead of offering a new one', async () => {
+    const expiresAt = new Date(Date.now() + 20 * 60_000).toISOString();
+    mockApi({
+      'GET /api/app/loans/loan-1': detail({}, { transactionId: 'tx-1', amount: 10_000, expiresAt }),
+      'GET /api/app/payments/tx-1': { status: 'PENDING', loanId: 'loan-1', receiptNo: null },
+    });
+    renderApp(<BorrowerLoanPage id="loan-1" />);
+    expect(await screen.findByText(/waiting for your PIN until/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Pay$/ })).toBeNull();
+  });
+});

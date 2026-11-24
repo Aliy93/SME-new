@@ -54,13 +54,25 @@ export interface LoanView {
   /** What must be paid today to clear all arrears (overdue principal plus every charge owed). */
   amountDueNow: Cents;
   /**
-   * The next installment and what keeps the loan on track by its due date:
-   * `amount` is everything that must be paid by then (overdue and this
-   * installment's principal, plus every charge accrued to that day, less any
-   * credit), because payments clear charges before principal. `principal`
-   * is this installment's unpaid principal alone.
+   * The next installment and what keeps the loan on track by its due date.
+   * Payments clear charges before principal, so every figure counts them:
+   *
+   * - `amount`: everything to pay by the due date — `principalDueBy` plus
+   *   every charge accrued to that day (`charges`), less credit held.
+   * - `payToday`: the same, paid today — less interest has built up.
+   * - `principalDueBy`: unpaid principal of every installment due by then
+   *   (any overdue ones and this one).
+   * - `principal`: this installment's unpaid principal alone.
    */
-  nextInstallment: { number: number; dueDate: string; amount: Cents; principal: Cents; charges: Cents } | null;
+  nextInstallment: {
+    number: number;
+    dueDate: string;
+    amount: Cents;
+    payToday: Cents;
+    principal: Cents;
+    principalDueBy: Cents;
+    charges: Cents;
+  } | null;
   installments: InstallmentView[];
   terms: LoanTerms;
   repaymentBehavior: string | null;
@@ -71,22 +83,30 @@ export interface LoanView {
 /**
  * What must be paid by `targetDay` for no installment due by then to be
  * left short: the unpaid principal of every installment due on or before it,
- * plus all charges accrued to that day, less credit held on the loan. Null
- * when the loan is not active.
+ * plus all charges accrued to that day, less credit held on the loan. `today`
+ * is the same paid on `asOfDay` instead, with the charges accrued so far.
+ * Null when the loan is not active.
  */
 export function amountDueBy(
   loan: LoanRecord,
   targetDay: Day,
   asOfDay: Day = today(),
-): { total: Cents; principal: Cents; charges: Cents } | null {
-  const state = projectState(loan, asOfDay);
-  if (!state || state.status !== 'ACTIVE') return null;
-  const at = targetDay > state.accruedThrough ? accrue(state, compileTerms(parseTerms(loan.terms)), targetDay).state : state;
+): { total: Cents; today: Cents; principal: Cents; charges: Cents } | null {
+  const now = projectState(loan, asOfDay);
+  if (!now || now.status !== 'ACTIVE') return null;
+  const at =
+    targetDay > now.accruedThrough ? accrue(now, compileTerms(parseTerms(loan.terms)), targetDay).state : now;
   const principal = at.installments
     .filter((i) => i.dueDay <= targetDay)
     .reduce((sum, i) => sum + Math.max(0, i.principalDue - i.principalPaid), 0);
-  const charges = at.interest + at.fee + at.penalty + at.tax;
-  return { total: Math.max(0, principal + charges - at.credit), principal, charges };
+  const chargesOf = (s: LoanState) => s.interest + s.fee + s.penalty + s.tax;
+  const charges = chargesOf(at);
+  return {
+    total: Math.max(0, principal + charges - at.credit),
+    today: Math.max(0, principal + chargesOf(now) - now.credit),
+    principal,
+    charges,
+  };
 }
 
 /** The loan's state as of a day (accrued in memory when behind). Null before disbursement. */
@@ -175,7 +195,9 @@ export function buildLoanView(
             number: next.number,
             dueDate: dayToIso(next.dueDay),
             amount: dueByNext.total,
+            payToday: dueByNext.today,
             principal: next.principalDue - next.principalPaid,
+            principalDueBy: dueByNext.principal,
             charges: dueByNext.charges,
           }
         : null,

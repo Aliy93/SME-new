@@ -8,6 +8,7 @@ const render = (node: ReactElement) =>
   renderToStaticMarkup(
     createElement(NextIntlClientProvider, {
       locale: 'en',
+      timeZone: 'UTC',
       messages: { common: { loading: 'Loading…' } },
       children: node,
     }),

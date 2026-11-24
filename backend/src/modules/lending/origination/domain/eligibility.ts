@@ -89,27 +89,30 @@ export interface EligibilityLimits {
  * Why a borrower may not borrow, as a code the borrower app translates
  * (`reason` stays the English sentence for staff and logs).
  */
-export type EligibilityReasonCode =
-  | 'ELIGIBLE'
-  | 'PRODUCT_UNAVAILABLE'
-  | 'APPLICATIONS_PAUSED'
-  | 'ACCOUNT_BLOCKED'
-  | 'SERIOUSLY_OVERDUE'
-  | 'WRITTEN_OFF_BEFORE'
-  | 'NOT_ON_LIST'
-  | 'TOO_MANY_OPEN'
-  | 'ALREADY_OPEN'
-  | 'APPLICATION_PENDING'
-  | 'NOT_ALONGSIDE'
-  | 'EXCLUSIVE_OPEN'
-  | 'PROFILE_MISMATCH'
-  | 'LENDER_NOT_READY'
-  | 'BANK_UNAVAILABLE'
-  | 'SCORE_TOO_LOW'
-  | 'PRODUCT_UNAVAILABLE_NOW'
-  | 'CYCLE_LOCKED'
-  | 'LIMIT_REACHED'
-  | 'BELOW_MINIMUM';
+export const ELIGIBILITY_REASON_CODES = [
+  'ELIGIBLE',
+  'PRODUCT_UNAVAILABLE',
+  'APPLICATIONS_PAUSED',
+  'ACCOUNT_BLOCKED',
+  'SERIOUSLY_OVERDUE',
+  'WRITTEN_OFF_BEFORE',
+  'NOT_ON_LIST',
+  'TOO_MANY_OPEN',
+  'ALREADY_OPEN',
+  'APPLICATION_PENDING',
+  'NOT_ALONGSIDE',
+  'EXCLUSIVE_OPEN',
+  'PROFILE_MISMATCH',
+  'LENDER_NOT_READY',
+  'BANK_UNAVAILABLE',
+  'SCORE_TOO_LOW',
+  'PRODUCT_UNAVAILABLE_NOW',
+  'CYCLE_LOCKED',
+  'LIMIT_REACHED',
+  'BELOW_MINIMUM',
+] as const;
+
+export type EligibilityReasonCode = (typeof ELIGIBILITY_REASON_CODES)[number];
 
 export type ReasonParams = Record<string, string | number>;
 

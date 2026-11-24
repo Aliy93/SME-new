@@ -1,12 +1,15 @@
 'use client';
 
-import { ArrowLeft, Ban, Banknote, Undo2 } from 'lucide-react';
+import { ArrowLeft, Ban, Banknote, FileDown, Undo2 } from 'lucide-react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { usePermissions } from '@/features/auth/components/permissions-provider';
+import { DocumentActions } from '@/features/documents/components/document-actions';
+import { useDownloadDocument } from '@/features/documents/hooks/use-documents';
 import type { ApiSchemas } from '@/shared/api';
 import { formatDate, formatDateTime } from '@/shared/lib/format';
 import { Badge } from '@/shared/ui/badge';
+import { Button } from '@/shared/ui/button';
 import { SubTable } from '@/shared/ui/data-table-detail';
 import { PageSkeleton } from '@/shared/ui/feedback';
 import { PageHeader } from '@/shared/ui/page-header';
@@ -116,6 +119,8 @@ export function LoanDetailPage({ id }: Readonly<{ id: string }>) {
         description={`${view.productName} · ${view.providerName} · ${t('asOf', { date: formatDate(view.asOf, locale) })}`}
         actions={
           <>
+            {/* The loan statement as PDF: balance, schedule and repayments (backend "lending-loans"). */}
+            <DocumentActions source="lending-loans" id={view.id} name={view.loanNumber} />
             {active && can(lp('repayments', 'create')) ? (
               <ActionDialog
                 trigger={{ label: t('repay.action'), icon: <Banknote aria-hidden /> }}
@@ -426,34 +431,38 @@ export function LoanDetailPage({ id }: Readonly<{ id: string }>) {
                 id: 'actions',
                 header: '',
                 align: 'end',
-                cell: (r) =>
-                  r.status === 'POSTED' &&
-                  view.status !== 'WRITTEN_OFF' &&
-                  can(lp('repayments', 'update')) ? (
-                    <ActionDialog
-                      trigger={{
-                        label: t('reverse.action'),
-                        icon: <Undo2 aria-hidden />,
-                        variant: 'ghost',
-                        tone: 'danger',
-                      }}
-                      title={t('reverse.title', { receipt: r.receiptNo })}
-                      warning={t('reverse.help')}
-                      needsApproval
-                      submitLabel={t('reverse.submit')}
-                      successMessage={t('reverse.done')}
-                      fields={[
-                        {
-                          name: 'reason',
-                          label: tf('reason'),
-                          kind: 'textarea',
-                          required: true,
-                          minLength: 5,
-                        },
-                      ]}
-                      onSubmit={(v) => reverse.mutateAsync({ id: r.id, reason: v.reason! })}
-                    />
-                  ) : null,
+                cell: (r) => (
+                  <div className="flex justify-end gap-1">
+                    <ReceiptPdf id={r.id} receiptNo={r.receiptNo} />
+                    {r.status === 'POSTED' &&
+                    view.status !== 'WRITTEN_OFF' &&
+                    can(lp('repayments', 'update')) ? (
+                      <ActionDialog
+                        trigger={{
+                          label: t('reverse.action'),
+                          icon: <Undo2 aria-hidden />,
+                          variant: 'ghost',
+                          tone: 'danger',
+                        }}
+                        title={t('reverse.title', { receipt: r.receiptNo })}
+                        warning={t('reverse.help')}
+                        needsApproval
+                        submitLabel={t('reverse.submit')}
+                        successMessage={t('reverse.done')}
+                        fields={[
+                          {
+                            name: 'reason',
+                            label: tf('reason'),
+                            kind: 'textarea',
+                            required: true,
+                            minLength: 5,
+                          },
+                        ]}
+                        onSubmit={(v) => reverse.mutateAsync({ id: r.id, reason: v.reason! })}
+                      />
+                    ) : null}
+                  </div>
+                ),
               },
             ]}
           />
@@ -525,6 +534,24 @@ export function LoanDetailPage({ id }: Readonly<{ id: string }>) {
 }
 
 /** One journal, collapsed to its header; opens to its debit and credit lines. */
+/** A repayment's receipt as PDF (backend document source "lending-repayments"). */
+function ReceiptPdf({ id, receiptNo }: Readonly<{ id: string; receiptNo: string }>) {
+  const t = useTranslations('lending.loans');
+  const download = useDownloadDocument();
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      loading={download.isPending}
+      aria-label={t('receiptPdfFor', { receipt: receiptNo })}
+      onClick={() => download.mutate({ source: 'lending-repayments', id })}
+    >
+      {download.isPending ? null : <FileDown aria-hidden />}
+      {t('receiptPdf')}
+    </Button>
+  );
+}
+
 export function JournalEntry({ journal, locale }: Readonly<{ journal: Journal; locale: string }>) {
   const tf = useTranslations('lending.fields');
   return (

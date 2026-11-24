@@ -21,6 +21,8 @@ export interface NewLoan {
  */
 export interface LoanRepository {
   find(id: string): Promise<LoanRecord | null>;
+  /** Several loans at once (any order); ids with no loan are left out. */
+  findMany(ids: readonly string[]): Promise<LoanRecord[]>;
   /** A loan awaiting disbursement: nothing accrues and nothing is posted yet. */
   createPending(loan: NewLoan): Promise<LoanRecord>;
   createInstallments(loanId: string, installments: ReadonlyArray<{ number: number; dueDay: Day; principalDue: Cents }>): Promise<void>;

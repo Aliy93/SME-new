@@ -49,4 +49,5 @@ SQL Server, existing SME database in place.
 
 ## Finish
 - [x] CI (.gitlab-ci.yml) on SQL Server (test_backend, migration_check, dast_api); compose files; db-backup.js; docs; MIGRATION.md — CI jobs not yet run in GitLab
+- [x] GitHub Actions (.github/workflows/ci.yml): the test stage on every pull request and push to main, where the code is hosted — first run happens on the first push of the workflow
 - [x] Full gates (backend 384 + 103 e2e, frontend 1046 + build), BFF smoke 76/76, ledger verify 40/40 on SME_L (read-only)

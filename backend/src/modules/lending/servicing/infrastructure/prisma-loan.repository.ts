@@ -8,6 +8,7 @@ import type { LoanRepository, NewLoan } from '../application/ports/loan.reposito
 import { balancesOf, type LoanRecord, type LoanStateExtras } from '../domain/loan.js';
 
 const INCLUDE = { installments: { orderBy: { number: 'asc' } } } satisfies Prisma.LoanInclude;
+const FIND_MANY_CHUNK = 500;
 type LoanRow = Prisma.LoanGetPayload<{ include: typeof INCLUDE }>;
 
 const day = (d: Date | null) => (d ? dayFromDate(d) : null);
@@ -74,6 +75,20 @@ export class PrismaLoanRepository implements LoanRepository {
   async find(id: string): Promise<LoanRecord | null> {
     const row = await this.db.loan.findUnique({ where: { id }, include: INCLUDE });
     return row ? toLoanRecord(row) : null;
+  }
+
+  async findMany(ids: readonly string[]): Promise<LoanRecord[]> {
+    const unique = [...new Set(ids)];
+    const out: LoanRecord[] = [];
+    // SQL Server takes at most 2,100 parameters per statement: stay well under.
+    for (let i = 0; i < unique.length; i += FIND_MANY_CHUNK) {
+      const rows = await this.db.loan.findMany({
+        where: { id: { in: unique.slice(i, i + FIND_MANY_CHUNK) } },
+        include: INCLUDE,
+      });
+      out.push(...rows.map(toLoanRecord));
+    }
+    return out;
   }
 
   async createPending(loan: NewLoan): Promise<LoanRecord> {

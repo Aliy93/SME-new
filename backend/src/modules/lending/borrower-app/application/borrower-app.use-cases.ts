@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { today } from '#modules/lending/domain/business-date.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
 import { parseDocumentSnapshot } from '#modules/lending/domain/document-requirements.js';
 import type { Cents } from '#modules/lending/domain/money.js';
@@ -22,6 +23,19 @@ import { BORROWER_APP_QUERIES, type BorrowerAppQueries } from './ports/borrower-
 
 /** The amount an offer's cost example is worked out for (ETB 1,000), within the product's limits. */
 const EXAMPLE_AMOUNT: Cents = 100_000;
+/** How long a worked-out example is reused. Price changes go through a checker, so minutes are plenty. */
+const EXAMPLE_TTL_MS = 5 * 60_000;
+const EXAMPLE_CACHE_SIZE = 500;
+
+export interface CostExample {
+  amount: Cents;
+  totalRepayable: Cents;
+}
+
+/** The example amount for an offer: ETB 1,000, moved inside the product's limits. */
+export function exampleAmount(minAmount: Cents, maxAmount: Cents): Cents {
+  return Math.min(Math.max(EXAMPLE_AMOUNT, minAmount), maxAmount);
+}
 
 export interface BorrowerSession {
   borrower: BorrowerRecord;
@@ -37,6 +51,8 @@ export interface BorrowerSession {
 @Injectable()
 export class BorrowerAppUseCases {
   private readonly logger = new Logger('BorrowerApp');
+  /** Cost examples by product, amount and business day (each one is a full quote). */
+  private readonly examples = new Map<string, { value: CostExample; expires: number }>();
 
   constructor(
     @Inject(BORROWER_APP_QUERIES) private readonly queries: BorrowerAppQueries,
@@ -191,13 +207,23 @@ export class BorrowerAppUseCases {
   /**
    * What a round amount costs in money ("borrow 1,000, repay 1,057.50"), so
    * an offer can lead with birr instead of daily rates. Null when the product
-   * cannot be quoted.
+   * cannot be quoted. Kept for a few minutes per product, amount and day, so a
+   * busy home screen does not run a full quote per offer on every visit; a
+   * failed quote is not kept.
    */
-  private async costExample(offer: { id: string; minAmount: Cents; maxAmount: Cents }) {
-    const amount = Math.min(Math.max(EXAMPLE_AMOUNT, offer.minAmount), offer.maxAmount);
+  private async costExample(offer: { id: string; minAmount: Cents; maxAmount: Cents }): Promise<CostExample | null> {
+    const amount = exampleAmount(offer.minAmount, offer.maxAmount);
+    const key = `${offer.id}:${amount}:${today()}`;
+    const cached = this.examples.get(key);
+    if (cached && cached.expires > Date.now()) return cached.value;
     try {
       const quote = await this.catalogue.quote(offer.id, amount, { activeOnly: true });
-      return { amount, totalRepayable: Math.round(quote.totalRepayable * 100) };
+      const value = { amount, totalRepayable: quote.totalRepayable };
+      this.examples.delete(key);
+      this.examples.set(key, { value, expires: Date.now() + EXAMPLE_TTL_MS });
+      // Oldest first: a Map keeps insertion order.
+      if (this.examples.size > EXAMPLE_CACHE_SIZE) this.examples.delete(this.examples.keys().next().value!);
+      return value;
     } catch (error) {
       this.logger.warn({ err: error, productId: offer.id }, 'Cost example failed');
       return null;

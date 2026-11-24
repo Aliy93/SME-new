@@ -96,11 +96,20 @@ function withoutPlaceholders(text: string): string {
   }
 }
 
-/** Text that is legitimately identical in every language (codes, brand names, symbols). */
-const sameInEveryLanguage = (text: string): boolean =>
+/**
+ * Text that is legitimately identical in every language: codes and symbols,
+ * e-mail addresses ("name@example.com"), a file format with its extension
+ * ("Excel (.xlsx)"), a one-word brand written in camel case ("AppCore") and a
+ * kebab-case sample value ("not-an-email").
+ */
+export const sameInEveryLanguage = (text: string): boolean =>
   text.length <= 3 ||
   !/\p{L}{3,}/u.test(withoutPlaceholders(text)) ||
-  /^[A-Z0-9 _./:-]+$/.test(text);
+  /^[A-Z0-9 _./:-]+$/.test(text) ||
+  /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(text) ||
+  /^[A-Za-z0-9 ]+ \(\.[a-z0-9]{2,5}\)$/.test(text) ||
+  /^[A-Z][a-z]+(?:[A-Z][a-z0-9]*)+$/.test(text) ||
+  /^[a-z0-9]+(?:-[a-z0-9]+)+$/.test(text);
 
 /**
  * Compares every locale of a catalogue with the default locale. Missing keys

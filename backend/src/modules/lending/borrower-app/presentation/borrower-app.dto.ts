@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { apiSchema, isoDateTime } from '#core/presentation/openapi/api-schema.js';
+import { ELIGIBILITY_REASON_CODES } from '#modules/lending/origination/domain/eligibility.js';
 import { LoanViewSchema } from '#modules/lending/servicing/presentation/servicing.dto.js';
 import { amountText, LendingId } from '#modules/lending/kernel/presentation/lending-dto.js';
 
-const Money = z.int();
+export const Money = z.int();
 
 export const BrandingDto = apiSchema(
   'LendingBranding',
@@ -33,6 +34,7 @@ export const MeDto = apiSchema(
 );
 
 /** Why a borrower cannot borrow, as a code the app translates; `reason` is the English text. */
+const ReasonCode = z.enum(ELIGIBILITY_REASON_CODES);
 const ReasonParams = z.record(z.string(), z.union([z.string(), z.number()]));
 
 const AccountSchema = z.object({ accountNumber: z.string(), accountName: z.string().nullable() });
@@ -110,7 +112,7 @@ export const BorrowerEligibilityDto = apiSchema(
   z.object({
     eligible: z.boolean(),
     reason: z.string(),
-    reasonCode: z.string(),
+    reasonCode: ReasonCode,
     reasonParams: ReasonParams,
     product: z.object({ name: z.string(), requiresReview: z.boolean() }).nullable(),
     minAmount: Money,
@@ -152,7 +154,7 @@ export const ProviderCreditDto = apiSchema(
         floor: Money,
         eligible: z.boolean(),
         reason: z.string(),
-        reasonCode: z.string(),
+        reasonCode: ReasonCode,
         reasonParams: ReasonParams,
         /** What a round amount costs in money, for the offer card. */
         example: z.object({ amount: Money, totalRepayable: Money }).nullable(),
@@ -201,6 +203,8 @@ export const RepayStartedDto = apiSchema(
     status: z.string(),
     paymentToken: z.string().nullable(),
     receiptNo: z.string().nullable(),
+    /** When a payment still waiting for the PIN stops being accepted; null once completed. */
+    expiresAt: isoDateTime().nullable(),
   }),
 );
 

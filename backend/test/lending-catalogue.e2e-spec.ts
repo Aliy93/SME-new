@@ -209,7 +209,8 @@ describe('products', () => {
       { amount: '10000' },
     );
     expect(quote.status).toBe(200);
-    expect(quote.body.data).toMatchObject({ principal: 10000, fee: 200, interest: 300 });
+    // Money in minor units, like every other response: ETB 10,000 is 1,000,000.
+    expect(quote.body.data).toMatchObject({ principal: 1_000_000, fee: 20_000, interest: 30_000 });
   });
 });
 

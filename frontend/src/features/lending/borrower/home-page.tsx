@@ -14,34 +14,14 @@ import { Alert, Skeleton } from '@/shared/ui/feedback';
 import { ProviderIcon } from '../components/shared/provider-icon';
 import { QueryError } from '../components/shared/query-error';
 import { useMoney } from '../hooks/use-money';
-import {
-  daysBetween,
-  lastFour,
-  textOn,
-  useBorrowerDate,
-  usePriceText,
-  useReason,
-} from './borrower-format';
+import { textOn } from '../lib/colour';
+import { daysBetween, lastFour, useBorrowerDate, usePriceText, useReason } from './borrower-format';
+import { mostUrgentLoan } from './borrower-logic';
 import { LoanCard } from './loan-card';
 import { useBranding, useHome, useMe, useProviderCredit } from './use-borrower-app';
 
 type HomeLoan = ApiSchemas['LendingBorrowerHome']['loans'][number];
 type Provider = ApiSchemas['LendingBorrowerHome']['providers'][number];
-
-/** The loan that needs the borrower first: the most overdue, else the nearest due date. */
-export function mostUrgentLoan(loans: readonly HomeLoan[]): HomeLoan | null {
-  const active = loans.filter((l) => l.status === 'ACTIVE');
-  const overdue = [...active]
-    .filter((l) => l.daysPastDue > 0)
-    .sort((a, b) => b.daysPastDue - a.daysPastDue)[0];
-  if (overdue) return overdue;
-  return (
-    [...active]
-      .filter((l) => l.nextInstallment)
-      .sort((a, b) => a.nextInstallment!.dueDate.localeCompare(b.nextInstallment!.dueDate))[0] ??
-    null
-  );
-}
 
 /**
  * The borrower's home: what to pay next (whichever lender it is with), then
@@ -204,12 +184,8 @@ function NextPayment({ loan }: Readonly<{ loan: HomeLoan }>) {
   const overdue = loan.daysPastDue > 0;
   const amount = overdue ? loan.amountDueNow : (next?.amount ?? 0);
   const days = next ? daysBetween(loan.asOf, next.dueDate) : 0;
-  const charges =
-    loan.outstanding.interest +
-    loan.outstanding.fee +
-    loan.outstanding.penalty +
-    loan.outstanding.tax;
-  const today = next ? Math.max(0, next.principal + charges - loan.credit) : amount;
+  // Worked out by the server: everything due by then (overdue principal included), with the charges so far.
+  const today = next?.payToday ?? amount;
   if (amount <= 0) return null;
   return (
     <section

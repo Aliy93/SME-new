@@ -1,3 +1,9 @@
+import { randomUUID } from 'node:crypto';
+import { formatDayEthiopic, isoToDay } from '#modules/lending/domain/business-date.js';
+import {
+  PAYMENT_INTENTS,
+  type PaymentIntentRepository,
+} from '#modules/lending/servicing/application/ports/payment-intent.repository.js';
 import { freshIp, unique, useApi, type ApiClient, type ApiReply } from './support/api.js';
 import { satisfyBankDocuments } from './support/lending.js';
 
@@ -136,6 +142,20 @@ describe('signing in', () => {
 describe('borrowing', () => {
   let loanId = '';
   let accountNumber = '';
+  let smsLanguage = 'en';
+
+  // Borrower SMS in Amharic for this flow, to see the Ethiopian dates; put back afterwards.
+  beforeAll(async () => {
+    const current = await admin.get<{ values: Record<string, unknown> }>('/api/v1/settings');
+    const language = current.body.data?.values?.['notifications.language'];
+    smsLanguage = typeof language === 'string' ? language : 'en';
+    const set = await admin.patch('/api/v1/settings', { values: { 'notifications.language': 'am' } });
+    expect(set.status, JSON.stringify(set.body.error)).toBe(200);
+  });
+
+  afterAll(async () => {
+    await admin.patch('/api/v1/settings', { values: { 'notifications.language': smsLanguage } });
+  });
 
   it('lists the product and the verified accounts', async () => {
     const products = await borrower<Array<{ id: string; minAmount: number; serviceFee: string }>>(
@@ -164,14 +184,49 @@ describe('borrowing', () => {
       `/api/v1/lending/app/products/${productId}/eligibility`,
     );
     expect(eligibility.status, JSON.stringify(eligibility.body.error)).toBe(200);
-    expect(eligibility.body.data).toMatchObject({ eligible: true, maxAmount: 2_000_000, documentsReady: true });
+    expect(eligibility.body.data).toMatchObject({
+      eligible: true,
+      reasonCode: 'ELIGIBLE',
+      reasonParams: {},
+      product: { requiresReview: false },
+      maxAmount: 2_000_000,
+      documentsReady: true,
+    });
 
+    // Money in minor units, like every other response: ETB 10,000 is 1,000,000.
     const quote = await borrower<{ principal: number; fee: number; interest: number }>(
       'POST',
       `/api/v1/lending/app/products/${productId}/quote`,
       { amount: '10000' },
     );
-    expect(quote.body.data).toMatchObject({ principal: 10000, fee: 200, interest: 300 });
+    expect(quote.body.data).toMatchObject({ principal: 1_000_000, fee: 20_000, interest: 30_000 });
+  });
+
+  it('offers the product with its price as values and what ETB 1,000 would cost', async () => {
+    const credit = await borrower<{
+      offers: Array<{
+        id: string;
+        reasonCode: string;
+        feeRule: unknown;
+        interestRule: unknown;
+        example: { amount: number; totalRepayable: number } | null;
+      }>;
+    }>('GET', `/api/v1/lending/app/providers/${providerId}/credit`);
+    expect(credit.status, JSON.stringify(credit.body.error)).toBe(200);
+    const offer = credit.body.data.offers.find((o) => o.id === productId)!;
+    expect(offer).toMatchObject({
+      reasonCode: 'ELIGIBLE',
+      feeRule: { type: 'PERCENT', value: '2' },
+      interestRule: { type: 'PERCENT_DAILY', value: '0.1', basis: 'SIMPLE' },
+    });
+
+    // The example is the quote for ETB 1,000, whatever taxes are active.
+    const quote = await borrower<{ totalRepayable: number }>(
+      'POST',
+      `/api/v1/lending/app/products/${productId}/quote`,
+      { amount: '1000' },
+    );
+    expect(offer.example).toEqual({ amount: 100_000, totalRepayable: quote.body.data.totalRepayable });
   });
 
   it('refuses an amount above the limit', async () => {
@@ -200,6 +255,34 @@ describe('borrowing', () => {
     expect(applications.body.data[0]).toMatchObject({ loanId });
   });
 
+  it('says why the same product is not offered again while that loan is open', async () => {
+    const credit = await borrower<{
+      offers: Array<{ id: string; eligible: boolean; reasonCode: string; reasonParams: Record<string, unknown> }>;
+    }>('GET', `/api/v1/lending/app/providers/${providerId}/credit`);
+    const offer = credit.body.data.offers.find((o) => o.id === productId)!;
+    expect(offer).toMatchObject({ eligible: false, reasonCode: 'ALREADY_OPEN' });
+    expect(offer.reasonParams.product).toMatch(/^Quick loan /);
+  });
+
+  it('texts the first due date in the Ethiopian calendar when SMS go out in Amharic', async () => {
+    const detail = await borrower<{ loan: { nextInstallment: { dueDate: string } } }>(
+      'GET',
+      `/api/v1/lending/app/loans/${loanId}`,
+    );
+    const expected = formatDayEthiopic(isoToDay(detail.body.data.loan.nextInstallment.dueDate));
+    // The SMS is sent after the disbursement commits: give it a moment.
+    let body: string | undefined;
+    for (let attempt = 0; attempt < 20 && !body; attempt++) {
+      const logs = await admin.get<Array<{ entityId: string | null; body: string }>>(
+        '/api/v1/lending/notifications/logs?template=LOAN_DISBURSED&pageSize=100',
+      );
+      body = logs.body.data?.find((l) => l.entityId === loanId)?.body;
+      if (!body) await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    expect(body).toContain(expected);
+    expect(expected).toMatch(/ዓ\.ም\.$/);
+  });
+
   it('shows the loan on the home screen and in detail', async () => {
     const home = await borrower<{ loans: Array<{ id: string; providerId: string }> }>(
       'GET',
@@ -209,23 +292,74 @@ describe('borrowing', () => {
     expect(home.body.data.loans.find((l) => l.id === loanId)?.providerId).toBe(providerId);
 
     const detail = await borrower<{
-      loan: { status: string; principal: number; outstanding: { principal: number; fee: number } };
+      loan: {
+        status: string;
+        principal: number;
+        outstanding: { principal: number; fee: number };
+        nextInstallment: {
+          number: number;
+          amount: number;
+          payToday: number;
+          principal: number;
+          principalDueBy: number;
+          charges: number;
+        };
+      };
       repayments: unknown[];
+      pendingPayment: unknown;
     }>('GET', `/api/v1/lending/app/loans/${loanId}`);
     expect(detail.status).toBe(200);
     expect(detail.body.data.loan).toMatchObject({ status: 'ACTIVE', principal: 1_000_000 });
     expect(detail.body.data.loan.outstanding).toMatchObject({ principal: 1_000_000, fee: 20_000 });
     expect(detail.body.data.repayments).toEqual([]);
+    expect(detail.body.data.pendingPayment).toBeNull();
+
+    // One installment: the whole principal, plus the fee and thirty days of interest by the due date.
+    const next = detail.body.data.loan.nextInstallment;
+    expect(next).toMatchObject({ number: 1, principal: 1_000_000, principalDueBy: 1_000_000 });
+    expect(next.amount).toBe(next.principalDueBy + next.charges);
+    expect(next.payToday).toBeLessThan(next.amount);
+    expect(next.payToday).toBeGreaterThanOrEqual(1_020_000);
+  });
+
+  it('picks up a wallet payment still waiting for the PIN, and refuses a second one', async () => {
+    const staffView = await admin.get<{ borrower: { id: string } }>(`/api/v1/lending/loans/${loanId}`);
+    const intents = api.app.get<PaymentIntentRepository>(PAYMENT_INTENTS, { strict: false });
+    const intent = await intents.create({
+      transactionId: randomUUID(),
+      loanId,
+      borrowerId: staffView.body.data.borrower.id,
+      amount: 10_000,
+      channel: 'SUPERAPP',
+      status: 'PENDING',
+      transactionTime: '20261124093000',
+      collectionAccountNo: null,
+    });
+    try {
+      const detail = await borrower<{ pendingPayment: { transactionId: string; amount: number; expiresAt: string } }>(
+        'GET',
+        `/api/v1/lending/app/loans/${loanId}`,
+      );
+      expect(detail.body.data.pendingPayment).toMatchObject({ transactionId: intent.transactionId, amount: 10_000 });
+      expect(Date.parse(detail.body.data.pendingPayment.expiresAt)).toBeGreaterThan(Date.now());
+
+      const second = await borrower('POST', `/api/v1/lending/app/loans/${loanId}/repay`, { amount: '100' });
+      expect(second.status).toBe(409);
+    } finally {
+      await intents.markFailed(intent.id, 'Ended by the e2e test.');
+    }
   });
 
   it('applies a test repayment fee first and records the receipt', async () => {
-    const reply = await borrower<{ transactionId: string; status: string; receiptNo: string }>(
+    const reply = await borrower<{ transactionId: string; status: string; receiptNo: string; expiresAt: string | null }>(
       'POST',
       `/api/v1/lending/app/loans/${loanId}/repay`,
       { amount: '300' },
     );
     expect(reply.status, JSON.stringify(reply.body.error)).toBe(200);
     expect(reply.body.data.status).toBe('COMPLETED');
+    // Nothing left to wait for.
+    expect(reply.body.data.expiresAt).toBeNull();
 
     const payment = await borrower<{ status: string; receiptNo: string }>(
       'GET',
@@ -239,6 +373,28 @@ describe('borrowing', () => {
     }>('GET', `/api/v1/lending/app/loans/${loanId}`);
     expect(detail.body.data.repayments[0]).toMatchObject({ amount: 30_000, channel: 'TEST' });
     expect(detail.body.data.loan.outstanding.fee).toBe(0);
+  });
+
+  it('prints the loan statement and the repayment receipt as PDF for staff', async () => {
+    // The file travels base64-encoded in the envelope; the BFF streams it to the browser.
+    type Rendered = { filename: string; contentType: string; content: string };
+    const isPdf = (file: Rendered) => Buffer.from(file.content, 'base64').subarray(0, 5).toString() === '%PDF-';
+
+    const statement = await admin.get<Rendered>(`/api/v1/documents/lending-loans/${loanId}/pdf`);
+    expect(statement.status, JSON.stringify(statement.body.error)).toBe(200);
+    expect(statement.body.data).toMatchObject({ contentType: 'application/pdf' });
+    expect(statement.body.data.filename).toMatch(/^loan-statement-.+\.pdf$/);
+    expect(isPdf(statement.body.data)).toBe(true);
+
+    const detail = await borrower<{ repayments: Array<{ id: string; receiptNo: string }> }>(
+      'GET',
+      `/api/v1/lending/app/loans/${loanId}`,
+    );
+    const paid = detail.body.data.repayments[0]!;
+    const receipt = await admin.get<Rendered>(`/api/v1/documents/lending-repayments/${paid.id}/pdf`);
+    expect(receipt.status, JSON.stringify(receipt.body.error)).toBe(200);
+    expect(receipt.body.data.filename).toBe(`receipt-${paid.receiptNo}.pdf`);
+    expect(isPdf(receipt.body.data)).toBe(true);
   });
 
   it('refuses another borrower’s loan as not found', async () => {
