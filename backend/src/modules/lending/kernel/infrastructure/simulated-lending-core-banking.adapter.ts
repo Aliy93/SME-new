@@ -50,6 +50,7 @@ export class SimulatedLendingCoreBankingAdapter implements LendingCoreBanking {
       occupation: ['Trader', 'Farmer', 'Civil servant', 'Driver'][seed % 4] ?? null,
       region: ['Addis Ababa', 'Oromia', 'Amhara', 'Sidama'][seed % 4] ?? null,
       city: ['Addis Ababa', 'Adama', 'Bahir Dar', 'Hawassa'][seed % 4] ?? null,
+      branchCode: ['ADD01', 'ADD02', 'BHD01', 'HAW01'][seed % 4] ?? null,
     });
   }
 

@@ -1,3 +1,5 @@
+import { PrismaService } from '#core/infrastructure/prisma/prisma.service.js';
+import { AuditService } from '#modules/audit/application/audit.service.js';
 import { freshIp, unique, useApi, type ApiClient } from './support/api.js';
 
 // Reference data, the audit trail, compliance, notifications, settings, picker
@@ -144,6 +146,34 @@ describe('audit trail', () => {
     expect(activity.status).toBe(200);
     expect((await admin.get('/api/v1/audit-logs/facets')).status).toBe(200);
     expect((await user.get('/api/v1/audit-logs')).status).toBe(403);
+  });
+
+  it('loses nothing while its table is gone, and still verifies afterwards', async () => {
+    const prisma = api.app.get(PrismaService);
+    const me = await admin.get<{ id: string; version: number; phoneNumber: string | null }>('/api/v1/users/me');
+    const phoneNumber = me.body.data.phoneNumber === '+251911000111' ? '+251911000222' : '+251911000111';
+    const before = new Date();
+    await prisma.client.$executeRawUnsafe("EXEC sp_rename 'dbo.audit_logs', 'audit_logs_stopped'");
+    try {
+      // The change itself goes through: auditing never breaks a business flow.
+      const changed = await admin.patch('/api/v1/users/me', { version: me.body.data.version, phoneNumber });
+      expect(changed.status, JSON.stringify(changed.body.error)).toBe(200);
+      // The record is written after the answer.
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+    } finally {
+      await prisma.client.$executeRawUnsafe("EXEC sp_rename 'dbo.audit_logs_stopped', 'audit_logs'");
+    }
+    const found = () =>
+      prisma.client.auditLog.findMany({
+        where: { actorId: me.body.data.id, occurredAt: { gte: before }, metadata: { contains: 'writtenLateAt' } },
+      });
+    await api.app.get(AuditService).replay();
+    const kept = await found();
+    expect(kept).toHaveLength(1);
+    await api.app.get(AuditService).replay();
+    expect(await found()).toHaveLength(1);
+    const verified = await admin.post<{ status: string }>('/api/v1/compliance/audit/verify');
+    expect(verified.body.data.status).toBe('INTACT');
   });
 });
 

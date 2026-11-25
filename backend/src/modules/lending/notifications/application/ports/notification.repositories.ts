@@ -31,6 +31,8 @@ export interface NotificationLogEntry {
 
 export interface LogFilter {
   providerId?: string | null;
+  /** Only messages to borrowers of these branches. */
+  branches?: readonly string[] | null;
   status?: string;
   template?: string;
   recipient?: string;
@@ -50,7 +52,10 @@ export interface NotificationLogRepository {
     providerId: string | null;
   }): Promise<void>;
   page(filter: LogFilter, page: number, pageSize: number): Promise<{ rows: NotificationLogEntry[]; total: number }>;
-  statusCounts(since: Date, providerId: string | null): Promise<Record<string, number>>;
+  statusCounts(
+    since: Date,
+    scope: Pick<LogFilter, 'providerId' | 'branches'>,
+  ): Promise<Record<string, number>>;
 }
 
 export const NOTIFICATION_TEMPLATES = Symbol('TemplateRepository');

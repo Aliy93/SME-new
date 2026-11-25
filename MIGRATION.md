@@ -25,7 +25,7 @@ npm install
 #   Lending settings are at the end of .env.example.
 npm run db:setup                 # creates the database if needed, adopts an SME one, applies migrations
 npm run cli -- permissions:sync  # AppCore and lending permissions and roles
-npm run db:seed                  # development only: demo staff (below)
+npm run db:seed                  # development only: demo staff (below); prints each password once
 npm run db:seed:lending-demo     # development only: 2 providers, 3 products, 12 loans in every state
 npm run start:dev
 
@@ -37,8 +37,8 @@ npm run dev
 
 | Who | Sign in | Shows |
 |---|---|---|
-| Staff | `admin` / `Admin@12345` | Everything (super user) |
-| Staff | `officer`, `credit`, `finance`, `approver` / `Passw0rd!2026` | One lending role each (Loan Officer, Credit Manager, Finance, Approver) |
+| Staff | `admin` | Everything (super user) |
+| Staff | `officer`, `credit`, `finance`, `approver` | One lending role each (Loan Officer, Credit Manager, Finance, Approver) |
 | Borrower | `/connect?test=1`, any `09…` number | Needs `ALLOW_TEST_LOGIN=true` (never in production) |
 
 ## Moving an existing SME installation
@@ -82,6 +82,38 @@ Each step is safe to repeat.
 - [ ] The backend image includes FreeSerif (it does from the Dockerfile in
   this repository), so loan statements and receipts print Amharic names.
 
+### Deploying the changes of November 2026
+
+In this order, on an installation that already runs an earlier version:
+
+1. Back up the database (as in step 1 above), then `npm run db:setup`: the
+   migrations `20261125090000` to `20261125150000`. They add tables and
+   columns and move approval scopes to their own table; no lending row is
+   rewritten.
+2. `npm run cli -- permissions:sync`: campaigns are a new area
+   (`lending.notifications.campaigns`), given to the roles that need it.
+3. Configuration:
+   - **Redis is required for borrowers** (`KV_STORE=redis`). Every borrower is
+     signed out once by this release.
+   - `AUDIT_FALLBACK_DIR` on a persistent volume (`docker-compose.staging.yml`
+     already keeps `/app/storage`).
+   - Add `users.update` to `APPROVAL_ACTIONS` where the file sets its own list.
+   - `SMS_API_URL` (`SMS_API_KEY`): without it campaigns wait, and SMS as a
+     second sign-in factor is refused.
+   - Optional: `PASSWORD_BREACH_CHECK=true` once information security agrees
+     to the outside call (`PASSWORD_BREACH_URL` may point at an internal mirror).
+4. **Change the password of every account that still has one that was printed
+   in the repository** (seed and demo accounts of earlier versions). The seed no
+   longer contains any.
+5. Payments: a wallet payment waits as long as the stored timeout setting says
+   (Settings › Lending › Payments). A value saved before stays (30 minutes on
+   older installations); 2 fits the super app's PIN screen.
+6. Branches: bring the `branches` list (Administration › Reference data) in
+   line with core banking's branch codes, each under its district. A code may
+   be written 222 or 0222. Borrowers get their branch at their next sign-in,
+   and 500 a day from the maintenance pass.
+7. `npm run cli -- lending:ledger-verify`.
+
 ## Operations
 
 | Task | How |
@@ -89,13 +121,57 @@ Each step is safe to repeat.
 | Maintenance (expire wallet payments, send queued disbursements, accrue, reminders) | Runs inside the backend every `WORKER_INTERVAL_SECONDS` on AppCore's job scheduler (one instance at a time). With `LENDING_MAINTENANCE_JOB=false`: `POST /api/cron/tick` with `x-cron-secret`, or `npm run cli -- lending:maintenance [--watch]` |
 | Ledger check (alert on a non-zero exit) | `npm run cli -- lending:ledger-verify` |
 | Accrue the whole book now | Accounting › Run accruals (platform finance staff), or `lending:maintenance` |
-| Who works for which provider | Lending governance › Lending staff (needs `users:update`; the person's sessions end so the change applies at once) |
+| Who works for which provider, branches and districts | Lending governance › Lending staff (needs `users:update`; the person's sessions end so the change applies at once). See *Branches and districts* |
+| A borrower's branch | Core banking names it. Where it does not, or is wrong: the borrower's page › Change branch (staff of every branch only, audited) |
+| Payments the wallet took but nobody confirmed | Repayments › Not booked: settle from the bank's reference (maker–checker) |
+| Collected income and tax moved out of a fund | Accounting › Transfers (maker–checker). Principal is not part of it. Income collected before this version was not set aside, so the register starts at zero |
+| SMS campaigns | SMS notifications › Campaigns. Sent by the maintenance pass after a second person approves, inside the daily limit and hours under Settings › Lending › Notifications. A message that failed is never sent again; five failures in a row pause the campaign |
+| Bank records for scoring | Read in the background, `CBS_STATEMENT_WORKERS` at a time. Settings › Lending: refreshed after 24 hours, not used for a decision after 31 days |
 | Lending settings | Administration › Settings › Lending (platform, payments, notifications). Settings marked with a shield go to a checker |
 | Demo data | `npm run cli -- lending:seed-demo [--reset]` (refused in production) |
 
 Daily reminders are claimed once per business day in the same `SystemSetting`
 rows SME used (`job.reminders.lastDay`), so a restart or a second instance
 never sends them twice, and the switch from SME does not resend that day's.
+
+### Reads and locks
+
+| Topic | How it works |
+|---|---|
+| Deadlocks | Transactions that move money or a loan start over, up to twice, when SQL Server picks them as the deadlock victim (`RETRY_DEADLOCKS`). They call nothing outside the database, so starting over repeats nothing |
+| `READ_COMMITTED_SNAPSHOT` | **A decision for the database team; nothing here changes it.** Off (SQL Server's default), a reader waits for a writer and two simultaneous requests deadlock more often; gebeya-new measured two simultaneous orders failing five times out of five with it off. On, readers see the last committed version and `tempdb` carries the row versions. The lending locks (`sp_getapplock`) and version checks do not depend on it. To turn it on, in a maintenance window: `ALTER DATABASE [SMEDB] SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE`. `npm run cli -- db:status` shows the current state |
+| Audit records | One the database refuses is kept in `AUDIT_FALLBACK_DIR` (signed, on a persistent volume) and written to the trail later with its own id and time; the hash chain is extended, never rewritten. A line altered on disk is set aside in `rejected.ndjson` |
+
+### Branches and districts
+
+A borrower has one home branch: the branch core banking names for the account
+opened first, or the one staff set. Their applications, loans, repayments,
+receipts and documents belong to it through them. A district is the branches
+under one item of the list the `branches` list points to.
+
+| Who | Sees |
+|---|---|
+| Staff without units | Every branch, and borrowers whose branch is not known yet |
+| Staff with branches or districts | Those branches' borrowers, loans, applications, documents, repayments, messages, reports, exports, PDFs and maker–checker requests; another branch's record answers 404. A branch opened later in their district is seen at once |
+| Also confined to a provider | What is both |
+
+- What has no branch is refused to staff of some branches: accounting,
+  transfers, customer lists, scoring, campaigns, the income and fund reports,
+  and the fund figures on the dashboard. Products and providers stay readable.
+- Confined staff (to a provider or to branches) never have `audit:read`,
+  `compliance:*`, the permissions that manage users and roles,
+  `settings:manage` or `reference-data:manage`, whatever their roles grant
+  (`WITHHELD_PERMISSIONS`): with those they could read, or give themselves,
+  what they are kept from.
+- The scope travels in the access token as `lendingUnits`; districts are
+  resolved to branches when a query runs. Queries are confined in SQL
+  (`staff-scope.where.ts`), single records by `StaffAccess`. A new endpoint
+  that reads lending records must use one of them:
+  `test/lending-branches.e2e-spec.ts` walks every staff GET in the contract as
+  a branch officer and fails when another branch's number, name or id appears.
+- An approval belongs to several slices (`approval_request_scopes`): a provider,
+  a branch and its district. Checkers outside them neither see it nor are
+  told about it.
 
 ## Architecture
 
@@ -113,17 +189,18 @@ presentation/    controllers: Zod DTOs, permission decorators, OpenAPI
 
 | Feature | Holds |
 |---|---|
-| `kernel/` | Shared ports and adapters: locks (`sp_getapplock`, order borrower → provider funds → loan), document numbers (SQL Server sequences), core banking (+ simulator), payment gateway, super app, SMS, borrower files, borrower session tokens, rate limits, staff scope, lending settings and audit trail |
+| `kernel/` | Shared ports and adapters: locks (`sp_getapplock`, order borrower → provider funds → loan), document numbers (SQL Server sequences), core banking (+ simulator), payment gateway, super app, SMS, borrower files, borrower sessions, rate limits, staff scope, lending settings and audit trail |
 | `ledger/` | Chart of accounts, journal posting, trial balance, verification, capital, tax remittance |
 | `catalogue/` | Providers (+ terms, funds), products (+ tiers, status, loan cycle), taxes, document types, customer lists, credit scoring |
 | `borrowers/` | Identity across phone numbers, verified accounts, core-banking profile, documents and their review, phone change, sign-in |
 | `origination/` | Eligibility (a pure decision), provider credit, applications and review, loan creation, disbursement with the three-valued outcome and its resolution |
 | `servicing/` | Loan view, accrual, repayments (wallet, manual), reversal, write-off, refund, the gateway callback |
 | `notifications/` | SMS templates (en/am), delivery log |
+| `campaigns/` | SMS campaigns: groups, preview, approval, sending, opt-out |
 | `borrower-app/` | The borrower API, behind its own session guard |
 | `operations/` | Maintenance pass, cron tick, payment callback, manual accruals |
-| `reports/` | Dashboard and the nine reports (pure figures over a query port), CSV exports |
-| `staff/` | Provider scope of staff accounts |
+| `reports/` | Dashboard and the nine reports (pure figures over a query port), CSV and Excel exports |
+| `staff/` | Provider, branches and districts of staff accounts |
 | `adoption/` | The one-off steps for an SME database (CLI) |
 
 Every change to money, pricing or who a borrower is goes through AppCore's
@@ -131,7 +208,7 @@ approval gate: the controller answers `202` with a ticket, the change runs
 when a checker with the right permission approves it, and each handler
 presents the change to the checker as labelled before/after rows (compared
 with the record as it is now when it has moved since the request).
-Provider-scoped staff only see their provider's requests.
+Confined staff only see the requests of their provider and their branches.
 
 ### Frontend (`frontend/src/features/lending`)
 
@@ -145,14 +222,21 @@ Provider-scoped staff only see their provider's requests.
 
 ```
 Console screen  → hook → /api/lending/…  (staff session, CSRF) → /api/v1/lending/…
-Borrower screen → hook → /api/app/…      (sealed sme.borrower cookie) → /api/v1/lending/app/…
+Borrower screen → hook → /api/app/…      (sealed session id)           → /api/v1/lending/app/…
 Scheduler       → POST /api/cron/tick        → /lending/cron/tick        (x-cron-secret)
 Gateway         → POST /api/payment/callback → /lending/payment/callback (its own signature)
 ```
 
-The borrower session token comes back from the backend inside the response
-envelope (`meta.borrowerSession`, so payload encryption covers it); the BFF
-seals it into an httpOnly cookie and strips it, so the browser never holds it.
+Borrower sessions live on the server, in the key/value store (Redis in
+production), encrypted with `SESSION_SECRET`; the super-app token stays there.
+The session id comes back from the backend inside the response envelope
+(`meta.borrowerSession`, so payload encryption covers it); the BFF seals it into
+an httpOnly cookie (`sme.borrower`, `__Host-` prefixed in production) and strips
+it, so the browser never holds it. Signing out ends that session and blocking a
+borrower ends all of theirs, on the next request. While Redis is down borrowers
+are told to try again (503); nobody is signed out, and staff cannot sign in
+either, so monitor it like the database. Deploying this release signs borrowers
+out once.
 
 ### The borrower app
 
@@ -177,6 +261,9 @@ seals it into an httpOnly cookie and strips it, so the browser never holds it.
 | Pending SME change requests | Reported by `lending:migrate-staff`, not converted: SME's payloads do not map one-to-one onto the new handlers, and a checker should see the change in the form it will run in |
 | Reminder claims | In SQL Server (`SystemSetting`), not the key/value store: durable across restarts without Redis |
 | Lending approvals and settings screens | Retired: the console links to AppCore's Approvals and Settings, which now show presentation rows, units and approval-gated settings |
+| Branch of a loan | Follows the borrower, not the account paid into or the officer: one fact to keep right, and moving a borrower moves everything |
+| Unknown payout outcomes | A core-banking answer that is neither a clear success nor a clear failure is `UNKNOWN`: the money stays reserved until staff resolve it (maker–checker) |
+| Collected income | Set aside on the ledger with each repayment, so the transfer register can never move more than was collected |
 | Request body limit | `BODY_LIMIT=16mb`: uploads (documents, customer lists, data sets) travel as base64 JSON |
 
 Framework changes made for lending, all general: principal attributes (a
@@ -197,16 +284,17 @@ Fixed here and covered by `test/lending-catalogue.e2e-spec.ts`.
 
 ## Verification
 
-Last run on 24 Nov 2026, after the borrower-app changes (2a47a4f) and the
-fixes on `fix/audit-gaps`, except the last two rows, which date from the
-migration.
+Last run on 25 Nov 2026, after the changes adopted from the two pilots, except
+the last three rows: the smoke test dates from 24 Nov 2026 and the last two
+from the migration.
 
 | Check | Result |
 |---|---|
-| Backend `npm run check` (typecheck, lint with no relaxed rules, unit tests, contract drift) | Pass: 57 files, 435 tests (was 48 files, 384 tests) |
-| Backend API e2e (`npm run test:e2e`, throwaway SQL Server database `*_test`) | Pass: 10 files, 108 tests (was 103) — AppCore's suites plus catalogue, staff flows, borrower app, operations and reports |
-| Frontend `npm run check` (contract, typecheck, lint, format, tests, config, i18n, route access) | Pass: 66 files, 1079 tests (was 61 files, 1046); translations complete, no warnings |
-| Frontend production build | Pass. Next.js 16.4.2 stops the first `build` (and every `next dev`) to show a security notice: it is affected by published advisories fixed after 16.4.4. Upgrade `next` |
+| Backend `npm run check` (typecheck, lint with no relaxed rules, unit tests, contract drift) | Pass: 78 files, 723 tests (was 57 files, 435) |
+| Backend API e2e (`npm run test:e2e`, throwaway SQL Server database `*_test`) | Pass: 15 files, 265 tests (was 10 files, 108) — AppCore's suites plus catalogue, staff flows, borrower app, operations, reports, payments, transfers, campaigns, branches and the security pack. No difference between the migrated database and the schema; every journal balances |
+| Frontend `npm run check` (contract, typecheck, lint, format, tests, config, i18n, route access) | Pass: 77 files, 1249 tests (was 66 files, 1079); translations complete, no warnings |
+| Frontend production build | Pass, on Next.js 16.4.6. The built console was opened in Chrome as a Super Admin and as a branch officer |
+| Security regression pack (`npm run test:security` in both projects) | Pass: 78 cases ([docs/security](docs/security/security-regression.md)) |
 | Browser-level smoke through the BFF (`node tools/migration/e2e-smoke.mjs`), backend and `next start` against a throwaway `*_test` database with `lending:seed-demo` | 76/76: every console and borrower page, maker–checker round trip with presentation rows and self-approval refused, capital, product activation, borrower sign-in, documents, apply → disbursed, repay, CSV export, CSRF refusal, access denials, sign-out, machine endpoints |
 | On the existing `SME_L` database (read-only), at the migration | Migrations up to date; `lending:ledger-verify` 40/40; `lending:migrate-staff --dry-run` clean |
 | Demo seed through the real services (`lending:seed-demo`), at the migration | 12 loans in every state; ledger 40/40 |

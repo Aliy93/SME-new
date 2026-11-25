@@ -9,6 +9,7 @@ export const borrowerBranding = borrowerRoute('GET /lending/app/branding');
 export const borrowerConnect = borrowerRoute('POST /lending/app/auth/connect');
 export const borrowerTestLogin = borrowerRoute('POST /lending/app/auth/test-login');
 export const borrowerLogout = borrowerRoute('POST /lending/app/auth/logout');
+export const borrowerOffersChoice = borrowerRoute('PUT /lending/app/offers');
 export const borrowerMe = borrowerRoute('GET /lending/app/me');
 export const borrowerHome = borrowerRoute('GET /lending/app/home');
 export const borrowerProfile = borrowerRoute('GET /lending/app/profile');

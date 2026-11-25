@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import type { ApiSchemas } from '@/shared/api';
 import { formatDate, formatDateTime } from '@/shared/lib/format';
 import type { DataTableColumn } from '@/shared/ui/data-table';
+import { Tabs, TabsList, TabsTrigger } from '@/shared/ui/menu';
 import { PageHeader } from '@/shared/ui/page-header';
 import { StatStrip } from '@/shared/ui/stat-strip';
 import { useMoney } from '../../hooks/use-money';
@@ -18,14 +19,39 @@ import { FilterSelect } from '../shared/filter-select';
 import { LendingStatus, useStatusLabel } from '../shared/lending-status';
 import { LendingTable } from '../shared/lending-table';
 import { Money } from '../shared/money';
+import { UnbookedPayments } from './unbooked-payments';
 
 type Row = ApiSchemas['LendingRepaymentRow'];
 
 const CHANNELS = ['SUPERAPP', 'MANUAL', 'TEST'] as const;
 const STATUSES = ['POSTED', 'FAILED', 'REVERSED'] as const;
 
-/** Money received in a period: posted receipts, reversals, and wallet payments that failed. */
+/** Money received in a period, and the wallet payments whose money is not on a loan yet. */
 export function RepaymentsPage() {
+  const t = useTranslations('lending.repayments');
+  const url = useUrlState();
+  const tab = url.get('tab') === 'unbooked' ? 'unbooked' : 'received';
+  return (
+    <>
+      <PageHeader icon={<Landmark />} title={t('title')} description={t('description')} />
+      <Tabs
+        value={tab}
+        onValueChange={(next) =>
+          url.filter({ tab: next === 'unbooked' ? next : null, status: null, q: null })
+        }
+      >
+        <TabsList className="mb-4">
+          <TabsTrigger value="received">{t('tabs.received')}</TabsTrigger>
+          <TabsTrigger value="unbooked">{t('tabs.unbooked')}</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {tab === 'unbooked' ? <UnbookedPayments /> : <ReceivedPayments />}
+    </>
+  );
+}
+
+/** Posted receipts, reversals, and wallet payments that failed. */
+function ReceivedPayments() {
   const t = useTranslations('lending.repayments');
   const tf = useTranslations('lending.fields');
   const tc = useTranslations('common');
@@ -131,7 +157,6 @@ export function RepaymentsPage() {
 
   return (
     <>
-      <PageHeader icon={<Landmark />} title={t('title')} description={t('description')} />
       <StatStrip
         className="mb-4"
         items={[

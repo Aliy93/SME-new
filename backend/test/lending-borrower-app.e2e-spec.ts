@@ -15,7 +15,6 @@ import { satisfyBankDocuments } from './support/lending.js';
 // ledger staying balanced throughout.
 
 const api = useApi();
-const PASSWORD = 'Passw0rd!2026';
 const SESSION = 'x-lending-borrower-session';
 
 let admin: ApiClient;
@@ -49,7 +48,7 @@ async function borrower<T>(method: string, path: string, body?: unknown): Promis
 
 beforeAll(async () => {
   admin = await api.as('admin');
-  approver = await api.as('approver', PASSWORD);
+  approver = await api.as('approver');
 
   const code = unique('BA').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
   const provider = await admin.post<{ approvalId: string }>('/api/v1/lending/providers', {
@@ -411,9 +410,43 @@ describe('borrowing', () => {
 });
 
 describe('signing out', () => {
-  it('tells the BFF to drop its cookie', async () => {
+  const me = (token: string) =>
+    api.call('GET', '/api/v1/lending/app/me', { clientIp: ip, headers: { [SESSION]: token } });
+  const signIn = async () => {
+    const reply = await api.call<{ isNew: boolean }>('POST', '/api/v1/lending/app/auth/test-login', {
+      clientIp: ip,
+      body: { phone },
+    });
+    expect(reply.status, JSON.stringify(reply.body.error)).toBe(200);
+    return reply.body.meta!.borrowerSession!.token;
+  };
+
+  it('ends the session on the server at once, not only in the cookie', async () => {
+    const ended = session;
+    const other = await signIn();
     const reply = await borrower('POST', '/api/v1/lending/app/auth/logout');
     expect(reply.status).toBe(200);
     expect(reply.body.meta?.borrowerSession).toBeNull();
+    expect((await me(ended)).status).toBe(401);
+    // The same borrower on another device is still signed in.
+    expect((await me(other)).status).toBe(200);
+  });
+
+  it('happens on every device when the borrower is blocked', async () => {
+    const devices = [await signIn(), await signIn()];
+    const found = await admin.get<Array<{ id: string; phoneNumber: string }>>(
+      `/api/v1/lending/borrowers?q=${phone.slice(1)}`,
+    );
+    const id = found.body.data.find((b) => b.phoneNumber.endsWith(phone.slice(1)))!.id;
+    const block = await admin.patch(`/api/v1/lending/borrowers/${id}/status`, {
+      status: 'BLOCKED',
+      reason: 'Reported stolen phone',
+    });
+    expect(block.status, JSON.stringify(block.body.error)).toBe(200);
+    for (const token of devices) expect((await me(token)).status).toBe(401);
+    // Unblocking does not bring the old sessions back.
+    expect((await admin.patch(`/api/v1/lending/borrowers/${id}/status`, { status: 'ACTIVE' })).status).toBe(200);
+    for (const token of devices) expect((await me(token)).status).toBe(401);
+    expect((await me(await signIn())).status).toBe(200);
   });
 });

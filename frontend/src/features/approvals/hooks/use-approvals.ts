@@ -1,8 +1,10 @@
 'use client';
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { usePermissions } from '@/features/auth/components/permissions-provider';
 import { apiFetch } from '@/infrastructure/api/api-fetch';
 import { toPaginated } from '@/shared/data/resource';
+import { APPROVAL_POLICY_READERS, pendingBadgeReaders } from '../access';
 import type {
   ApprovalListParams,
   ApprovalPolicyEntry,
@@ -66,10 +68,12 @@ export function useApprovalSummary(enabled = true) {
 }
 
 export function useApprovalPolicy() {
+  const { canAny } = usePermissions();
   return useQuery({
     queryKey: approvalKeys.policy,
     queryFn: async ({ signal }) =>
       (await apiFetch<ApprovalPolicyEntry[]>(`${BASE}/policy`, { signal })).data,
+    enabled: canAny(APPROVAL_POLICY_READERS),
     staleTime: 10 * 60_000,
   });
 }
@@ -83,6 +87,7 @@ export function useApprovalRequired(action: string): boolean {
 /** Pending approval per record id (for "pending change" badges on list rows). */
 export function usePendingApprovals(resourceType: string, ids: string[]) {
   const sorted = [...ids].sort((a, b) => a.localeCompare(b));
+  const { canAny } = usePermissions();
   return useQuery({
     queryKey: approvalKeys.pending(resourceType, sorted),
     queryFn: async ({ signal }) =>
@@ -93,7 +98,7 @@ export function usePendingApprovals(resourceType: string, ids: string[]) {
           background: true,
         })
       ).data,
-    enabled: sorted.length > 0,
+    enabled: sorted.length > 0 && canAny(pendingBadgeReaders(resourceType)),
     staleTime: 15_000,
     meta: { backgroundErrorToast: false },
   });

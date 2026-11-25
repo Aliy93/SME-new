@@ -19,8 +19,10 @@ import type { LendingActor } from '#modules/lending/kernel/application/actor.js'
 import { LendingSettings } from '#modules/lending/kernel/application/lending-settings.js';
 import {
   assertProviderAccess,
+  assertWholeProvider,
   providerScopeOf,
 } from '#modules/lending/kernel/application/staff-scope.js';
+import { StaffAccess } from '#modules/lending/kernel/application/staff-access.js';
 import {
   DOCUMENT_TYPES,
   ELIGIBILITY_LISTS,
@@ -97,6 +99,7 @@ export class ProductsUseCases {
     @Inject(CATALOGUE_QUERIES) private readonly queries: CatalogueQueries,
     @Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManager,
     private readonly settings: LendingSettings,
+    private readonly access: StaffAccess,
   ) {}
 
   async list(principal: Principal): Promise<ProductListItem[]> {
@@ -106,7 +109,8 @@ export class ProductsUseCases {
       this.providers.list(scope),
     ]);
     const byId = new Map(providers.map((p) => [p.id, p]));
-    const figures = await this.queries.productFigures(products.map((p) => p.id));
+    const branches = await this.access.branchesOf(principal);
+    const figures = await this.queries.productFigures(products.map((p) => p.id), branches);
     return products.map((product) => ({
       product,
       provider: byId.get(product.providerId) ?? null,
@@ -167,7 +171,7 @@ export class ProductsUseCases {
   }
 
   async draft(principal: Principal, definition: ProductDefinition): Promise<LoanProduct> {
-    assertProviderAccess(principal, definition.providerId, 'Provider');
+    assertWholeProvider(principal, definition.providerId, 'Provider');
     const product = LoanProduct.create(definition, principal.userId);
     await this.assertReferences(product.definition());
     await this.assertUnique(product);
@@ -241,7 +245,7 @@ export class ProductsUseCases {
   }
 
   figures(id: string): Promise<ProductFigures> {
-    return this.queries.productFigures([id]).then((m) => m.get(id)!);
+    return this.queries.productFigures([id], null).then((m) => m.get(id)!);
   }
 
   /**

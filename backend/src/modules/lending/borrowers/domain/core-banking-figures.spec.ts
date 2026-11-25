@@ -7,10 +7,12 @@ import {
 } from '#modules/lending/domain/core-banking-data.js';
 import {
   monthWindow,
+  fetchIsRunning,
+  figuresUsable,
+  homeBranch,
   profileIsCurrent,
   summarizeCustomer,
   summarizeStatements,
-  PROFILE_MAX_AGE_MS,
   RETRY_AFTER_FAILURE_MS,
 } from './core-banking-figures.js';
 
@@ -59,6 +61,7 @@ describe('response parsing', () => {
         Occupation: ' Trader ',
         MotherName: 'x',
         NationalId: '123',
+        Branchcode: 'et0010222',
       },
     });
     expect(info).toEqual({
@@ -68,6 +71,7 @@ describe('response parsing', () => {
       occupation: 'Trader',
       region: null,
       city: null,
+      branchCode: 'ET0010222',
     });
   });
 
@@ -152,6 +156,7 @@ describe('summarizeCustomer', () => {
     occupation: null,
     region: null,
     city: null,
+    branchCode: null,
   };
 
   it('works out age and time with the bank from the oldest account', () => {
@@ -176,29 +181,47 @@ describe('summarizeCustomer', () => {
   });
 });
 
+describe('homeBranch', () => {
+  const account = (branchCode: string | null, accountOpeningDate: string | null) => ({ branchCode, accountOpeningDate });
+
+  it('is the branch of the account opened first', () => {
+    expect(homeBranch([account('ADD02', '2021-03-01'), account('ADD01', '2018-06-01')])).toBe('ADD01');
+  });
+
+  it('is named by an account that has one, and unknown when none has', () => {
+    expect(homeBranch([account(null, '2015-01-01'), account('BHD01', null)])).toBe('BHD01');
+    expect(homeBranch([account(null, '2015-01-01')])).toBeNull();
+    expect(homeBranch([])).toBeNull();
+  });
+});
+
 describe('profileIsCurrent', () => {
   const now = new Date('2025-06-20T12:00:00Z');
   const ago = (ms: number) => new Date(now.getTime() - ms);
+  const DAY = 24 * 60 * 60 * 1000;
+  const policy = { refreshAfterMs: DAY, maxAgeMs: 31 * DAY };
 
-  it('keeps a complete profile for a day', () => {
+  it('keeps a complete profile as long as the settings say', () => {
     expect(
       profileIsCurrent(
         {
-          fetchedAt: ago(PROFILE_MAX_AGE_MS - 1000),
-          attemptedAt: ago(PROFILE_MAX_AGE_MS - 1000),
+          fetchedAt: ago(DAY - 1000),
+          attemptedAt: ago(DAY - 1000),
           lastError: null,
         },
         now,
+        policy,
       ),
     ).toBe(true);
     expect(
       profileIsCurrent(
         {
-          fetchedAt: ago(PROFILE_MAX_AGE_MS + 1000),
-          attemptedAt: ago(PROFILE_MAX_AGE_MS + 1000),
+          fetchedAt: ago(DAY + 1000),
+          attemptedAt: ago(DAY + 1000),
           lastError: null,
         },
         now,
+        policy,
       ),
     ).toBe(false);
   });
@@ -213,6 +236,7 @@ describe('profileIsCurrent', () => {
           lastError: 'down',
         },
         now,
+        policy,
       ),
     ).toBe(true);
     expect(
@@ -223,8 +247,24 @@ describe('profileIsCurrent', () => {
           lastError: 'down',
         },
         now,
+        policy,
       ),
     ).toBe(false);
-    expect(profileIsCurrent(null, now)).toBe(false);
+    expect(profileIsCurrent(null, now, policy)).toBe(false);
+  });
+
+  it('lets the last good figures decide until they are too old', () => {
+    expect(figuresUsable({ fetchedAt: ago(30 * DAY), attemptedAt: ago(1000) }, now, policy)).toBe(true);
+    expect(figuresUsable({ fetchedAt: ago(32 * DAY), attemptedAt: ago(1000) }, now, policy)).toBe(false);
+    // never read completely: as old as the attempt they come from
+    expect(figuresUsable({ fetchedAt: null, attemptedAt: ago(DAY) }, now, policy)).toBe(true);
+    expect(figuresUsable(null, now, policy)).toBe(false);
+  });
+
+  it('knows a running fetch from an abandoned one', () => {
+    expect(fetchIsRunning({ startedAt: ago(60_000) }, now)).toBe(true);
+    expect(fetchIsRunning({ startedAt: ago(11 * 60_000) }, now)).toBe(false);
+    expect(fetchIsRunning({ startedAt: null }, now)).toBe(false);
+    expect(fetchIsRunning(null, now)).toBe(false);
   });
 });

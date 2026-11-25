@@ -36,6 +36,7 @@ const {
   logout,
 } = await import('./auth/api/auth.routes');
 const { exportUsers, importUsers } = await import('./users/api/users.routes');
+const { listStaffScopes } = await import('./lending/api/staff.routes');
 const { quickSearch: search } = await import('./quick-search/api/search.routes');
 const { needsRefresh, refreshSession } = await import('./auth/api/session-refresh');
 const { AuthError } = await import('next-auth');
@@ -352,5 +353,16 @@ describe('session refresh', () => {
     expect(await refreshSession(data(crypto.randomUUID()), {})).toBeNull();
     bff.reply('POST /auth/token/refresh', bff.error(503, 'SERVICE_UNAVAILABLE'));
     await expect(refreshSession(data(crypto.randomUUID()), {})).rejects.toBeTruthy();
+  });
+});
+
+describe('lending staff', () => {
+  it('asks about all the staff on a page: an id left out would look unconfined', async () => {
+    await signedIn(['users:read']);
+    bff.reply('GET /lending/staff-scopes', { data: [] });
+    const ids = Array.from({ length: 100 }, () => crypto.randomUUID()).join(',');
+    const res = await invoke(listStaffScopes, { url: `/api/lending/staff-scopes?userIds=${ids}` });
+    expect(res.status).toBe(200);
+    expect(bff.calls.at(-1)!.query).toMatchObject({ userIds: ids });
   });
 });

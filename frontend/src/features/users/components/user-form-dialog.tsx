@@ -19,6 +19,7 @@ import {
   TextField,
 } from '@/shared/ui/form';
 import { Button } from '@/shared/ui/button';
+import { Alert } from '@/shared/ui/feedback';
 import { FormSurface } from '@/shared/ui/form-surface';
 import { usePasswordIssueTranslator } from '@/shared/ui/password-checklist';
 import { PasswordField } from '@/shared/ui/password-field';
@@ -217,6 +218,12 @@ function EditForm({
     },
   });
   useEffect(() => form.setValue('version', user.version), [user.version, form]);
+  // Roles and branch travel in the session: changing them ends it.
+  const [roles, branchCode] = useWatch({ control: form.control, name: ['roles', 'branchCode'] });
+  const signsOut =
+    (branchCode ?? '') !== (user.branchCode ?? '') ||
+    roles.length !== user.roles.length ||
+    roles.some((code) => !user.roles.includes(code));
 
   return (
     <Form
@@ -248,6 +255,7 @@ function EditForm({
         />
       </FormGrid>
       <RolesField<UpdateUserInput> label={t('fields.roles')} />
+      {signsOut ? <Alert tone="info" title={t('form.signsOut')} /> : null}
       <ApprovalNotice action="users.update" reason={reason} onReasonChange={setReason} />
       <FormRootError />
       <FormActions>

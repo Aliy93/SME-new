@@ -4,10 +4,10 @@ import {
   type SettingDefinition,
   type Settings,
 } from '#core/application/ports/settings.port.js';
+import { PAYMENT_WINDOW_MINUTES } from '#modules/lending/domain/payment-window.js';
 import {
-  isValidPlatformLogo,
   MAX_PLATFORM_LOGO_URI_LENGTH,
-  PLATFORM_LOGO_ERROR,
+  platformLogoIssue,
 } from '#modules/lending/domain/platform-logo.js';
 
 /**
@@ -39,7 +39,7 @@ export const LENDING_SETTINGS: readonly SettingDefinition[] = [
     default: null,
     max: MAX_PLATFORM_LOGO_URI_LENGTH,
     // PNG, JPEG, WEBP or SVG (base64), as SME accepted.
-    validate: (value) => (isValidPlatformLogo(value) ? null : PLATFORM_LOGO_ERROR),
+    validate: platformLogoIssue,
     public: true,
   },
   {
@@ -104,15 +104,75 @@ export const LENDING_SETTINGS: readonly SettingDefinition[] = [
     sensitive: true,
   },
   {
+    key: 'lending.bankDataRefreshHours',
+    group: 'lending',
+    type: 'number',
+    label: 'Read a borrower’s bank records again after',
+    description:
+      'Income, balances and six months of statements, for lenders whose scoring uses them. Read in the background when the borrower signs in or looks at an offer and the figures are older than this.',
+    default: 24,
+    min: 1,
+    max: 720,
+    unit: 'hours',
+    sensitive: true,
+  },
+  {
+    key: 'lending.bankDataMaxAgeDays',
+    group: 'lending',
+    type: 'number',
+    label: 'Never decide on bank records older than',
+    description:
+      'When core banking cannot be reached, the last figures it gave still count until they are this old. After that the borrower waits until the bank answers.',
+    default: 31,
+    min: 1,
+    max: 365,
+    unit: 'days',
+    sensitive: true,
+  },
+  {
     key: 'payments.pendingTimeoutMinutes',
     group: 'payments',
     type: 'number',
-    label: 'Unconfirmed payment timeout',
-    description: 'A wallet payment not confirmed by the gateway within this time is marked expired.',
-    default: 30,
+    label: 'Wait for a wallet payment',
+    description:
+      'How long a started wallet payment blocks a second one on the same loan, and how long the borrower’s screen waits. The gateway confirms within two minutes, and a cancelled PIN sends nothing. A confirmation that arrives later is still applied.',
+    default: PAYMENT_WINDOW_MINUTES,
     min: 1,
     max: 1440,
     unit: 'minutes',
+  },
+  {
+    key: 'payments.maxBackdateDays',
+    group: 'payments',
+    type: 'number',
+    label: 'How far back a payment may be dated',
+    description:
+      'A payment made at a branch, or one the gateway never confirmed, is recorded on the day it was paid, so the borrower is not charged for the days until it was approved. 0: always the day of approval.',
+    default: 7,
+    min: 0,
+    max: 90,
+    unit: 'days',
+    sensitive: true,
+  },
+  {
+    key: 'payments.manualLimit',
+    group: 'payments',
+    type: 'number',
+    label: 'Largest manual repayment',
+    description: 'The most one request may record, in the currency of the loans. 0: no limit.',
+    default: 0,
+    min: 0,
+    max: 1_000_000_000,
+    sensitive: true,
+  },
+  {
+    key: 'payments.receiptRequired',
+    group: 'payments',
+    type: 'boolean',
+    label: 'A manual repayment needs a receipt',
+    description: 'When on, the receipt or bank slip must be attached before the request is sent.',
+    default: false,
+    sensitive: true,
   },
   {
     key: 'notifications.enabled',
@@ -158,6 +218,42 @@ export const LENDING_SETTINGS: readonly SettingDefinition[] = [
     unit: '24-hour clock',
   },
   {
+    key: 'notifications.campaignDailyLimit',
+    group: 'notifications',
+    type: 'number',
+    label: 'Campaign messages per day',
+    description: 'The most SMS all campaigns together send in one day. The rest go out on the following days.',
+    default: 1000,
+    min: 1,
+    max: 100_000,
+    unit: 'SMS',
+    sensitive: true,
+  },
+  {
+    key: 'notifications.campaignFromHour',
+    group: 'notifications',
+    type: 'number',
+    label: 'Campaigns send from',
+    description: 'No campaign message is sent before this hour.',
+    default: 8,
+    min: 6,
+    max: 20,
+    unit: 'o’clock',
+    sensitive: true,
+  },
+  {
+    key: 'notifications.campaignToHour',
+    group: 'notifications',
+    type: 'number',
+    label: 'Campaigns send until',
+    description: 'No campaign message is sent from this hour on.',
+    default: 19,
+    min: 7,
+    max: 22,
+    unit: 'o’clock',
+    sensitive: true,
+  },
+  {
     key: 'notifications.documentExpiryDays',
     group: 'notifications',
     type: 'number',
@@ -192,12 +288,21 @@ export class LendingSettings implements OnModuleInit {
   refuseAfterWriteOff = () => this.settings.boolean('lending.refuseAfterWriteOff');
   disbursementsEnabled = () => this.settings.boolean('lending.disbursementsEnabled');
   maxOpenLoansPerBorrower = () => this.settings.number('lending.maxOpenLoansPerBorrower');
+  bankDataRefreshHours = () => this.settings.number('lending.bankDataRefreshHours');
+  bankDataMaxAgeDays = () => this.settings.number('lending.bankDataMaxAgeDays');
   pendingPaymentTimeoutMinutes = () => this.settings.number('payments.pendingTimeoutMinutes');
+  maxBackdateDays = () => this.settings.number('payments.maxBackdateDays');
+  /** In whole currency units; 0 is no limit. */
+  manualRepaymentLimit = () => this.settings.number('payments.manualLimit');
+  receiptRequired = () => this.settings.boolean('payments.receiptRequired');
   notificationsEnabled = () => this.settings.boolean('notifications.enabled');
   async smsLanguage(): Promise<'en' | 'am'> {
     return (await this.settings.string('notifications.language')) === 'am' ? 'am' : 'en';
   }
   reminderDaysBefore = () => this.settings.number('notifications.reminderDaysBefore');
   reminderHour = () => this.settings.number('notifications.reminderHour');
+  campaignDailyLimit = () => this.settings.number('notifications.campaignDailyLimit');
+  campaignFromHour = () => this.settings.number('notifications.campaignFromHour');
+  campaignToHour = () => this.settings.number('notifications.campaignToHour');
   documentExpiryDays = () => this.settings.number('notifications.documentExpiryDays');
 }

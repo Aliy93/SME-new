@@ -35,10 +35,11 @@ type PendingPayment = NonNullable<Detail['pendingPayment']>;
 type Started = ApiSchemas['LendingRepaymentStarted'];
 
 /**
- * How long the page waits for a PIN when the server gives no expiry (its
- * default timeout). The server normally says when the payment expires.
+ * How long the page waits for a PIN when the server gives no expiry: the
+ * server's own default (PAYMENT_WINDOW_MINUTES). The server normally says when
+ * the payment expires, so both always wait as long.
  */
-const WAIT_MS = 30 * 60_000;
+const WAIT_MS = 2 * 60_000;
 
 /** One loan: what is owed and what to pay next, paying from the wallet, the schedule and past payments. */
 export function BorrowerLoanPage({ id }: Readonly<{ id: string }>) {

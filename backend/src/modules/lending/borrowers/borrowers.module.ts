@@ -35,6 +35,6 @@ import { DocumentsController } from './presentation/documents.controller.js';
     BorrowerSignIn,
     BorrowerApprovalHandlers,
   ],
-  exports: [BorrowerIdentity, BorrowerBanking, BorrowerDocuments, BorrowerSignIn],
+  exports: [BorrowerIdentity, BorrowerBanking, BorrowerDocuments, BorrowerSignIn, BorrowersUseCases],
 })
 export class BorrowersModule {}

@@ -15,9 +15,9 @@ import { dayToIso, today } from '#modules/lending/domain/business-date.js';
 import { NBE_CLASSES, nbeLabel } from '#modules/lending/domain/report-helpers.js';
 import {
   amountCell,
-  csvFile,
   type LendingFile,
   LendingFileDto,
+  tableFile,
 } from '#modules/lending/kernel/presentation/lending-file.dto.js';
 import { ReportsUseCases } from '../application/reports.use-cases.js';
 import {
@@ -46,8 +46,8 @@ const list = <T>(dto: { ref: T }) => ({ type: 'array', items: dto.ref });
 
 /**
  * Management, regulatory and accounting reports (JSON for the console's tabs,
- * CSV for export) and the console dashboard. Provider staff always get their
- * own provider, whatever the query says.
+ * CSV or Excel for export) and the console dashboard. Provider staff always get
+ * their own provider and branch staff their branches, whatever the query says.
  */
 @ApiTags('Lending — Reports')
 @ApiStandardErrors()
@@ -86,7 +86,7 @@ export class ReportsController extends BaseController {
     @CurrentPrincipal() principal: Principal,
     @Query(zod(RangeQuery)) query: z.infer<typeof RangeQuery>,
   ): Promise<ApiResult<ApiDto<typeof OverviewDto>>> {
-    const scope = this.reports.scope(principal, query.providerId);
+    const scope = await this.reports.scope(principal, query.providerId);
     return this.ok(await this.reports.overview(scope, this.reports.range(query.from, query.to)));
   }
 
@@ -98,7 +98,7 @@ export class ReportsController extends BaseController {
     @CurrentPrincipal() principal: Principal,
     @Query(zod(ScopeQuery)) query: z.infer<typeof ScopeQuery>,
   ): Promise<ApiResult<Array<ApiDto<typeof PortfolioRowDto>>>> {
-    return this.ok(await this.reports.portfolio(this.reports.scope(principal, query.providerId)));
+    return this.ok(await this.reports.portfolio(await this.reports.scope(principal, query.providerId)));
   }
 
   @Get('reports/aging')
@@ -109,7 +109,7 @@ export class ReportsController extends BaseController {
     @CurrentPrincipal() principal: Principal,
     @Query(zod(AgingQuery)) query: z.infer<typeof AgingQuery>,
   ): Promise<ApiResult<ApiDto<typeof AgingDto>>> {
-    const { borrowers: _, ...report } = await this.reports.aging(this.reports.scope(principal, query.providerId), {
+    const { borrowers: _, ...report } = await this.reports.aging(await this.reports.scope(principal, query.providerId), {
       classification: query.class,
       q: query.q,
     });
@@ -124,7 +124,7 @@ export class ReportsController extends BaseController {
     @CurrentPrincipal() principal: Principal,
     @Query(zod(BorrowerAgingQuery)) query: z.infer<typeof BorrowerAgingQuery>,
   ): Promise<ApiResult<Array<ApiDto<typeof BorrowerAgingRowDto>>>> {
-    const rows = await this.reports.borrowerAging(this.reports.scope(principal, query.providerId), {
+    const rows = await this.reports.borrowerAging(await this.reports.scope(principal, query.providerId), {
       classification: query.class,
       q: query.q,
     });
@@ -140,7 +140,7 @@ export class ReportsController extends BaseController {
     @CurrentPrincipal() principal: Principal,
     @Query(zod(RangeQuery)) query: z.infer<typeof RangeQuery>,
   ): Promise<ApiResult<ApiDto<typeof CollectionsDto>>> {
-    const scope = this.reports.scope(principal, query.providerId);
+    const scope = await this.reports.scope(principal, query.providerId);
     return this.ok(await this.reports.collections(scope, this.reports.range(query.from, query.to)));
   }
 
@@ -152,7 +152,8 @@ export class ReportsController extends BaseController {
     @CurrentPrincipal() principal: Principal,
     @Query(zod(RangeQuery)) query: z.infer<typeof RangeQuery>,
   ): Promise<ApiResult<Array<ApiDto<typeof IncomeRowDto>>>> {
-    const scope = this.reports.scope(principal, query.providerId);
+    this.reports.assertEveryBranch(principal);
+    const scope = await this.reports.scope(principal, query.providerId);
     return this.ok(await this.reports.income(scope, this.reports.range(query.from, query.to)));
   }
 
@@ -164,7 +165,7 @@ export class ReportsController extends BaseController {
     @CurrentPrincipal() principal: Principal,
     @Query(zod(RangeQuery)) query: z.infer<typeof RangeQuery>,
   ): Promise<ApiResult<Array<ApiDto<typeof DisbursementReportRowDto>>>> {
-    const scope = this.reports.scope(principal, query.providerId);
+    const scope = await this.reports.scope(principal, query.providerId);
     const rows = await this.reports.disbursements(scope, this.reports.range(query.from, query.to));
     return this.ok(
       rows.map((r) => ({ ...r, requestedAt: r.requestedAt.toISOString(), completedAt: iso(r.completedAt) })),
@@ -179,7 +180,8 @@ export class ReportsController extends BaseController {
     @CurrentPrincipal() principal: Principal,
     @Query(zod(RangeQuery)) query: z.infer<typeof RangeQuery>,
   ): Promise<ApiResult<Array<ApiDto<typeof FundUtilizationRowDto>>>> {
-    const scope = this.reports.scope(principal, query.providerId);
+    this.reports.assertEveryBranch(principal);
+    const scope = await this.reports.scope(principal, query.providerId);
     return this.ok(await this.reports.fundUtilization(scope, this.reports.range(query.from, query.to)));
   }
 
@@ -191,7 +193,7 @@ export class ReportsController extends BaseController {
     @CurrentPrincipal() principal: Principal,
     @Query(zod(RegulatoryQuery)) query: z.infer<typeof RegulatoryQuery>,
   ): Promise<ApiResult<ApiDto<typeof RegulatoryDto>>> {
-    const scope = this.reports.scope(principal, query.providerId);
+    const scope = await this.reports.scope(principal, query.providerId);
     const report = await this.reports.regulatory(scope, this.reports.range(query.from, query.to), {
       q: query.q,
       skip: (query.page - 1) * query.pageSize,
@@ -208,22 +210,23 @@ export class ReportsController extends BaseController {
     @CurrentPrincipal() principal: Principal,
     @Query(zod(ScopeQuery)) query: z.infer<typeof ScopeQuery>,
   ): Promise<ApiResult<Array<ApiDto<typeof ProductPerformanceRowDto>>>> {
-    return this.ok(await this.reports.productPerformance(this.reports.scope(principal, query.providerId)));
+    return this.ok(await this.reports.productPerformance(await this.reports.scope(principal, query.providerId)));
   }
 
   @Get('reports/export')
   @RequirePermissions(lp('reports', 'read'))
-  @ApiOperation({ summary: 'A report as CSV (audited)' })
-  @ApiEnvelope(200, 'CSV file', LendingFileDto)
+  @ApiOperation({ summary: 'A report as CSV or Excel (audited)' })
+  @ApiEnvelope(200, 'File', LendingFileDto)
   async export(
     @CurrentPrincipal() principal: Principal,
     @Query(zod(ExportQuery)) query: z.infer<typeof ExportQuery>,
   ): Promise<ApiResult<LendingFile>> {
-    const scope = this.reports.scope(principal, query.providerId);
+    const scope = await this.reports.scope(principal, query.providerId);
     const r = this.reports.range(query.from, query.to);
+    if (query.report === 'income' || query.report === 'fund-utilization') this.reports.assertEveryBranch(principal);
     await this.reports.recordExport(principal, {
       report: query.report,
-      providerId: scope,
+      scope,
       from: r.from,
       to: r.to,
       q: query.q,
@@ -236,18 +239,20 @@ export class ReportsController extends BaseController {
       case 'portfolio': {
         const rows = await this.reports.portfolio(scope);
         return this.ok(
-          csvFile(
-            `portfolio_${now}.csv`,
+          tableFile(
+            query.format,
+            `portfolio_${now}`,
             ['Provider', 'Active loans', 'Principal', 'Interest', 'Fees', 'Penalties', 'Tax', 'Total outstanding', 'Overdue principal', 'PAR 1+', 'PAR 30+', 'PAR 90+', 'NPL borrowers', 'Fund cash', 'Reserved', 'Accrued through'],
-            rows.map((x) => [x.providerName, x.activeLoans, amountCell(x.principal), amountCell(x.interest), amountCell(x.fee), amountCell(x.penalty), amountCell(x.tax), amountCell(x.totalOutstanding), amountCell(x.overduePrincipal), amountCell(x.par1), amountCell(x.par30), amountCell(x.par90), x.nplBorrowers, amountCell(x.cash), amountCell(x.reserved), x.accruedThrough ?? '']),
+            rows.map((x) => [x.providerName, x.activeLoans, amountCell(x.principal), amountCell(x.interest), amountCell(x.fee), amountCell(x.penalty), amountCell(x.tax), amountCell(x.totalOutstanding), amountCell(x.overduePrincipal), amountCell(x.par1), amountCell(x.par30), amountCell(x.par90), x.nplBorrowers, x.cash === null ? '' : amountCell(x.cash), x.reserved === null ? '' : amountCell(x.reserved), x.accruedThrough ?? '']),
           ),
         );
       }
       case 'aging': {
         const { buckets } = await this.reports.aging(scope, { classification: null, q: null });
         return this.ok(
-          csvFile(
-            `aging_${now}.csv`,
+          tableFile(
+            query.format,
+            `aging_${now}`,
             ['Days past due', 'Loans', 'Principal', 'Total outstanding'],
             buckets.map((x) => [x.bucket, x.loans, amountCell(x.principal), amountCell(x.totalOutstanding)]),
           ),
@@ -256,8 +261,9 @@ export class ReportsController extends BaseController {
       case 'collections': {
         const { rows, total } = await this.reports.collections(scope, r);
         return this.ok(
-          csvFile(
-            `collections_${stamp}.csv`,
+          tableFile(
+            query.format,
+            `collections_${stamp}`,
             ['Date', 'Receipts', 'Amount', 'Principal', 'Interest', 'Fees', 'Penalties', 'Tax', 'Overpayment'],
             [...rows, total].map((x) => [x.date, x.receipts, amountCell(x.amount), amountCell(x.principal), amountCell(x.interest), amountCell(x.fee), amountCell(x.penalty), amountCell(x.tax), amountCell(x.excess)]),
           ),
@@ -266,8 +272,9 @@ export class ReportsController extends BaseController {
       case 'income': {
         const rows = await this.reports.income(scope, r);
         return this.ok(
-          csvFile(
-            `income_${stamp}.csv`,
+          tableFile(
+            query.format,
+            `income_${stamp}`,
             ['Provider', 'Interest earned', 'Fees earned', 'Penalties earned', 'Write-offs', 'Net income', 'Interest collected', 'Fees collected', 'Penalties collected', 'Tax charged', 'Tax collected'],
             rows.map((x) => [x.providerName, amountCell(x.interestEarned), amountCell(x.feeEarned), amountCell(x.penaltyEarned), amountCell(x.writeOffs), amountCell(x.netIncome), amountCell(x.interestCollected), amountCell(x.feeCollected), amountCell(x.penaltyCollected), amountCell(x.taxCharged), amountCell(x.taxCollected)]),
           ),
@@ -276,8 +283,9 @@ export class ReportsController extends BaseController {
       case 'disbursements': {
         const rows = await this.reports.disbursements(scope, r);
         return this.ok(
-          csvFile(
-            `disbursements_${stamp}.csv`,
+          tableFile(
+            query.format,
+            `disbursements_${stamp}`,
             ['Requested at', 'Completed at', 'Loan', 'Provider', 'Product', 'Borrower phone', 'Borrower name', 'Credit account', 'Amount', 'Disbursement status', 'Loan status', 'CBS reference', 'HTTP status', 'Error'],
             rows.map((x) => [x.requestedAt.toISOString(), iso(x.completedAt) ?? '', x.loanNumber, x.provider, x.product, x.borrowerPhone, x.borrowerName ?? '', x.account, amountCell(x.amount), x.status, x.loanStatus, x.cbsReference ?? '', x.httpStatus ?? '', x.error ?? '']),
           ),
@@ -286,8 +294,9 @@ export class ReportsController extends BaseController {
       case 'classification': {
         const { classification } = await this.reports.aging(scope, { classification: null, q: null });
         return this.ok(
-          csvFile(
-            `nbe-classification_${now}.csv`,
+          tableFile(
+            query.format,
+            `nbe-classification_${now}`,
             ['Provider', ...NBE_CLASSES.flatMap((c) => [`${c.label} loans`, `${c.label} principal`, `${c.label} outstanding`]), 'Total loans', 'Total principal', 'Total outstanding'],
             classification.map((x) => [
               x.providerName,
@@ -302,8 +311,9 @@ export class ReportsController extends BaseController {
       case 'borrower-aging': {
         const rows = await this.reports.borrowerAging(scope, { classification: query.class, q: query.q });
         return this.ok(
-          csvFile(
-            `borrower-aging_${now}.csv`,
+          tableFile(
+            query.format,
+            `borrower-aging_${now}`,
             ['Borrower name', 'Phone', 'Accounts', 'Providers', 'Loans', 'Days past due', 'Classification', 'Principal', 'Interest', 'Fees', 'Penalties', 'Tax', 'Overdue principal', 'Total outstanding'],
             rows.map((x) => [x.borrowerName ?? '', x.phoneNumber, x.accounts.join(' '), x.providers.join('; '), x.loanNumbers.join(' '), x.daysPastDue, nbeLabel(x.classification), amountCell(x.principal), amountCell(x.interest), amountCell(x.fee), amountCell(x.penalty), amountCell(x.tax), amountCell(x.overduePrincipal), amountCell(x.totalOutstanding)]),
           ),
@@ -312,8 +322,9 @@ export class ReportsController extends BaseController {
       case 'fund-utilization': {
         const rows = await this.reports.fundUtilization(scope, r);
         return this.ok(
-          csvFile(
-            `fund-utilization_${stamp}.csv`,
+          tableFile(
+            query.format,
+            `fund-utilization_${stamp}`,
             ['Provider', 'Capital', 'Loan fund (cash)', 'Reserved for pending disbursements', 'Available to lend', 'Principal outstanding', 'Utilization %', 'Disbursed in period', 'Principal recovered in period'],
             rows.map((x) => [x.providerName, amountCell(x.capital), amountCell(x.cash), amountCell(x.reserved), amountCell(x.available), amountCell(x.principalOutstanding), x.utilization === null ? '' : (x.utilization * 100).toFixed(2), amountCell(x.disbursed), amountCell(x.principalRecovered)]),
           ),
@@ -322,8 +333,9 @@ export class ReportsController extends BaseController {
       case 'regulatory': {
         const { rows, documentTypes } = await this.reports.regulatory(scope, r, { q: query.q });
         return this.ok(
-          csvFile(
-            `nbe-loan-register_${stamp}.csv`,
+          tableFile(
+            query.format,
+            `nbe-loan-register_${stamp}`,
             ['First name', 'Middle name', 'Last name', 'Phone', 'Account', 'Region', 'City', 'Occupation', 'Net monthly income', ...documentTypes.map((t) => t.name), 'Loan account ref no', 'Provider', 'Loan product', 'Application amount', 'Approved/disbursed amount', 'Disbursement date', 'Maturity date', 'Duration (days)', 'Repayment frequency', 'Interest rate', 'Service charge', 'Outstanding balance', 'Days past due', 'Loan classification', 'Settlement date', 'Loan cycle', 'Credit score'],
             rows.map((x) => [x.firstName, x.middleName, x.lastName, x.phoneNumber, x.account, x.region, x.city, x.occupation, x.monthlyIncome ?? '', ...documentTypes.map((t) => x.documents[t.id] ?? ''), x.loanNumber, x.provider, x.product, amountCell(x.applicationAmount), amountCell(x.approvedAmount), x.disbursementDate, x.maturityDate ?? '', x.durationDays ?? '', x.repaymentFrequency, x.interestRate, x.serviceCharge, amountCell(x.outstanding), x.daysPastDue, x.classification, x.settlementDate ?? '', x.loanCycle, x.creditScore ?? '']),
           ),
@@ -332,8 +344,9 @@ export class ReportsController extends BaseController {
       case 'receipts': {
         const rows = await this.reports.receipts(scope, r);
         return this.ok(
-          csvFile(
-            `receipts_${stamp}.csv`,
+          tableFile(
+            query.format,
+            `receipts_${stamp}`,
             ['Receipt', 'Value date', 'Received at', 'Loan', 'Provider', 'Borrower phone', 'Borrower name', 'Channel', 'External reference', 'Amount', 'Principal', 'Interest', 'Fees', 'Penalties', 'Tax', 'Overpayment', 'Status', 'Reversed at', 'Reversal reason'],
             rows.map((x) => [x.receiptNo, dayToIso(x.valueDay), x.receivedAt.toISOString(), x.loanNumber, x.provider, x.borrowerPhone, x.borrowerName ?? '', x.channel, x.externalReference ?? '', amountCell(x.amount), amountCell(x.principal), amountCell(x.interest), amountCell(x.fee), amountCell(x.penalty), amountCell(x.tax), amountCell(x.excess), x.status, iso(x.reversedAt) ?? '', x.reversalReason ?? '']),
           ),
@@ -343,8 +356,9 @@ export class ReportsController extends BaseController {
         const rows = await this.reports.loanBook(scope);
         const day = (d: number | null) => (d === null ? '' : dayToIso(d));
         return this.ok(
-          csvFile(
-            `loan-book_${now}.csv`,
+          tableFile(
+            query.format,
+            `loan-book_${now}`,
             ['Loan', 'Status', 'Provider', 'Product', 'Borrower phone', 'Borrower name', 'Principal', 'Disbursed', 'Maturity', 'Principal outstanding', 'Interest outstanding', 'Fee outstanding', 'Penalty outstanding', 'Tax outstanding', 'Overpayment held', 'Days past due', 'Interest accrued', 'Principal paid', 'Written off', 'Accrued through'],
             rows.map((x) => [x.loanNumber, x.status, x.provider, x.product, x.borrowerPhone, x.borrowerName ?? '', amountCell(x.principalAmount), day(x.disbursementDay), day(x.maturityDay), amountCell(x.principal), amountCell(x.interest), amountCell(x.fee), amountCell(x.penalty), amountCell(x.tax), amountCell(x.credit), x.daysPastDue, amountCell(x.interestAccrued), amountCell(x.principalPaid), amountCell(x.writtenOff), day(x.accruedThroughDay)]),
           ),

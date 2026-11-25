@@ -10,6 +10,7 @@ import {
   UploadError,
   type DataSetDefinition,
 } from '#modules/lending/domain/data-provisioning.js';
+import { ACTIVE_NAME_MESSAGE, hasActiveExtension } from '#core/domain/uploads.js';
 import { cleanFileName } from '#modules/lending/domain/document-files.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
 import {
@@ -32,7 +33,7 @@ import {
   SPREADSHEET_READER,
   type SpreadsheetReader,
 } from '#modules/lending/kernel/application/ports/spreadsheet-reader.port.js';
-import { assertProviderAccess } from '#modules/lending/kernel/application/staff-scope.js';
+import { assertWholeProvider } from '#modules/lending/kernel/application/staff-scope.js';
 import {
   DATA_SETS,
   PRODUCTS,
@@ -83,7 +84,7 @@ export class ScoringUseCases {
   ) {}
 
   async assertProvider(principal: Principal, providerId: string): Promise<string> {
-    assertProviderAccess(principal, providerId, 'Provider');
+    assertWholeProvider(principal, providerId, 'Provider');
     const provider = await this.providers.findById(providerId);
     if (!provider) throw new ApiError(404, 'Provider not found.');
     return provider.name;
@@ -221,8 +222,9 @@ export class ScoringUseCases {
   async upload(principal: Principal, configId: string, file: UploadedFile) {
     const dataSet = await this.dataSets.findById(configId);
     if (!dataSet) throw new ApiError(404, 'Data set not found.');
-    assertProviderAccess(principal, dataSet.providerId, 'Data set');
+    assertWholeProvider(principal, dataSet.providerId, 'Data set');
 
+    if (hasActiveExtension(file.name)) throw new ApiError(400, ACTIVE_NAME_MESSAGE, 'file');
     let parsed;
     try {
       parsed = parseUpload(file.bytes, file.name, [...dataSet.columns], (b) => this.spreadsheets.rows(b));

@@ -110,15 +110,32 @@ describe('users', () => {
     expect((await admin.get(`/api/v1/users/${crypto.randomUUID()}`)).status).toBe(404);
     expect((await admin.get('/api/v1/users/not-a-uuid')).status).toBe(400);
 
-    const updated = await admin.patch<User>(`/api/v1/users/${user.id}`, {
+    // A change of what the account may do waits for a second person.
+    const requested = await admin.patch<Ticket>(`/api/v1/users/${user.id}`, {
       version: user.version,
+      fullName: 'Updated User',
+      roles: ['USER', 'AUDITOR'],
+      branchCode: null,
+    });
+    expect(requested.status).toBe(202);
+    const approved = await checker.post<Approval>(
+      `/api/v1/approvals/${requested.body.data.approvalId}/approve`,
+      {},
+    );
+    expect(approved.body.data.status).toBe('APPROVED');
+    const updated = (await admin.get<User>(`/api/v1/users/${user.id}`)).body.data;
+    expect(updated.roles.sort()).toEqual(['AUDITOR', 'USER']);
+
+    // Locking does not: the console sends the whole form, with only the status changed.
+    const locked = await admin.patch<User>(`/api/v1/users/${user.id}`, {
+      version: updated.version,
       fullName: 'Updated User',
       roles: ['USER', 'AUDITOR'],
       status: 'LOCKED',
       branchCode: null,
     });
-    expect(updated.status).toBe(200);
-    expect(updated.body.data.status).toBe('LOCKED');
+    expect(locked.status).toBe(200);
+    expect(locked.body.data.status).toBe('LOCKED');
     const stale = await admin.patch(`/api/v1/users/${user.id}`, {
       version: user.version,
       fullName: 'Stale',
@@ -134,6 +151,61 @@ describe('users', () => {
       `/api/v1/users/${user.id}/sessions/terminate`,
     );
     expect(terminated.status).toBeLessThan(300);
+  });
+
+  it('keeps an administrator away from accounts that hold more than they do', async () => {
+    const list = await admin.get<User[]>('/api/v1/users?search=admin&pageSize=50');
+    const root = list.body.data.find((u) => u.username === 'admin')!;
+    const officer = await createUser({ roles: ['LOAN_OFFICER'] });
+    for (const target of [root, officer]) {
+      const reset = await checker.post(`/api/v1/users/${target.id}/reset-password`, {
+        newPassword: 'Zt4$rNb8Vq@3',
+      });
+      expect(reset.status).toBe(403);
+      const email = await checker.patch(`/api/v1/users/${target.id}`, {
+        version: target.version,
+        email: `${unique('taken.')}@example.com`,
+      });
+      expect(email.status).toBe(403);
+      const scope = await checker.put(`/api/v1/lending/staff-scopes/${target.id}`, { providerId: null });
+      expect(scope.status).toBe(403);
+    }
+    const remove = await checker.delete(`/api/v1/users/${root.id}?version=${root.version}`);
+    expect(remove.status).toBe(403);
+    const lockRoot = await checker.patch(`/api/v1/users/${root.id}`, { version: root.version, status: 'LOCKED' });
+    expect(lockRoot.status).toBe(403);
+
+    // Every refusal is on record.
+    const denied = await admin.get<Array<{ action: string; actorUsername: string; resourceId: string }>>(
+      `/api/v1/audit-logs?filter[action]=AUTHZ_DENIED&filter[resourceId]=${officer.id}&pageSize=20`,
+    );
+    expect(denied.status).toBe(200);
+    expect(denied.body.data.filter((r) => r.actorUsername === 'useradmin').length).toBeGreaterThanOrEqual(2);
+
+    // Containment stays possible: disabling the officer takes effect at once.
+    const disabled = await checker.patch<User>(`/api/v1/users/${officer.id}`, {
+      version: officer.version,
+      status: 'DISABLED',
+    });
+    expect(disabled.status).toBe(200);
+    expect(disabled.body.data.status).toBe('DISABLED');
+  });
+
+  it('ends the sessions of someone whose role or role permissions change', async () => {
+    const clerk = await createUser({ roles: ['AUDITOR'] });
+    // The first sign-in asks for a new password; an administrator's temporary one is replaced here.
+    const signedIn = await api.signInFirstTime(clerk.username, PASSWORD, 'Hn7!vTq2Lp@9');
+    expect((await signedIn.get('/api/v1/users/me')).status).toBe(200);
+
+    const current = (await admin.get<User>(`/api/v1/users/${clerk.id}`)).body.data;
+    const requested = await admin.patch<Ticket>(`/api/v1/users/${clerk.id}`, {
+      version: current.version,
+      roles: ['USER'],
+    });
+    expect((await signedIn.get('/api/v1/users/me')).status).toBe(200);
+    await checker.post(`/api/v1/approvals/${requested.body.data.approvalId}/approve`, {});
+    // The very next request with the old token is refused.
+    expect((await signedIn.get('/api/v1/users/me')).status).toBe(401);
   });
 
   it('deletes a user through four-eyes approval, then restores it', async () => {

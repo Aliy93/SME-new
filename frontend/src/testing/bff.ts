@@ -51,7 +51,7 @@ const state = {
   cookies: new Map<string, string>(),
   calls: [] as BackendCall[],
   replies: new Map<string, Reply>(),
-  setCookies: [] as Array<{ name: string; value: string }>,
+  setCookies: [] as Array<{ name: string; value: string } & Record<string, unknown>>,
 };
 
 /** Shared state of the fakes: replies, recorded calls, request headers and cookies. */
@@ -154,8 +154,8 @@ export function nextHeadersModule() {
       state.cookies.has(name) ? { name, value: state.cookies.get(name)! } : undefined,
     getAll: () => [...state.cookies].map(([name, value]) => ({ name, value })),
     has: (name: string) => state.cookies.has(name),
-    set: vi.fn((name: string | { name: string; value: string }, value?: string) => {
-      const entry = typeof name === 'string' ? { name, value: value ?? '' } : name;
+    set: vi.fn((name: string | { name: string; value: string }, value?: string, options = {}) => {
+      const entry = typeof name === 'string' ? { name, value: value ?? '', ...options } : name;
       state.setCookies.push(entry);
       state.cookies.set(entry.name, entry.value);
     }),

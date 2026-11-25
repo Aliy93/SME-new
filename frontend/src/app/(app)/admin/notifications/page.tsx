@@ -5,6 +5,8 @@ import { NotificationsPage } from '@/features/lending/components/messaging/notif
 export const metadata: Metadata = { title: 'SMS notifications' };
 
 export default async function Page() {
-  await requireUser({ permission: 'lending.notifications:read' });
+  await requireUser({
+    anyOf: ['lending.notifications:read', 'lending.notifications.campaigns:read'],
+  });
   return <NotificationsPage />;
 }

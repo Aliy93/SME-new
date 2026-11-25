@@ -27,7 +27,14 @@ import {
 } from './borrower-format';
 import { inRange, quickPicks } from './borrower-logic';
 import { DocumentList } from './document-list';
-import { useApply, useEligibility, useQuote, useRefreshAccounts } from './use-borrower-app';
+import { BankChecking } from './bank-checking';
+import {
+  isBankChecking,
+  useApply,
+  useEligibility,
+  useQuote,
+  useRefreshAccounts,
+} from './use-borrower-app';
 
 type Submitted = ApiSchemas['LendingApplicationSubmitted'];
 /** Money in minor units, like the rest of the API. */
@@ -130,7 +137,9 @@ export function ApplyPage({ id }: Readonly<{ id: string }>) {
         <ArrowLeft className="size-4" aria-hidden /> {e.product?.name ?? t('back')}
       </button>
 
-      {e.eligible ? null : (
+      {e.eligible ? null : isBankChecking(e) ? (
+        <BankChecking title={t('checking')}>{t('checkingHelp')}</BankChecking>
+      ) : (
         <Alert tone="warning" title={t('notEligible')}>
           {reason(e.reasonCode, e.reasonParams, e.reason)}
         </Alert>

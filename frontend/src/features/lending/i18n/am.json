@@ -101,7 +101,8 @@
       "total": "ድምር",
       "created": "የተፈጠረበት",
       "score": "ነጥብ",
-      "allProviders": "ሁሉም አበዳሪዎች"
+      "allProviders": "ሁሉም አበዳሪዎች",
+      "branch": "ቅርንጫፍ"
     },
     "form": {
       "required": "ይህ መሞላት አለበት።",
@@ -177,10 +178,26 @@
       "repay": {
         "action": "ክፍያ መዝግብ",
         "title": "በእጅ የተቀበለ ክፍያ መዝግብ",
-        "help": "ከዋሌት ውጭ ለተቀበለ ገንዘብ (የቅርንጫፍ ጥሬ ገንዘብ፣ የባንክ ዝውውር)። ሁለተኛ ሰው ካጸደቀው በኋላ ብቻ ይመዘገባል፤ በቅደም ተከተል ለቅጣት፣ ለክፍያ፣ ለወለድ፣ ለግብር ከዚያም ለዋና ገንዘብ ይውላል።",
+        "help": "ከዋሌት ውጭ ለተቀበለ ገንዘብ (በቅርንጫፍ ጥሬ ገንዘብ፣ የባንክ ዝውውር፣ ቼክ)። የሚመዘገበው ሁለተኛ ሰው ካጸደቀው በኋላ ብቻ ነው፤ ለቅጣት፣ ለክፍያዎች፣ ለወለድ፣ ለግብር፣ ከዚያም ለዋና ገንዘብ ይውላል።",
         "owedToday": "የዛሬ ዕዳ፦ {amount}",
         "reference": "የባንክ ወይም የገንዘብ ተቀባይ ማጣቀሻ",
-        "done": "ክፍያው ተመዝግቧል።"
+        "done": "ክፍያው ተመዝግቧል።",
+        "source": "የተከፈለበት መንገድ",
+        "sourcePlaceholder": "ይምረጡ…",
+        "paidOn": "የተከፈለበት ቀን",
+        "owedOn": "በዚያ ቀን የነበረው ዕዳ፦ {amount}",
+        "earliest": "ይህ ብድር ከ{date} ጀምሮ የተከፈሉ ክፍያዎችን ይቀበላል።",
+        "future": "ክፍያ ወደፊት ባለ ቀን ሊመዘገብ አይችልም።",
+        "backdated": "ከዚያ ቀን ወዲህ የታሰቡ ክፍያዎች ሲጸድቅ ይመለሳሉ።",
+        "bankReference": "ለባንክ ዝውውር፦ የFT ማጣቀሻ፣ ለምሳሌ FT26330ABCDE።",
+        "receipt": "ደረሰኝ ወይም የባንክ ወረቀት",
+        "receiptHint": "PDF፣ JPEG ወይም PNG፣ እስከ 5 ሜባ። አጽዳቂው ያየዋል።",
+        "sources": {
+          "CASH": "በቅርንጫፍ ጥሬ ገንዘብ",
+          "BANK_TRANSFER": "የባንክ ዝውውር",
+          "CHEQUE": "ቼክ",
+          "OTHER": "ሌላ መንገድ"
+        }
       },
       "refund": {
         "action": "ትርፍ ክፍያ መልስ",
@@ -204,7 +221,17 @@
         "done": "ክፍያው ተቀልብሷል።"
       },
       "receiptPdf": "ደረሰኝ",
-      "receiptPdfFor": "ደረሰኝ {receipt} በPDF ያውርዱ"
+      "receiptPdfFor": "ደረሰኝ {receipt} በPDF ያውርዱ",
+      "reversePayout": {
+        "action": "የተመለሰ ክፍያ",
+        "title": "የ{loan} ክፍያን መመለስ",
+        "help": "ባንኩ ካረጋገጠ በኋላ ለመለሰው ክፍያ። ብድሩ ከዚያ ወዲህ ከታሰቡት ክፍያዎች ጋር ከመዝገብ ይወጣል፤ ገንዘቡ ወደ አበዳሪው ፈንድ ይመለሳል፤ ተበዳሪው ምንም ዕዳ የለበትም። መጀመሪያ መመለሱን በኮር ባንኪንግ ያረጋግጡ።",
+        "reference": "የመመለሻው የባንክ ማጣቀሻ",
+        "submit": "መመለስን ጠይቅ",
+        "done": "ክፍያው ተመልሷል።"
+      },
+      "givenBack": "{amount} የታሰበ ክፍያ ተመልሷል",
+      "openReceipt": "{name} ክፈት"
     },
     "applications": {
       "title": "ማመልከቻዎች",
@@ -308,6 +335,27 @@
         "posted": "የተቀበለ",
         "count": "ደረሰኞች",
         "failed": "ያልተሳኩ የዋሌት ክፍያዎች"
+      },
+      "tabs": {
+        "received": "የተቀበሉ",
+        "unbooked": "ያልተመዘገቡ"
+      },
+      "unbooked": {
+        "title": "ያልተመዘገቡ የዋሌት ክፍያዎች",
+        "help": "ማረጋገጫ ያልመጣላቸው፣ በክፍያ መግቢያው የተከለከሉ ወይም በሌላ መጠን የተረጋገጡ የዋሌት ክፍያዎች። የባንክ መግለጫው ገንዘቡን ካሳየ ክፍያውን በFT ማጣቀሻው ይመዝግቡ።",
+        "empty": "የሚጠብቅ የዋሌት ክፍያ የለም።",
+        "search": "ግብይት፣ ማጣቀሻ፣ ብድር ወይም ተበዳሪ",
+        "started": "የተጀመረበት",
+        "asked": "የተጠየቀው",
+        "reported": "የክፍያ መግቢያው {amount} ይላል",
+        "why": "ምክንያት",
+        "noConfirmation": "ማረጋገጫ አልመጣም።",
+        "settle": "መዝግብ",
+        "settleTitle": "በ{loan} ላይ የዋሌት ክፍያ መመዝገብ",
+        "settleHelp": "የባንክ መግለጫው የሚያሳየውን ያስገቡ። አንድ ጊዜ ብቻ ይመዘገባል፤ በኋላ የሚመጣ ማረጋገጫ ምንም አይለውጥም።",
+        "reference": "የባንክ ማጣቀሻ (FT)",
+        "paidOn": "የተከፈለበት ቀን",
+        "done": "ክፍያው ተመዝግቧል።"
       }
     },
     "borrowers": {
@@ -359,6 +407,22 @@
         "title": "የዚህን ተበዳሪ እገዳ ማንሳት",
         "help": "እንደገና መግባትና ማመልከት ይችላሉ።",
         "done": "የተበዳሪው እገዳ ተነስቷል።"
+      },
+      "offers": {
+        "on": "ማስታወቂያ በSMS፦ በርቷል",
+        "off": "ማስታወቂያ በSMS፦ ጠፍቷል",
+        "saved": "ተቀምጧል።"
+      },
+      "branch": {
+        "label": "ቅርንጫፍ",
+        "unknown": "ገና አልታወቀም",
+        "byStaff": "በሠራተኛ የተቀመጠ",
+        "byBank": "ከኮር ባንኪንግ",
+        "action": "ቅርንጫፍ ቀይር",
+        "title": "የዚህ ተበዳሪ ቅርንጫፍ",
+        "help": "የሚበደረው ሁሉ የዚህ ቅርንጫፍ ነው፤ የዚያ ቅርንጫፍ ሠራተኞች ያዩታል፣ የሌሎች ቅርንጫፎች ሠራተኞች አያዩትም። እዚህ የተቀመጠ ቅርንጫፍ ወደ ኮር ባንኪንግ እስኪመለስ ይቆያል።",
+        "giveBack": "ከኮር ባንኪንግ ያለውን ተጠቀም",
+        "saved": "ቅርንጫፉ ተቀምጧል።"
       }
     },
     "documents": {
@@ -404,7 +468,8 @@
         "help": "ተበዳሪው ምክንያቱ ይላክለታል፤ እንደገና ሊያቀርበው ይችላል።",
         "reason": "ለተበዳሪው የሚታይ ምክንያት",
         "done": "ሰነዱ ውድቅ ተደርጓል።"
-      }
+      },
+      "duplicatesElsewhere": "{count, plural, one {የሌላ ቅርንጫፍ # ተበዳሪ} other {የሌሎች ቅርንጫፎች # ተበዳሪዎች}}"
     },
     "providers": {
       "title": "አበዳሪዎች",
@@ -813,7 +878,7 @@
       "date": "ቀን",
       "journal": "ምዝገባ",
       "asOf": "እስከ",
-      "export": "CSV ላክ",
+      "export": "ላክ",
       "opening": "የመክፈቻ ቀሪ",
       "closing": "የመዝጊያ ቀሪ",
       "lines": "መስመሮች",
@@ -832,7 +897,8 @@
         "accounts": "የሂሳብ ሰንጠረዥ",
         "journals": "ምዝገባዎች",
         "trial-balance": "የሙከራ ሚዛን",
-        "verification": "ማረጋገጫ"
+        "verification": "ማረጋገጫ",
+        "transfers": "ዝውውሮች"
       },
       "accountTypes": {
         "ASSET": "ሀብት",
@@ -850,7 +916,9 @@
         "WRITE_OFF": "ስረዛ",
         "REFUND": "ተመላሽ ክፍያ",
         "TAX_REMITTANCE": "የግብር ገቢ",
-        "ADJUSTMENT": "ማስተካከያ"
+        "ADJUSTMENT": "ማስተካከያ",
+        "COLLECTION": "የተሰበሰበ ገቢ",
+        "COLLECTION_TRANSFER": "የተዛወረ ገቢ"
       },
       "capital": {
         "action": "ካፒታል",
@@ -868,6 +936,43 @@
         "help": "የሚከፈለው ግብር {amount} ነው።",
         "reference": "የክፍያ ማጣቀሻ",
         "done": "የግብር ክፍያው ተመዝግቧል።"
+      },
+      "transfers": {
+        "title": "የተሰበሰበ ገቢ ዝውውሮች",
+        "help": "ከተበዳሪዎች የተሰበሰበ ወለድ፣ ክፍያ፣ ቅጣትና ግብር፣ እንዲሁም ከብድር ፈንዱ ያወጧቸው ዝውውሮች። ዝውውሩን መጀመሪያ በባንኩ ያድርጉ፤ ከዚያ እዚህ ይመዝግቡ። ከመመዝገቡ በፊት ሁለተኛ ሰው ያረጋግጠዋል።",
+        "components": {
+          "INTEREST": "ወለድ",
+          "FEE": "የአገልግሎት ክፍያ",
+          "PENALTY": "ቅጣት",
+          "TAX": "ግብር"
+        },
+        "available": "የተሰበሰበ፣ ገና ያልተዛወረ",
+        "owedBack": "ተዛውሯል፣ ክፍያው ግን ተቀልብሷል",
+        "transferred": "እስካሁን የተዛወረ፦ {amount}",
+        "waiting": "አንድ ዝውውር ማጽደቅ ይጠብቃል",
+        "record": "ዝውውር መዝግብ",
+        "recordTitle": "ዝውውር መዝግብ፦ {what}",
+        "recordHelp": "እስከ {amount} ማዛወር ይቻላል። ባንኩ ያዛወረውን መጠን ከማጣቀሻው ጋር ያስገቡ።",
+        "done": "ዝውውሩ ተመዝግቧል።",
+        "what": "ምን",
+        "transferredOn": "የተዛወረበት ቀን",
+        "reference": "የባንክ ማጣቀሻ",
+        "accounts": "ሂሳቦች",
+        "fromAccount": "ከሂሳብ",
+        "toAccount": "ወደ ሂሳብ ወይም GL",
+        "people": "የጠየቀና ያጸደቀ",
+        "by": "{maker} · {checker}",
+        "status": "ሁኔታ",
+        "statuses": {
+          "POSTED": "ተመዝግቧል",
+          "REVERSED": "ተቀልብሷል"
+        },
+        "reverse": "ቀልብስ",
+        "reverseTitle": "ዝውውር {reference} ቀልብስ",
+        "reverseHelp": "በስህተት ለተመዘገበ ዝውውር። ገንዘቡ ወደ ፈንዱ ይመለሳል፤ እንደገና ማዛወር ይቻላል። በባንኩ ምንም አያንቀሳቅስም።",
+        "reversed": "ዝውውሩ ተቀልብሷል።",
+        "reason": "ምክንያት",
+        "empty": "በዚህ ጊዜ ዝውውር የለም።"
       }
     },
     "sms": {
@@ -882,7 +987,8 @@
       },
       "tabs": {
         "templates": "መልእክቶች",
-        "log": "የመላኪያ መዝገብ"
+        "log": "የመላኪያ መዝገብ",
+        "campaigns": "ዘመቻዎች"
       },
       "message": "መልእክት",
       "english": "እንግሊዝኛ",
@@ -901,7 +1007,85 @@
       "text": "ጽሑፍ",
       "status": "ሁኔታ",
       "searchPhone": "ስልክ ቁጥር",
-      "noLogs": "በዚህ ጊዜ የተላከ የለም።"
+      "noLogs": "በዚህ ጊዜ የተላከ የለም።",
+      "campaigns": {
+        "title": "የSMS ዘመቻዎች",
+        "help": "ለተበዳሪዎች ቡድን በሁለቱም ቋንቋዎች የሚላክ መልእክት። ረቂቅ ያስቀምጡ፣ ማን እንደሚደርሰው ይመልከቱ፣ ከዚያ ለማጽደቅ ይላኩ። ሁለተኛ ሰው ሳያጸድቅ ምንም አይላክም፤ ለአንድ ሰው ሁለት ጊዜ አይደርስም።",
+        "name": "ስም",
+        "platform": "መላው መድረክ",
+        "lender": "አበዳሪ",
+        "purpose": "ዓይነት",
+        "purposeHelp": "ቅናሽ ወይም ማስታወቂያ እንዳይደርሳቸው ለጠየቁና ክፍያቸው በጣም ለዘገየ ተበዳሪዎች ማስታወቂያ አይላክም።",
+        "purposes": {
+          "NOTICE": "የአገልግሎት መረጃ",
+          "OFFER": "ማስታወቂያ"
+        },
+        "to": "ለማን",
+        "groups": {
+          "ALL": "ለሁሉም ተበዳሪዎች",
+          "NEVER_BORROWED": "ገና ብድር ያልወሰዱ",
+          "OPEN_LOAN": "ክፍት ብድር ያላቸው",
+          "DUE_SOON": "{days, plural, =0 {ክፍያቸው የደረሰ} other {በ# ቀናት ውስጥ የሚከፍሉ}}",
+          "OVERDUE": "{days, plural, =0 {ክፍያቸው የዘገየ} other {ቢያንስ # ቀን የዘገዩ}}",
+          "PAID_OFF": "ከፍለው የጨረሱ፣ ክፍት ብድር የሌላቸው"
+        },
+        "product": "የብድር ዓይነት",
+        "anyProduct": "ማንኛውም",
+        "daysDue": "በስንት ቀን ውስጥ",
+        "daysLate": "ቢያንስ ስንት ቀን የዘገየ",
+        "startOn": "የሚጀምርበት",
+        "english": "እንግሊዝኛ",
+        "amharic": "አማርኛ",
+        "placeholders": "እነዚህን መጠቀም ይችላሉ፦ {names}",
+        "progress": "ሂደት",
+        "sentOf": "ከ{total} {sent} ተልኳል",
+        "status": "ሁኔታ",
+        "statuses": {
+          "DRAFT": "ረቂቅ",
+          "SENDING": "እየተላከ",
+          "PAUSED": "ቆሟል",
+          "COMPLETED": "ተጠናቋል",
+          "CANCELLED": "ተሰርዟል"
+        },
+        "waiting": "ማጽደቅ ይጠብቃል",
+        "empty": "ገና ዘመቻ የለም።",
+        "new": "አዲስ ዘመቻ",
+        "newTitle": "አዲስ ዘመቻ",
+        "editTitle": "ረቂቁን ቀይር",
+        "saveDraft": "ረቂቅ አስቀምጥ",
+        "saved": "ረቂቁ ተቀምጧል።",
+        "open": "{name} ክፈት",
+        "edit": "{name} ቀይር",
+        "submit": "{name} ለማጽደቅ ላክ",
+        "submitted": "ለማጽደቅ ተልኳል።",
+        "pause": "{name} አቁም",
+        "resume": "{name} ቀጥል",
+        "cancel": "{name} ሰርዝ",
+        "cancelTitle": "“{name}” ይሰረዝ?",
+        "cancelHelp": "መልእክቱ ከዚህ በኋላ ለማንም አይደርስም። የደረሳቸው ግን ደርሷቸዋል።",
+        "cancelConfirm": "ዘመቻውን ሰርዝ",
+        "preview": "ማን እንደሚደርሰው አሳይ",
+        "previewCount": "{count, plural, =0 {በዚህ ቡድን ማንም የለም።} other {ለ# ተበዳሪዎች ይደርሳል።}}",
+        "previewOptedOut": "{count, plural, other {# ማስታወቂያ እንዳይደርሳቸው ጠይቀዋል፤ አይላክላቸውም።}}",
+        "previewDays": "በቀን {limit} መልእክት {days, plural, one {በአንድ ቀን ይላካል} other {ወደ # ቀናት ይወስዳል}}።",
+        "previewParts": "እያንዳንዱ በእንግሊዝኛ {en} SMS፣ በአማርኛ {am} ነው።",
+        "notConfigured": "የSMS አቅራቢ አልተዋቀረም፤ ምንም መላክ አይቻልም።",
+        "borrower": "ተበዳሪ",
+        "sentAt": "የተላከበት",
+        "people": {
+          "QUEUED": "እየጠበቀ",
+          "SENDING": "እየተላከ",
+          "SENT": "ተልኳል",
+          "FAILED": "አልተላከም",
+          "SKIPPED": "ተዘሏል",
+          "UNKNOWN": "አልታወቀም"
+        },
+        "peopleBehind": "የጻፈና ያጸደቀ",
+        "by": "{maker} · {checker}",
+        "nobodyYet": "ቡድኑ የሚወሰነው ዘመቻው ሲጸድቅ ነው።",
+        "recipients": "የሚደርሳቸው",
+        "noRecipients": "ማንም የለም።"
+      }
     },
     "reports": {
       "title": "ሪፖርቶች",
@@ -927,15 +1111,15 @@
         "regulatory": "የብሔራዊ ባንክ የብድር መዝገብ"
       },
       "exports": {
-        "portfolio": "CSV ላክ",
+        "portfolio": "ላክ",
         "classification": "ምደባውን ላክ",
         "aging": "የቀናት ክልሎችን ላክ",
         "borrower-aging": "ተበዳሪዎችን ላክ",
         "collections": "የዕለት ድምሮችን ላክ",
         "receipts": "ደረሰኞችን ላክ",
-        "income": "CSV ላክ",
-        "disbursements": "CSV ላክ",
-        "fund-utilization": "CSV ላክ",
+        "income": "ላክ",
+        "disbursements": "ላክ",
+        "fund-utilization": "ላክ",
         "regulatory": "መዝገቡን ላክ"
       },
       "cols": {
@@ -1075,17 +1259,40 @@
     },
     "staff": {
       "title": "የብድር ሰራተኞች",
-      "description": "እያንዳንዱ የሰራተኛ መለያ ለየትኛው አበዳሪ እንደሚሠራ።",
-      "help": "የአበዳሪ ሰራተኞች የዚያን አበዳሪ ማመልከቻዎች፣ ብድሮች፣ ተበዳሪዎችና የለውጥ ጥያቄዎች ብቻ ያያሉ። ሚናዎች በ\"ሚናዎችና ፈቃዶች\" ስር ይተዳደራሉ።",
+      "description": "እያንዳንዱ ሠራተኛ ለየትኛው አበዳሪ፣ ቅርንጫፍ እና ዲስትሪክት እንደሚሠራ።",
+      "help": "የአበዳሪ ሠራተኞች የዚያን አበዳሪ ማመልከቻዎች፣ ብድሮች፣ ተበዳሪዎች እና የለውጥ ጥያቄዎች ብቻ ያያሉ፤ የቅርንጫፍ ሠራተኞች የቅርንጫፎቻቸውን ተበዳሪዎች ብቻ። ሚናዎች በ«ሚናዎች እና ፈቃዶች» ስር ይተዳደራሉ።",
       "search": "ስም ወይም የተጠቃሚ ስም",
       "person": "ሰራተኛ",
       "roles": "ሚናዎች",
       "provider": "የሚሠራው ለ",
       "platform": "መድረክ (ሁሉም አበዳሪዎች)",
-      "change": "ቀይር",
+      "change": "አበዳሪ",
       "dialogTitle": "የ{name} አበዳሪ",
       "dialogHelp": "ክፍለ ጊዜዎቻቸው ይዘጋሉ፤ ስለዚህ ለውጡ ወዲያውኑ ይሠራል። ዋና አስተዳዳሪ ለአንድ አበዳሪ ሊወሰን አይችልም።",
-      "saved": "አበዳሪው ተዘምኗል።"
+      "saved": "አበዳሪው ተዘምኗል።",
+      "branches": "ቅርንጫፎች",
+      "everyBranch": "ሁሉም ቅርንጫፎች",
+      "district": "{name} (ዲስትሪክት)",
+      "andMore": "{names} እና ሌሎች {count}",
+      "changeFor": "የ{name}ን አበዳሪ ቀይር",
+      "changeBranches": "ቅርንጫፎች",
+      "changeBranchesFor": "የ{name}ን ቅርንጫፎች ቀይር",
+      "units": {
+        "title": "የ{name} ቅርንጫፎች",
+        "help": "ክፍለ ጊዜዎቻቸው ይዘጋሉ፤ ለውጡ ወዲያውኑ ይሠራል። የእነዚህን ቅርንጫፎች ተበዳሪዎች፣ ብድሮች እና ጥያቄዎች ብቻ ያያሉ፤ አንድን አበዳሪ በጠቅላላ የሚመለከት ምንም አያዩም።",
+        "worksFor": "የሚሠራው ለ",
+        "every": "ሁሉም ቅርንጫፎች",
+        "some": "የተወሰኑ ቅርንጫፎች ወይም ዲስትሪክቶች ብቻ",
+        "search": "ቅርንጫፍ ወይም ዲስትሪክት",
+        "wholeDistrict": "መላው {name}",
+        "closed": "የተዘጋ",
+        "noDistrict": "ዲስትሪክት የሌላቸው",
+        "noBranches": "እስካሁን ቅርንጫፎች የሉም። በማጣቀሻ መረጃ ውስጥ ያክሉ።",
+        "noMatch": "የሚዛመድ የለም።",
+        "chosen": "{count, plural, one {# ተመርጧል} other {# ተመርጠዋል}}",
+        "chooseOne": "ቢያንስ አንድ ቅርንጫፍ ወይም ዲስትሪክት ይምረጡ።",
+        "saved": "ቅርንጫፎች ተቀምጠዋል።"
+      }
     },
     "app": {
       "testSession": "የሙከራ ክፍለ ጊዜ — ክፍያዎች በማስመሰል ይከናወናሉ፤ እንደ TEST ይመዘገባሉ",
@@ -1157,7 +1364,9 @@
         "payToday": "ዛሬ ከከፈሉ {amount} ነው",
         "payNow": "አሁን ይክፈሉ",
         "viewLoan": "ብድሩን ይመልከቱ",
-        "borrowFrom": "ከ{lender} ይበደሩ"
+        "borrowFrom": "ከ{lender} ይበደሩ",
+        "checking": "የባንክ መረጃዎን እያጣራን ነው",
+        "checkingHelp": "ለመጀመሪያ ጊዜ ጥቂት ደቂቃዎች ሊወስድ ይችላል። ባንኩ እንደመለሰ መበደር የሚችሉት መጠን ይታያል።"
       },
       "apply": {
         "back": "ተመለስ",
@@ -1245,7 +1454,9 @@
           "account": "የሚላክበት",
           "submit": "አሁን ያመልክቱ",
           "change": "ይቀይሩ"
-        }
+        },
+        "checking": "የባንክ መረጃዎን እያጣራን ነው",
+        "checkingHelp": "ለመጀመሪያ ጊዜ ጥቂት ደቂቃዎች ሊወስድ ይችላል። እዚህ መጠበቅ ወይም በኋላ መመለስ ይችላሉ፤ ባንኩ እንደመለሰ የብድር ገደብዎ ይታያል።"
       },
       "loans": {
         "title": "ብድሮቼ",
@@ -1386,7 +1597,8 @@
         "PRODUCT_UNAVAILABLE_NOW": "ይህ የብድር ዓይነት አሁን አይገኝም።",
         "CYCLE_LOCKED": "ይህ ብድር ከዚህ አበዳሪ የወሰዷቸውን ብድሮች ሲከፍሉ ይከፈታል። ለማግኘት በወቅቱ ይክፈሉ።",
         "LIMIT_REACHED": "ከዚህ አበዳሪ ያለዎት ገደብ ሞልቷል። እንደገና ለመበደር ክፍት ብድሮችዎን ይክፈሉ።",
-        "BELOW_MINIMUM": "አሁን ያለዎት ገደብ ለዚህ የብድር ዓይነት ከሚፈለገው ዝቅተኛ መጠን በታች ነው።"
+        "BELOW_MINIMUM": "አሁን ያለዎት ገደብ ለዚህ የብድር ዓይነት ከሚፈለገው ዝቅተኛ መጠን በታች ነው።",
+        "BANK_CHECKING": "የባንክ መረጃዎን እያጣራን ነው። ለመጀመሪያ ጊዜ ጥቂት ደቂቃዎች ሊወስድ ይችላል።"
       },
       "rules": {
         "feeNone": "የአገልግሎት ክፍያ የለም",
@@ -1396,7 +1608,17 @@
         "interestFixedDaily": "በቀን {amount}",
         "interestPercentDaily": "በቀን {value}%",
         "interestPercentDailyCompound": "በቀን {value}%፣ ተደራራቢ"
+      },
+      "profile": {
+        "offers": "ማስታወቂያ በSMS",
+        "offersHelp": "ስለ አዲስ ብድሮችና ዘመቻዎች የሚላኩ መልእክቶች። ስለራስዎ ብድር የሚላኩ ሁልጊዜ ይደርሳሉ።",
+        "offersOn": "ማስታወቂያዎች በSMS ይደርስዎታል።",
+        "offersOff": "ከዚህ በኋላ ማስታወቂያ በSMS አይደርስዎትም።"
       }
+    },
+    "export": {
+      "xlsx": "ኤክሴል (.xlsx)",
+      "csv": "CSV (.csv)"
     }
   }
 }

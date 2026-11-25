@@ -3,11 +3,19 @@ import type { CbsCustomerInfo, CbsStatementLine } from '#modules/lending/domain/
 /**
  * A borrower's core-banking figures for scoring: per verified account, the
  * customer record and six months of statement, reduced straight away to the
- * handful of numbers in CORE_BANKING_FIELDS. Kept for a day, so a borrower
+ * handful of numbers in CORE_BANKING_FIELDS. Kept (settings), so a borrower
  * browsing products does not send the bank a statement request per tap.
  */
 
-export const PROFILE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export interface FiguresPolicy {
+  /** Figures older than this are fetched again. */
+  refreshAfterMs: number;
+  /** Figures older than this are not used for a decision at all. */
+  maxAgeMs: number;
+}
+
+/** A fetch that has run this long belongs to a process that stopped. */
+export const ABANDONED_FETCH_MS = 10 * 60 * 1000;
 /** After a failed attempt, wait this long before asking the bank again. */
 export const RETRY_AFTER_FAILURE_MS = 10 * 60 * 1000;
 export const STATEMENT_MONTHS = 6;
@@ -105,6 +113,14 @@ function wholeMonthsBetween(fromIso: string, toIso: string) {
   return (ty - fy) * 12 + (tm - fm) - (td < fd ? 1 : 0);
 }
 
+/** Where a borrower belongs: the branch of the account opened first. */
+export function homeBranch(infos: ReadonlyArray<Pick<CbsCustomerInfo, 'branchCode' | 'accountOpeningDate'>>): string | null {
+  const [oldest] = infos
+    .filter((i) => i.branchCode)
+    .sort((a, b) => (a.accountOpeningDate ?? '9999').localeCompare(b.accountOpeningDate ?? '9999'));
+  return oldest?.branchCode ?? null;
+}
+
 /** The customer record as scoring figures. The same customer across accounts; the oldest account sets time with the bank. */
 export function summarizeCustomer(infos: CbsCustomerInfo[], todayIso: string): CoreBankingValues {
   const first = <K extends keyof CbsCustomerInfo>(key: K) =>
@@ -131,11 +147,29 @@ export function summarizeCustomer(infos: CbsCustomerInfo[], todayIso: string): C
 export function profileIsCurrent(
   profile: { fetchedAt: Date | null; attemptedAt: Date; lastError: string | null } | null,
   now: Date,
+  policy: FiguresPolicy,
 ): boolean {
   if (!profile) return false;
   if (profile.lastError)
     return now.getTime() - profile.attemptedAt.getTime() < RETRY_AFTER_FAILURE_MS;
   return (
-    profile.fetchedAt !== null && now.getTime() - profile.fetchedAt.getTime() < PROFILE_MAX_AGE_MS
+    profile.fetchedAt !== null && now.getTime() - profile.fetchedAt.getTime() < policy.refreshAfterMs
   );
+}
+
+/** Whether a stored profile may still decide a loan. */
+export function figuresUsable(
+  profile: { fetchedAt: Date | null; attemptedAt: Date } | null,
+  now: Date,
+  policy: FiguresPolicy,
+): boolean {
+  if (!profile) return false;
+  // Without a complete read, the figures are those of the accounts that answered at the last attempt.
+  const readAt = profile.fetchedAt ?? profile.attemptedAt;
+  return now.getTime() - readAt.getTime() < policy.maxAgeMs;
+}
+
+/** Whether a fetch is running, in this process or another. */
+export function fetchIsRunning(profile: { startedAt: Date | null } | null, now: Date): boolean {
+  return Boolean(profile?.startedAt) && now.getTime() - profile!.startedAt!.getTime() < ABANDONED_FETCH_MS;
 }

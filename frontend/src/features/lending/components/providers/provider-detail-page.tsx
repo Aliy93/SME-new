@@ -87,17 +87,19 @@ export function ProviderDetailPage({ id }: Readonly<{ id: string }>) {
         }
       />
       <div className="space-y-4">
-        <FigureTiles
-          items={[
-            { label: t('cash'), value: money(funds.cash), strong: true },
-            { label: t('reserved'), value: money(funds.reserved) },
-            {
-              label: t('available'),
-              value: money(funds.available),
-              tone: funds.available > 0 ? 'success' : undefined,
-            },
-          ]}
-        />
+        {funds ? (
+          <FigureTiles
+            items={[
+              { label: t('cash'), value: money(funds.cash), strong: true },
+              { label: t('reserved'), value: money(funds.reserved) },
+              {
+                label: t('available'),
+                value: money(funds.available),
+                tone: funds.available > 0 ? 'success' : undefined,
+              },
+            ]}
+          />
+        ) : null}
         <Section title={t('sections.details')}>
           <Facts
             items={[

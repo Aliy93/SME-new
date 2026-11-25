@@ -1,3 +1,4 @@
+import type { PrincipalAttributes } from '#core/application/ports/principal-attributes.port.js';
 import type { Principal } from '#core/application/security/principal.js';
 import { ForbiddenError } from '#core/domain/errors/app-error.js';
 import { AuthorizationService } from './authorization.service.js';
@@ -44,6 +45,19 @@ describe('AuthorizationService', () => {
       kind: 'any-of',
       constraints: [{ branchCode: 'B01' }],
     });
+  });
+
+  it('never grants a confined person what their confinement withholds, whatever their roles say', () => {
+    const confining = new AuthorizationService(audit, {
+      withheld: (attributes, permission) =>
+        Boolean(attributes['unit']) && ['audit:read', 'users:update'].includes(permission),
+    } as PrincipalAttributes);
+    const confined = { ...principal(['*']), attributes: { unit: 'B:ADD01' } };
+    expect(confining.can(confined, 'audit:read')).toBe(false);
+    expect(confining.hasPermission(confined, 'audit:read')).toBe(false);
+    expect(confining.hasPermission({ ...confined, permissions: ['users:update:branch'] }, 'users:update')).toBe(false);
+    expect(confining.can(confined, 'users:read')).toBe(true);
+    expect(confining.can({ ...confined, attributes: { unit: null } }, 'audit:read')).toBe(true);
   });
 
   it('throws and audits denials', () => {

@@ -42,7 +42,7 @@ import { ApprovalsController } from './presentation/approvals.controller.js';
     { provide: APPROVAL_GATE, useExisting: ApprovalGateService },
     ApprovalUseCases,
   ],
-  exports: [APPROVAL_GATE],
+  exports: [APPROVAL_GATE, ApprovalUseCases],
 })
 export class ApprovalsModule implements OnModuleInit {
   constructor(

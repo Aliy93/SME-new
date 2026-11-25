@@ -8,7 +8,8 @@ import { normalizePhone } from '#modules/lending/domain/format.js';
 import { trendGranularity, type NbeClass } from '#modules/lending/domain/report-helpers.js';
 import { LendingAuditTrail } from '#modules/lending/kernel/application/lending-audit-trail.js';
 import { LendingEnvironment } from '#modules/lending/kernel/application/lending-environment.js';
-import { providerScopeOf } from '#modules/lending/kernel/application/staff-scope.js';
+import { StaffAccess } from '#modules/lending/kernel/application/staff-access.js';
+import { assertEveryBranch, providerScopeOf } from '#modules/lending/kernel/application/staff-scope.js';
 import {
   aging,
   borrowerAging,
@@ -27,7 +28,7 @@ import {
   type Allocation,
   type PortfolioRow,
 } from '../domain/report-figures.js';
-import { REPORT_QUERIES, type ProviderScope, type ReportQueries } from './ports/report-queries.port.js';
+import { REPORT_QUERIES, type ReportQueries, type ReportScope } from './ports/report-queries.port.js';
 
 /** The longest range any report accepts. */
 export const MAX_RANGE_DAYS = 3660;
@@ -36,6 +37,8 @@ export interface ReportRange {
   from: Day;
   to: Day;
 }
+
+const EVERYTHING: ReportScope = { providerId: null, branches: null };
 
 const sumAllocation = (days: readonly Allocation[]) =>
   days.reduce(
@@ -53,7 +56,9 @@ const sumAllocation = (days: readonly Allocation[]) =>
 
 /**
  * Management, regulatory and accounting reports, and the console dashboard.
- * Provider staff always get their own provider, whatever they ask for.
+ * Provider staff always get their own provider and branch staff their own
+ * branches, whatever they ask for. A provider's fund and ledger have no
+ * branches: branch staff do not see them.
  */
 @Injectable()
 export class ReportsUseCases {
@@ -62,10 +67,17 @@ export class ReportsUseCases {
     private readonly audit: LendingAuditTrail,
     private readonly environment: LendingEnvironment,
     private readonly authorization: AuthorizationService,
+    private readonly access: StaffAccess,
   ) {}
 
-  scope(principal: Principal, requested?: string | null): ProviderScope {
-    return providerScopeOf(principal) ?? (requested || null);
+  async scope(principal: Principal, requested?: string | null): Promise<ReportScope> {
+    const own = await this.access.scopeOf(principal);
+    return { ...own, providerId: own.providerId ?? (requested || null) };
+  }
+
+  /** For the reports drawn from a provider's accounts. */
+  assertEveryBranch(principal: Principal): void {
+    assertEveryBranch(principal);
   }
 
   /** A period no longer than ten years, start before end. */
@@ -78,19 +90,19 @@ export class ReportsUseCases {
   /** The providers a person may filter by (none for provider staff, who see only their own). */
   async providerOptions(principal: Principal) {
     if (providerScopeOf(principal)) return [];
-    return (await this.queries.providers(null)).map((p) => ({ id: p.id, name: p.name }));
+    return (await this.queries.providers(EVERYTHING)).map((p) => ({ id: p.id, name: p.name }));
   }
 
-  async portfolio(scope: ProviderScope): Promise<PortfolioRow[]> {
+  async portfolio(scope: ReportScope): Promise<PortfolioRow[]> {
     const [providers, loans, cash] = await Promise.all([
       this.queries.providers(scope),
       this.queries.activeLoans(scope),
-      this.queries.accountBalances(scope, ['CASH']),
+      scope.branches ? Promise.resolve(null) : this.queries.accountBalances(scope, ['CASH']),
     ]);
-    return portfolio(providers, loans, new Map(cash.map((c) => [c.providerId, c.balance])));
+    return portfolio(providers, loans, cash && new Map(cash.map((c) => [c.providerId, c.balance])));
   }
 
-  async overview(scope: ProviderScope, r: ReportRange) {
+  async overview(scope: ReportScope, r: ReportRange) {
     const [disbursed, borrowers, collected, book, providers, loans] = await Promise.all([
       this.queries.disbursedByDay(r.from, r.to, scope),
       this.queries.borrowersDisbursed(r, scope),
@@ -108,7 +120,7 @@ export class ReportsUseCases {
   }
 
   /** Classification per provider and in total, DPD buckets, and borrowers by worst arrears. */
-  async aging(scope: ProviderScope, filter: { classification: NbeClass | null; q: string | null }) {
+  async aging(scope: ReportScope, filter: { classification: NbeClass | null; q: string | null }) {
     const [providers, loans] = await Promise.all([this.queries.providers(scope), this.queries.activeLoans(scope)]);
     const classes = classification(providers, loans);
     return {
@@ -119,7 +131,7 @@ export class ReportsUseCases {
     };
   }
 
-  async borrowerAging(scope: ProviderScope, filter: { classification: NbeClass | null; q: string | null }) {
+  async borrowerAging(scope: ReportScope, filter: { classification: NbeClass | null; q: string | null }) {
     return this.borrowersIn(await this.queries.activeLoans(scope), filter);
   }
 
@@ -128,7 +140,7 @@ export class ReportsUseCases {
     return borrowerAging(loans, { classification: filter.classification, q, phone: q ? normalizePhone(q) : '' });
   }
 
-  async collections(scope: ProviderScope, r: ReportRange) {
+  async collections(scope: ReportScope, r: ReportRange) {
     const [days, byChannel] = await Promise.all([
       this.queries.collectedByDay(r.from, r.to, scope),
       this.queries.collectedByChannel(r.from, r.to, scope),
@@ -136,34 +148,34 @@ export class ReportsUseCases {
     return { ...collections(days), byChannel };
   }
 
-  receipts(scope: ProviderScope, r: ReportRange) {
+  receipts(scope: ReportScope, r: ReportRange) {
     return this.queries.receipts(r.from, r.to, scope);
   }
 
-  async income(scope: ProviderScope, r: ReportRange) {
+  async income(scope: ReportScope, r: ReportRange) {
     const providers = await this.queries.providers(scope);
     return Promise.all(
       providers.map(async (p) => {
         const [earned, collected] = await Promise.all([
           this.queries.earned(r.from, r.to, p.id),
-          this.queries.collectedByDay(r.from, r.to, p.id),
+          this.queries.collectedByDay(r.from, r.to, { ...scope, providerId: p.id }),
         ]);
         return incomeRow(p, earned, sumAllocation(collected));
       }),
     );
   }
 
-  disbursements(scope: ProviderScope, r: ReportRange) {
+  disbursements(scope: ReportScope, r: ReportRange) {
     return this.queries.disbursementAttempts(r.from, r.to, scope);
   }
 
-  async fundUtilization(scope: ProviderScope, r: ReportRange) {
+  async fundUtilization(scope: ReportScope, r: ReportRange) {
     const [book, capital] = await Promise.all([this.portfolio(scope), this.queries.accountBalances(scope, ['CAPITAL'])]);
     return Promise.all(
       book.map(async (p) => {
         const [disbursed, collected] = await Promise.all([
-          this.queries.disbursedByDay(r.from, r.to, p.providerId),
-          this.queries.collectedByDay(r.from, r.to, p.providerId),
+          this.queries.disbursedByDay(r.from, r.to, { ...scope, providerId: p.providerId }),
+          this.queries.collectedByDay(r.from, r.to, { ...scope, providerId: p.providerId }),
         ]);
         return fundUtilization(p, {
           capital: capital.find((c) => c.providerId === p.providerId)?.balance ?? 0,
@@ -175,7 +187,7 @@ export class ReportsUseCases {
   }
 
   /** Every loan disbursed in the period, one row each, in the National Bank's register shape. */
-  async regulatory(scope: ProviderScope, r: ReportRange, options: { q: string | null; skip?: number; take?: number }) {
+  async regulatory(scope: ReportScope, r: ReportRange, options: { q: string | null; skip?: number; take?: number }) {
     const q = options.q?.trim() || null;
     const [{ loans, total }, documentTypes] = await Promise.all([
       this.queries.regulatoryLoans(r.from, r.to, scope, { q, phone: q ? normalizePhone(q) : null }, options),
@@ -208,7 +220,7 @@ export class ReportsUseCases {
     };
   }
 
-  async productPerformance(scope: ProviderScope) {
+  async productPerformance(scope: ReportScope) {
     const [products, groups, active] = await Promise.all([
       this.queries.products(scope),
       this.queries.disbursedGroups(scope),
@@ -217,13 +229,13 @@ export class ReportsUseCases {
     return productPerformance(products, groups, active);
   }
 
-  loanBook(scope: ProviderScope) {
+  loanBook(scope: ReportScope) {
     return this.queries.loanBook(scope);
   }
 
   recordExport(
     principal: Principal,
-    details: { report: string; providerId: ProviderScope; from: Day; to: Day; q?: string | null; classification?: string | null },
+    details: { report: string; scope: ReportScope; from: Day; to: Day; q?: string | null; classification?: string | null },
   ): Promise<void> {
     return this.audit.record({
       actorId: principal.userId,
@@ -231,7 +243,8 @@ export class ReportsUseCases {
       action: 'REPORT_EXPORTED',
       details: {
         report: details.report,
-        providerId: details.providerId,
+        providerId: details.scope.providerId,
+        ...(details.scope.branches ? { branches: details.scope.branches } : {}),
         from: dayToIso(details.from),
         to: dayToIso(details.to),
         ...(details.q ? { q: details.q } : {}),
@@ -247,19 +260,25 @@ export class ReportsUseCases {
    * summary, which the console already reads.
    */
   async dashboard(principal: Principal, requested: string | null) {
-    const own = providerScopeOf(principal);
-    const providers = own ? [] : await this.queries.providers(null);
-    const scope = own ?? providers.find((p) => p.id === requested)?.id ?? null;
+    const own = await this.access.scopeOf(principal);
+    const providers = own.providerId ? [] : await this.queries.providers(EVERYTHING);
+    const scope = {
+      ...own,
+      providerId: own.providerId ?? providers.find((p) => p.id === requested)?.id ?? null,
+    };
+    const everyBranch = own.branches === null;
     const T = today();
     const monthStart = isoToDay(`${dayToIso(T).slice(0, 8)}01`);
     const since = Math.min(T - 13, monthStart);
 
     const [book, counts, disbursed, collected, funds, loans, statusCounts, products] = await Promise.all([
       this.portfolio(scope),
-      this.queries.dashboardCounts(scope, own),
+      this.queries.dashboardCounts(scope, own.providerId),
       this.queries.disbursedByDay(since, T, scope),
       this.queries.collectedByDay(since, T, scope),
-      this.queries.accountBalances(scope, ['CAPITAL', 'TAX_PAYABLE', 'TAX_RECEIVABLE']),
+      everyBranch
+        ? this.queries.accountBalances(scope, ['CAPITAL', 'TAX_PAYABLE', 'TAX_RECEIVABLE'])
+        : Promise.resolve([]),
       this.queries.activeLoans(scope),
       this.queries.loanStatusCounts(scope),
       this.productPerformance(scope),
@@ -279,7 +298,7 @@ export class ReportsUseCases {
         par30: t.par30 + r.par30,
         par1: t.par1 + r.par1,
         npl: t.npl + r.nplBorrowers,
-        available: t.available + (r.cash - r.reserved),
+        available: t.available + ((r.cash ?? 0) - (r.reserved ?? 0)),
       }),
       { loans: 0, principal: 0, interest: 0, fee: 0, penalty: 0, tax: 0, outstanding: 0, overduePrincipal: 0, par30: 0, par1: 0, npl: 0, available: 0 },
     );
@@ -303,21 +322,25 @@ export class ReportsUseCases {
     return {
       businessDate: dayToIso(T),
       monthStart: dayToIso(monthStart),
-      providerId: scope,
+      providerId: scope.providerId,
       providers: providers.map((p) => ({ id: p.id, name: p.name })),
       devSwitches: this.environment.activeDevSwitches(),
       attention,
-      canSeeAccounting: can('accounting'),
+      canSeeAccounting: everyBranch && can('accounting'),
       canSeeReports: can('reports'),
-      totals,
+      totals: { ...totals, available: everyBranch ? totals.available : null },
       portfolio: book,
       movement: dashboardMovement(T, monthStart, disbursed, collected),
       lentToDate: counts.lentToDate,
       borrowersServed: counts.borrowersServed,
-      ledgerBalanced: counts.ledgerBalanced,
-      capital: fund('CAPITAL'),
-      taxPayable,
-      taxCollectedUnremitted: taxPayable - fund('TAX_RECEIVABLE'),
+      fund: everyBranch
+        ? {
+            ledgerBalanced: counts.ledgerBalanced,
+            capital: fund('CAPITAL'),
+            taxPayable,
+            taxCollectedUnremitted: taxPayable - fund('TAX_RECEIVABLE'),
+          }
+        : null,
       statuses,
       products,
     };

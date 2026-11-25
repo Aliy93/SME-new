@@ -1,14 +1,24 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { TRANSACTION_MANAGER, type TransactionManager } from '#core/application/ports/transaction.port.js';
 import {
   SESSION_TERMINATOR,
   type SessionTerminator,
 } from '#core/application/ports/session-terminator.port.js';
 import type { Principal } from '#core/application/security/principal.js';
+import { AuthorizationService } from '#modules/authorization/application/authorization.service.js';
+import { assertManageable } from '#modules/users/application/staff-account.rules.js';
 import { USER_REPOSITORY, type UserRepository } from '#modules/users/domain/user.repository.js';
 import { isSuperUser } from '#modules/lending/domain/access/permission-codes.js';
+import { MAX_STAFF_UNITS, unitKey, type StaffUnit } from '#modules/lending/domain/branches.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
-import { providerScopeOf } from '#modules/lending/kernel/application/staff-scope.js';
+import { isConfined, providerScopeOf, unitsOf } from '#modules/lending/kernel/application/staff-scope.js';
 import { LendingAuditTrail } from '#modules/lending/kernel/application/lending-audit-trail.js';
+import {
+  BRANCH_DIRECTORY,
+  type BranchDirectory,
+  type LendingBranch,
+  type LendingDistrict,
+} from '#modules/lending/kernel/application/ports/branch-directory.port.js';
 import {
   LENDING_DIRECTORY,
   type LendingDirectory,
@@ -22,12 +32,15 @@ export interface StaffScopeView {
   userId: string;
   providerId: string | null;
   providerName: string | null;
+  /** Branches and districts; none: every branch. */
+  units: Array<StaffUnit & { name: string | null }>;
 }
 
 /**
- * Which lending provider a staff account works for. A scoped account only
- * ever sees that provider's data; an account without a scope is platform
- * staff. Managed by whoever manages users, as it was on SME's Users page.
+ * Which lending provider a staff account works for, and which branches and
+ * districts. A scoped account only ever sees that provider's and those
+ * branches' data; an account without a scope is platform staff. Managed by
+ * whoever manages users, as it was on SME's Users page.
  */
 @Injectable()
 export class StaffScopesUseCases {
@@ -36,44 +49,134 @@ export class StaffScopesUseCases {
     @Inject(LENDING_DIRECTORY) private readonly directory: LendingDirectory,
     @Inject(USER_REPOSITORY) private readonly users: UserRepository,
     @Inject(SESSION_TERMINATOR) private readonly sessions: SessionTerminator,
+    private readonly authz: AuthorizationService,
     private readonly audit: LendingAuditTrail,
+    @Inject(BRANCH_DIRECTORY) private readonly branches: BranchDirectory,
+    @Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManager,
   ) {}
 
   /** The scope of each of the given users (those without one are left out). */
-  async list(userIds: readonly string[]): Promise<StaffScopeView[]> {
-    const [scopes, names] = await Promise.all([this.scopes.providersOf(userIds), this.directory.providerNames()]);
-    return [...scopes].map(([userId, providerId]) => ({
-      userId,
-      providerId,
-      providerName: names.get(providerId) ?? null,
-    }));
+  async list(userIds: readonly string[], locale?: string): Promise<StaffScopeView[]> {
+    const [providers, units, names, unitNames] = await Promise.all([
+      this.scopes.providersOf(userIds),
+      this.scopes.unitsOfUsers(userIds),
+      this.directory.providerNames(),
+      this.unitNames(locale),
+    ]);
+    return [...new Set([...providers.keys(), ...units.keys()])].map((userId) => {
+      const providerId = providers.get(userId) ?? null;
+      return {
+        userId,
+        providerId,
+        providerName: providerId ? (names.get(providerId) ?? null) : null,
+        units: (units.get(userId) ?? []).map((u) => ({ ...u, name: unitNames.get(unitKey(u)) ?? null })),
+      };
+    });
   }
 
   /** The scope carried in the member's own session (what every lending query is confined to). */
-  async mine(principal: Principal): Promise<StaffScopeView> {
-    const providerId = providerScopeOf(principal);
-    return { userId: principal.userId, providerId, providerName: await this.directory.providerName(providerId) };
+  mine(principal: Principal, locale?: string): Promise<StaffScopeView> {
+    return this.view(principal.userId, providerScopeOf(principal), unitsOf(principal) ?? [], locale);
   }
 
-  async get(userId: string): Promise<StaffScopeView> {
-    const providerId = await this.scopes.providerOf(userId);
-    return { userId, providerId, providerName: await this.directory.providerName(providerId) };
+  async get(userId: string, locale?: string): Promise<StaffScopeView> {
+    const [providerId, units] = await Promise.all([this.scopes.providerOf(userId), this.scopes.unitsOf(userId)]);
+    return this.view(userId, providerId, units, locale);
+  }
+
+  private async view(
+    userId: string,
+    providerId: string | null,
+    units: readonly StaffUnit[],
+    locale?: string,
+  ): Promise<StaffScopeView> {
+    const [providerName, names] = await Promise.all([
+      this.directory.providerName(providerId),
+      units.length ? this.unitNames(locale) : new Map<string, string>(),
+    ]);
+    return {
+      userId,
+      providerId,
+      providerName,
+      units: units.map((u) => ({ ...u, name: names.get(unitKey(u)) ?? null })),
+    };
+  }
+
+  private async unitNames(locale?: string): Promise<Map<string, string>> {
+    const { branches, districts } = await this.units(locale);
+    return new Map([
+      ...branches.map((b) => [unitKey({ kind: 'BRANCH', code: b.code }), b.name] as const),
+      ...districts.map((d) => [unitKey({ kind: 'DISTRICT', code: d.code }), d.name] as const),
+    ]);
+  }
+
+  /** The branches and districts to choose from. */
+  async units(locale?: string): Promise<{ branches: LendingBranch[]; districts: LendingDistrict[] }> {
+    const [branches, districts] = await Promise.all([
+      this.branches.branches(locale),
+      this.branches.districts(locale),
+    ]);
+    return { branches, districts };
+  }
+
+  /** Nobody decides what others see from inside a scope of their own. */
+  private assertUnconfined(principal: Principal): void {
+    if (isConfined(principal)) {
+      throw new ApiError(403, 'Only staff who see every provider and branch can change what others see.');
+    }
+  }
+
+  /** Sets the branches and districts a person works for; none is every branch. */
+  async assignUnits(principal: Principal, userId: string, chosen: readonly StaffUnit[]): Promise<StaffScopeView> {
+    this.assertUnconfined(principal);
+    const user = await this.users.findById(userId);
+    if (!user) throw new ApiError(404, 'User not found.');
+    assertManageable(this.authz, principal, user, 'users:update');
+
+    const units = [...new Map(chosen.map((u) => [unitKey(u), u])).values()];
+    if (units.length > MAX_STAFF_UNITS) {
+      throw new ApiError(400, `Choose at most ${MAX_STAFF_UNITS} branches and districts.`, 'units');
+    }
+    if (units.length && isSuperUser(user.permissions)) {
+      throw new ApiError(400, 'A Super Admin sees every branch and cannot be limited to some.', 'units');
+    }
+    const previous = await this.scopes.unitsOf(userId);
+    const had = new Set(previous.map(unitKey));
+    const names = await this.unitNames();
+    // One taken off the list since may stay with the person who has it.
+    const unknown = units.find((u) => !names.has(unitKey(u)) && !had.has(unitKey(u)));
+    if (unknown) throw new ApiError(400, `${unknown.code} is not on the list of branches and districts.`, 'units');
+
+    if (units.length !== previous.length || units.some((u) => !had.has(unitKey(u)))) {
+      await this.tx.run(() => this.scopes.assignUnits(userId, units, principal.userId));
+      // What someone may see changes now, not at their next sign-in.
+      await this.sessions.terminateAllForUser(userId, 'Lending branch scope changed');
+      await this.audit.record({
+        actorId: principal.userId,
+        actorName: principal.username,
+        action: 'STAFF_SCOPE_CHANGED',
+        entity: 'User',
+        entityId: userId,
+        details: { units: { from: previous.map(unitKey), to: units.map(unitKey) } },
+      });
+    }
+    return this.get(userId);
   }
 
   /** Sets, or with null clears, a person's provider. */
   async assign(principal: Principal, userId: string, providerId: string | null): Promise<StaffScopeView> {
+    this.assertUnconfined(principal);
     const user = await this.users.findById(userId);
     if (!user) throw new ApiError(404, 'User not found.');
-    let providerName: string | null = null;
+    assertManageable(this.authz, principal, user, 'users:update');
     if (providerId) {
-      providerName = await this.directory.providerName(providerId);
-      if (!providerName) throw new ApiError(404, 'The selected provider does not exist.', 'providerId');
+      if (!(await this.directory.providerName(providerId))) throw new ApiError(404, 'The selected provider does not exist.', 'providerId');
       if (isSuperUser(user.permissions)) {
         throw new ApiError(400, 'A Super Admin sees every provider and cannot be limited to one.', 'providerId');
       }
     }
     const previous = await this.scopes.providerOf(userId);
-    if (previous === providerId) return { userId, providerId, providerName };
+    if (previous === providerId) return this.get(userId);
 
     await this.scopes.assign(userId, providerId, principal.userId);
     // What someone may see changes now, not at their next sign-in.
@@ -86,6 +189,6 @@ export class StaffScopesUseCases {
       entityId: userId,
       details: { from: previous, to: providerId },
     });
-    return { userId, providerId, providerName };
+    return this.get(userId);
   }
 }

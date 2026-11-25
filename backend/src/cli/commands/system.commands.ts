@@ -135,8 +135,9 @@ const dbStatus: CliCommand = {
   async run({ get, out }) {
     const prisma = get<PrismaService>(PrismaService);
     const [server] = await prisma.client.$queryRaw<
-      Array<{ version: string; database: string; size: string }>
-    >`SELECT CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(64)) AS version, DB_NAME() AS [database],
+      Array<{ version: string; database: string; size: string; rowVersioning: boolean }>
+    >`SELECT (SELECT is_read_committed_snapshot_on FROM sys.databases WHERE database_id = DB_ID()) AS rowVersioning,
+              CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(64)) AS version, DB_NAME() AS [database],
              CONCAT(CAST(SUM(CAST(size AS bigint)) * 8 / 1024 AS varchar(32)), ' MB') AS size
       FROM sys.database_files`;
 
@@ -192,9 +193,15 @@ const dbStatus: CliCommand = {
       () => {
         out.heading('Server');
         out.keyValues([
-          ['PostgreSQL', server?.version],
+          ['SQL Server', server?.version],
           ['Database', server?.database],
           ['Size', server?.size],
+          [
+            'READ_COMMITTED_SNAPSHOT',
+            server?.rowVersioning
+              ? 'on'
+              : 'off (readers wait for writers; see "Reads and locks" in MIGRATION.md)',
+          ],
         ]);
         out.heading('Migrations');
         out.keyValues([

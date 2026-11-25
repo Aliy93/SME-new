@@ -7,6 +7,7 @@ export interface LoanSubject {
   id: string;
   loanNumber: string;
   providerId: string;
+  borrowerId: string;
   borrowerName: string;
   borrowerPhone: string;
 }
@@ -16,6 +17,8 @@ export interface LendingDirectory {
   providerNames(): Promise<Map<string, string>>;
   loan(loanId: string | null | undefined): Promise<LoanSubject | null>;
   applicationProvider(applicationId: string): Promise<string | null>;
+  /** A borrower's home branch; null when unknown. */
+  borrowerBranch(borrowerId: string): Promise<string | null>;
   borrower(
     borrowerId: string | null | undefined,
   ): Promise<{ id: string; name: string; phoneNumber: string } | null>;

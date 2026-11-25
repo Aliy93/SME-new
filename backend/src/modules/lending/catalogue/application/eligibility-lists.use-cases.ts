@@ -11,13 +11,14 @@ import {
   type ParsedList,
 } from '#modules/lending/domain/eligibility-list.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
-import { containsMarkup } from '#modules/lending/domain/plain-text.js';
+import { containsMarkup } from '#core/domain/plain-text.js';
+import { ACTIVE_NAME_MESSAGE, hasActiveExtension } from '#core/domain/uploads.js';
 import { LendingAuditTrail } from '#modules/lending/kernel/application/lending-audit-trail.js';
 import {
   SPREADSHEET_READER,
   type SpreadsheetReader,
 } from '#modules/lending/kernel/application/ports/spreadsheet-reader.port.js';
-import { assertProviderAccess } from '#modules/lending/kernel/application/staff-scope.js';
+import { assertWholeProvider } from '#modules/lending/kernel/application/staff-scope.js';
 import {
   ELIGIBILITY_LISTS,
   PROVIDERS,
@@ -62,18 +63,19 @@ export class EligibilityListsUseCases {
   ) {}
 
   list(principal: Principal, providerId: string): Promise<EligibilityList[]> {
-    assertProviderAccess(principal, providerId, 'Provider');
+    assertWholeProvider(principal, providerId, 'Provider');
     return this.lists.list(providerId);
   }
 
   async find(principal: Principal, listId: string): Promise<EligibilityList> {
     const list = await this.lists.findById(listId);
     if (!list) throw new ApiError(404, 'List not found.');
-    assertProviderAccess(principal, list.providerId, 'List');
+    assertWholeProvider(principal, list.providerId, 'List');
     return list;
   }
 
   private parse(file: UploadedFile): ParsedList {
+    if (hasActiveExtension(file.name)) throw new ApiError(400, ACTIVE_NAME_MESSAGE, 'file');
     try {
       const parsed = parseListFile(file.bytes, file.name, (b) => this.spreadsheets.rows(b));
       if (parsed.entries.length === 0) {
@@ -96,7 +98,7 @@ export class EligibilityListsUseCases {
     principal: Principal,
     input: { providerId: string; name: string; description: string | null; file: UploadedFile },
   ): Promise<{ list: EligibilityList; summary: ImportSummary; parsed: ParsedList }> {
-    assertProviderAccess(principal, input.providerId, 'Provider');
+    assertWholeProvider(principal, input.providerId, 'Provider');
     if (!(await this.providers.exists(input.providerId))) throw new ApiError(404, 'Provider not found.');
     const name = input.name.trim().slice(0, 80);
     if (name.length < 2) throw new ApiError(400, 'Name the list, e.g. "Payroll customers – March".', 'name');

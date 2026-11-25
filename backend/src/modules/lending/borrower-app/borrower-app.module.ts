@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { BorrowersModule } from '../borrowers/borrowers.module.js';
+import { CampaignsModule } from '../campaigns/campaigns.module.js';
 import { CatalogueModule } from '../catalogue/catalogue.module.js';
 import { OriginationModule } from '../origination/origination.module.js';
 import { ServicingModule } from '../servicing/servicing.module.js';
@@ -16,7 +17,7 @@ import { BorrowerSessionGuard } from './presentation/borrower-session.guard.js';
  * in the signed session. Composes the other lending features.
  */
 @Module({
-  imports: [BorrowersModule, CatalogueModule, OriginationModule, ServicingModule],
+  imports: [BorrowersModule, CampaignsModule, CatalogueModule, OriginationModule, ServicingModule],
   controllers: [BorrowerAuthController, BorrowerAppController],
   providers: [
     { provide: BORROWER_APP_QUERIES, useClass: PrismaBorrowerAppQueries },

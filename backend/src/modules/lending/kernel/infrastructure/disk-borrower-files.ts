@@ -10,6 +10,7 @@ import {
   STORAGE_NAME,
   documentFileProblem,
   sniffDocumentType,
+  storedFileName,
 } from '#modules/lending/domain/document-files.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
 import type { BorrowerFiles, StoredFile } from '../application/ports/borrower-files.port.js';
@@ -27,14 +28,15 @@ export class DiskBorrowerFiles implements BorrowerFiles {
     this.directory = path.resolve(config.lending.documentsDir);
   }
 
-  async store(bytes: Uint8Array, kind: DocumentKind = 'FILE'): Promise<StoredFile> {
-    const problem = documentFileProblem(bytes, kind);
+  async store(bytes: Uint8Array, kind: DocumentKind, name: string): Promise<StoredFile> {
+    const problem = documentFileProblem(bytes, kind, name);
     if (problem) throw new ApiError(400, problem, 'file');
     const mimeType = sniffDocumentType(bytes)!;
     const storageName = `${globalThis.crypto.randomUUID()}.${DOCUMENT_FILE_TYPES[mimeType]!.extension}`;
     await mkdir(this.directory, { recursive: true });
     await writeFile(path.join(this.directory, storageName), bytes, { flag: 'wx' });
     return {
+      fileName: storedFileName(name, bytes),
       storageName,
       mimeType,
       sizeBytes: bytes.byteLength,

@@ -1,5 +1,6 @@
 import type { Day } from '#modules/lending/domain/business-date.js';
 import type { Cents } from '#modules/lending/domain/money.js';
+import type { StaffScope } from '#modules/lending/kernel/application/staff-access.js';
 import type { LoanRecord } from '#modules/lending/servicing/domain/loan.js';
 import type { RepaymentRecord } from './repayment.repository.js';
 
@@ -10,7 +11,7 @@ export interface LoanListRow {
   principal: Cents;
   outstanding: Cents;
   daysPastDue: number;
-  borrower: { id: string; fullName: string | null; phoneNumber: string };
+  borrower: { id: string; fullName: string | null; phoneNumber: string; branchCode: string | null };
   productName: string;
   providerName: string;
   disbursementDay: Day | null;
@@ -18,8 +19,7 @@ export interface LoanListRow {
   createdAt: Date;
 }
 
-export interface LoanFilter {
-  providerId?: string | null;
+export interface LoanFilter extends StaffScope {
   borrowerId?: string;
   status?: string;
   overdue?: boolean;
@@ -29,7 +29,7 @@ export interface LoanFilter {
 export interface LoanContext {
   productName: string;
   providerName: string;
-  borrower: { id: string; fullName: string | null; phoneNumber: string; isNpl: boolean };
+  borrower: { id: string; fullName: string | null; phoneNumber: string; isNpl: boolean; branchCode: string | null };
   application: { id: string; applicationNo: string };
   repayments: RepaymentRecord[];
   disbursements: Array<{
@@ -79,7 +79,7 @@ export interface ServicingQueries {
   loanContext(loan: LoanRecord): Promise<LoanContext>;
   /** Repayments and failed/expired wallet payments in a date range, newest first. */
   repayments(
-    filter: { providerId: string | null; from: Day; to: Day; channel?: string; status?: string },
+    filter: StaffScope & { from: Day; to: Day; channel?: string; status?: string },
     page: number,
     pageSize: number,
   ): Promise<{ rows: RepaymentRow[]; repaymentCount: number; failedCount: number; posted: Cents }>;

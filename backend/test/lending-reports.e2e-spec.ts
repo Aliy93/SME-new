@@ -1,3 +1,5 @@
+import { readCsvRows } from '#modules/lending/domain/data-provisioning.js';
+import { readXlsxRows } from '#modules/lending/kernel/infrastructure/xlsx-reader.js';
 import { useApi, type ApiClient } from './support/api.js';
 
 // Reports and the dashboard through the API: every report answers in JSON for
@@ -32,13 +34,13 @@ describe('the dashboard', () => {
       chart?: unknown;
       movement: { chart: unknown[] };
       statuses: Array<{ key: string }>;
-      ledgerBalanced: boolean;
+      fund: { ledgerBalanced: boolean } | null;
       canSeeReports: boolean;
     }>('/api/v1/lending/dashboard');
     expect(reply.status, JSON.stringify(reply.body.error)).toBe(200);
     expect(reply.body.data.movement.chart).toHaveLength(14);
     expect(reply.body.data.statuses.map((s) => s.key)).toContain('PAST_DUE');
-    expect(reply.body.data.ledgerBalanced).toBe(true);
+    expect(reply.body.data.fund?.ledgerBalanced).toBe(true);
     expect(reply.body.data.canSeeReports).toBe(true);
   });
 });
@@ -89,6 +91,22 @@ describe('reports', () => {
       expect(csv.split('\r\n')[0]!.length).toBeGreaterThan(10);
     }
     expect((await admin.get('/api/v1/lending/reports/export?report=nope')).status).toBe(400);
+  });
+
+  it('exports every report as an Excel workbook with the same rows as the CSV', async () => {
+    for (const report of REPORTS) {
+      const url = `/api/v1/lending/reports/export?report=${report}&from=2026-01-01&to=2026-12-31`;
+      const reply = await admin.get<{ filename: string; contentType: string; content: string }>(`${url}&format=xlsx`);
+      expect(reply.status, `${report}: ${JSON.stringify(reply.body.error)}`).toBe(200);
+      expect(reply.body.data.contentType).toContain('spreadsheetml.sheet');
+      expect(reply.body.data.filename).toMatch(/^[\w.-]+\.xlsx$/);
+      const sheet = readXlsxRows(Buffer.from(reply.body.data.content, 'base64'));
+      const csv = await admin.get<{ content: string }>(url);
+      const lines = readCsvRows(Buffer.from(csv.body.data.content, 'base64').toString('utf8').replace(/^\uFEFF/, ''));
+      expect(sheet[0], report).toEqual(lines[0]);
+      expect(sheet.length, report).toBe(lines.length);
+    }
+    expect((await admin.get('/api/v1/lending/reports/export?report=loans&format=pdf')).status).toBe(400);
   });
 
   it('refuses staff without the reports right', async () => {

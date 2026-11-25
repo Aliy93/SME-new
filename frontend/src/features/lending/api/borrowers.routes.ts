@@ -13,6 +13,10 @@ export const setBorrowerStatus = staffRoute(
   'PATCH /lending/borrowers/{id}/status',
   lp('borrowers', 'update'),
 );
+export const setBorrowerBranch = staffRoute(
+  'PUT /lending/borrowers/{id}/branch',
+  lp('borrowers', 'update'),
+);
 export const requestPhoneChange = staffRoute(
   'POST /lending/borrowers/{id}/phone-change',
   lp('borrowers', 'update'),

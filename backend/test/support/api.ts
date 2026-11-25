@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import '#core/presentation/http/express-request.js';
 import { randomUUID } from 'node:crypto';
+import { inject } from 'vitest';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { setupApp } from '#bootstrap/setup-app.js';
@@ -39,6 +40,8 @@ export interface Envelope<T = unknown> {
 
 export interface CallOptions {
   body?: unknown;
+  /** The body as it is sent, when it is not to be built from a value. */
+  rawBody?: string;
   token?: string;
   /** false sends no BFF signature at all. */
   sign?: boolean;
@@ -54,15 +57,10 @@ export interface ApiReply<T = unknown> {
   headers: Headers;
 }
 
-/** Passwords of the seeded demo accounts. */
-export const SEEDED_PASSWORDS: Record<string, string> = {
-  admin: 'Admin@12345',
-  useradmin: 'Passw0rd!2026',
-  manager: 'Passw0rd!2026',
-  auditor: 'Passw0rd!2026',
-  jdoe: 'Passw0rd!2026',
-  'mfa.demo': 'Passw0rd!2026',
-};
+/** The password of every seeded demo account, made up for this run (global-setup.ts). */
+export const SEED_PASSWORD = inject('seedPassword');
+/** The TOTP secret of the seeded MFA account (mfa.demo). */
+export const SEED_TOTP_SECRET = inject('seedTotpSecret');
 
 let ipCounter = 0;
 /** A fresh client address, so per-IP sign-in limits never interfere between tests. */
@@ -116,7 +114,7 @@ export function useApi() {
   }
 
   function raw(method: string, path: string, options: CallOptions = {}): Promise<Response> {
-    const body = options.body === undefined ? undefined : JSON.stringify(options.body);
+    const body = options.rawBody ?? (options.body === undefined ? undefined : JSON.stringify(options.body));
     const headers: Record<string, string> = {
       ...(options.sign === false ? {} : signatureHeaders(method, path, body, options.clientIp)),
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
@@ -138,7 +136,7 @@ export function useApi() {
   }
 
   /** Signs in and returns a client bound to the access token. */
-  async function as(username: string, password = SEEDED_PASSWORDS[username]!) {
+  async function as(username: string, password = SEED_PASSWORD) {
     const clientIp = freshIp();
     const login = await call<{
       status: string;
@@ -148,6 +146,23 @@ export function useApi() {
       throw new Error(`Sign-in of ${username} failed: ${JSON.stringify(login.body)}`);
     }
     return client(login.body.data.tokens.accessToken, login.body.data.tokens, clientIp);
+  }
+
+  /** A new account's first sign-in: replaces the administrator's password, then signs in with the new one. */
+  async function signInFirstTime(username: string, temporary: string, password: string) {
+    const clientIp = freshIp();
+    const first = await call<{ passwordChange?: { changeToken: string } }>('POST', '/api/v1/auth/login', {
+      body: { username, password: temporary },
+      clientIp,
+    });
+    const changeToken = first.body.data?.passwordChange?.changeToken;
+    if (!changeToken) throw new Error(`First sign-in of ${username} failed: ${JSON.stringify(first.body)}`);
+    const changed = await call('POST', '/api/v1/auth/password/change', {
+      body: { changeToken, newPassword: password },
+      clientIp,
+    });
+    if (changed.status !== 200) throw new Error(`Password change failed: ${JSON.stringify(changed.body)}`);
+    return as(username, password);
   }
 
   function client(
@@ -177,6 +192,7 @@ export function useApi() {
     raw,
     call,
     as,
+    signInFirstTime,
     get config() {
       return config;
     },

@@ -23,6 +23,9 @@ function setup(options: { claimFree?: boolean; accrued?: number; expired?: numbe
     book as never,
     servicing as never,
     documents as never,
+    { purgeUnlinked: () => Promise.resolve(0) } as never,
+    { run: () => Promise.resolve({ sent: 0, failed: 0, skipped: 0 }) } as never,
+    { learnMissingBranches: () => Promise.resolve(0) } as never,
     { reminderHour: () => Promise.resolve(9) } as never,
     audit as never,
   );
@@ -54,7 +57,8 @@ describe('a maintenance pass', () => {
     vi.setSystemTime(BEFORE_HOUR);
     const { maintenance, claims, servicing } = setup();
     const summary = await maintenance.run();
-    expect(claims.claim).not.toHaveBeenCalled();
+    // Clearing old receipts texts nobody, so it does not wait for the hour.
+    expect(claims.claim.mock.calls.map((c: unknown[]) => c[0])).toEqual(['receiptCleanup', 'borrowerBranches']);
     expect(servicing.sendDueReminders).not.toHaveBeenCalled();
     expect(summary.reminders).toBeNull();
   });
@@ -63,7 +67,12 @@ describe('a maintenance pass', () => {
     vi.setSystemTime(AFTER_HOUR);
     const { maintenance, claims, audit } = setup();
     const summary = await maintenance.run();
-    expect(claims.claim.mock.calls.map((c: unknown[]) => c[0])).toEqual(['reminders', 'documentReminders']);
+    expect(claims.claim.mock.calls.map((c: unknown[]) => c[0])).toEqual([
+      'reminders',
+      'documentReminders',
+      'receiptCleanup',
+      'borrowerBranches',
+    ]);
     expect(summary).toMatchObject({ reminders: 3, documentReminders: 1, businessDate: '2026-11-24' });
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'MAINTENANCE_RUN' }));
   });

@@ -34,7 +34,7 @@ import { JoseAccessTokenService } from './infrastructure/jose-access-token.servi
 import { KeyValueMfaChallengeStore } from './infrastructure/kv-mfa-challenge.store.js';
 import { KeyValuePasswordChangeStore } from './infrastructure/kv-password-change.store.js';
 import { KeyValuePasswordResetStore } from './infrastructure/kv-password-reset.store.js';
-import { ConsoleSmsGateway, SmsMfaProvider } from './infrastructure/mfa/sms.mfa-provider.js';
+import { SmsMfaProvider } from './infrastructure/mfa/sms.mfa-provider.js';
 import { TotpMfaProvider } from './infrastructure/mfa/totp.mfa-provider.js';
 import { OidcIdentityProvider } from './infrastructure/oidc.identity-provider.js';
 import { OpaqueRefreshTokenCodec } from './infrastructure/refresh-token.codec.js';
@@ -95,7 +95,6 @@ import { JwtAuthGuard } from './presentation/jwt-auth.guard.js';
     },
 
     // MFA providers. Add new second factors to this list.
-    ConsoleSmsGateway,
     TotpMfaProvider,
     SmsMfaProvider,
     {

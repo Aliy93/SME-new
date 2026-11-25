@@ -8,7 +8,6 @@ import { satisfyBankDocuments } from './support/lending.js';
 // a borrower's phone change — with the ledger balanced at the end.
 
 const api = useApi();
-const PASSWORD = 'Passw0rd!2026';
 const FIRST_PASSWORD = 'Qz7!vexing-Larkspur-41';
 const NEW_PASSWORD = 'Wm3#humble-Kestrel-88';
 const SESSION = 'x-lending-borrower-session';
@@ -61,7 +60,7 @@ const loan = async () => (await admin.get<LoanDetail>(`/api/v1/lending/loans/${l
 
 beforeAll(async () => {
   admin = await api.as('admin');
-  approver = await api.as('approver', PASSWORD);
+  approver = await api.as('approver');
   const code = unique('SF').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
 
   await makeAndCheck('/api/v1/lending/providers', { code, name: `Staff Flow Lender ${code}` });
@@ -130,17 +129,7 @@ async function newStaff(role: string, confined: boolean): Promise<ApiClient> {
     expect(scope.body.data.providerId).toBe(providerId);
   }
 
-  const officerIp = freshIp();
-  const first = await api.call<{ passwordChange?: { changeToken: string } }>('POST', '/api/v1/auth/login', {
-    body: { username, password: FIRST_PASSWORD },
-    clientIp: officerIp,
-  });
-  const changed = await api.call('POST', '/api/v1/auth/password/change', {
-    body: { changeToken: first.body.data.passwordChange!.changeToken, newPassword: NEW_PASSWORD },
-    clientIp: officerIp,
-  });
-  expect(changed.status, JSON.stringify(changed.body.error)).toBe(200);
-  return api.as(username, NEW_PASSWORD);
+  return api.signInFirstTime(username, FIRST_PASSWORD, NEW_PASSWORD);
 }
 
 describe('borrower documents', () => {
@@ -240,6 +229,8 @@ describe('money changes, under maker–checker', () => {
     const reference = ref('BANK');
     const request = await admin.post<{ approvalId: string }>(`/api/v1/lending/loans/${loanId}/repayments`, {
       amount: '1100',
+      source: 'CASH',
+      paidOn: new Date(Date.now() + 3 * 3_600_000).toISOString().slice(0, 10),
       reference,
     });
     expect(request.status, JSON.stringify(request.body.error)).toBe(202);

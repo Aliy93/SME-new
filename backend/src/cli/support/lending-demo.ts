@@ -411,7 +411,7 @@ export async function seedLendingDemo(
     extra: { version?: number; value?: string; expiresOn?: Day; note?: string } = {},
   ) {
     const borrower = borrowerAt(borrowerIndex);
-    const file = type.kind === 'TEXT' ? null : await files.store(placeholder, 'PDF');
+    const file = type.kind === 'TEXT' ? null : await files.store(placeholder, 'PDF', 'scan-demo.pdf');
     await db.borrowerDocument.create({
       data: {
         borrowerId: borrower.id,
@@ -419,7 +419,7 @@ export async function seedLendingDemo(
         providerId: type.providerId,
         version: extra.version ?? 1,
         status,
-        fileName: file ? 'scan-demo.pdf' : null,
+        fileName: file?.fileName ?? null,
         mimeType: file?.mimeType ?? null,
         sizeBytes: file?.sizeBytes ?? null,
         sha256: file?.sha256 ?? null,

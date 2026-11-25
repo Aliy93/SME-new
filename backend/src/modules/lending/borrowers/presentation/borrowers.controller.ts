@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import {
@@ -18,7 +18,7 @@ import { ApiZodBody, zod } from '#core/presentation/pipes/zod-validation.pipe.js
 import { RequirePermissions } from '#modules/authorization/presentation/authorization.decorators.js';
 import { ApprovalTicketDto } from '#modules/approvals/presentation/approvals.controller.js';
 import { lp } from '#modules/lending/domain/access/lending-permissions.js';
-import { ethiopianMobile, formBoolean, LendingId, reason } from '#modules/lending/kernel/presentation/lending-dto.js';
+import { branchCode, ethiopianMobile, formBoolean, LendingId, reason } from '#modules/lending/kernel/presentation/lending-dto.js';
 import { PHONE_CHANGE_ACTION } from '../application/borrower-approval.handlers.js';
 import { BorrowersUseCases } from '../application/borrowers.use-cases.js';
 import { DocumentDto, documentDto } from './documents.controller.js';
@@ -31,6 +31,7 @@ export const BorrowerListItemDto = apiSchema(
     fullName: z.string().nullable(),
     status: z.string(),
     isNpl: z.boolean(),
+    branchCode: z.string().nullable(),
     loanCount: z.int(),
     activeLoans: z.int(),
     maxDaysPastDue: z.int(),
@@ -47,6 +48,16 @@ export const BorrowerDetailDto = apiSchema(
     status: z.string(),
     isNpl: z.boolean(),
     nplSince: isoDateTime().nullable(),
+    /** Home branch; everything they borrow belongs to it. */
+    branch: z
+      .object({
+        code: z.string(),
+        name: z.string().nullable(),
+        district: z.string().nullable(),
+        /** CBS (core banking) or STAFF. */
+        source: z.string().nullable(),
+      })
+      .nullable(),
     firstSeenAt: isoDateTime(),
     lastSeenAt: isoDateTime(),
     phones: z.array(z.string()),
@@ -91,6 +102,7 @@ const StatusSchema = z.strictObject({
   status: z.enum(['ACTIVE', 'BLOCKED']),
   reason: z.string().trim().max(1000).nullish(),
 });
+const BranchSchema = z.strictObject({ branchCode: branchCode.nullable() });
 const PhoneChangeSchema = z.strictObject({ newPhoneNumber: ethiopianMobile, reason });
 
 function parseData(json: string): Record<string, unknown> {
@@ -151,6 +163,14 @@ export class BorrowersController extends BaseController {
       status: d.borrower.status,
       isNpl: d.borrower.isNpl,
       nplSince: d.borrower.nplSince?.toISOString() ?? null,
+      branch: d.borrower.branchCode
+        ? {
+            code: d.borrower.branchCode,
+            name: d.branch?.name ?? null,
+            district: d.branch?.district ?? null,
+            source: d.borrower.branchSource,
+          }
+        : null,
       firstSeenAt: d.borrower.firstSeenAt.toISOString(),
       lastSeenAt: d.borrower.lastSeenAt.toISOString(),
       phones: d.phones,
@@ -183,6 +203,20 @@ export class BorrowersController extends BaseController {
   ): Promise<ApiResult<null>> {
     await this.borrowers.setStatus(principal, id, body.status, body.reason ?? null);
     return this.empty(body.status === 'BLOCKED' ? 'Borrower blocked.' : 'Borrower unblocked.');
+  }
+
+  @Put(':id/branch')
+  @RequirePermissions(lp('borrowers', 'update'))
+  @ApiOperation({ summary: 'Say which branch a borrower belongs to (null: the one core banking names)' })
+  @ApiZodBody(BranchSchema)
+  @ApiEnvelope(200, 'Updated')
+  async setBranch(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', zod(LendingId)) id: string,
+    @Body(zod(BranchSchema)) body: z.infer<typeof BranchSchema>,
+  ): Promise<ApiResult<null>> {
+    await this.borrowers.setBranch(principal, id, body.branchCode);
+    return this.empty('Branch saved.');
   }
 
   @Post(':id/phone-change')

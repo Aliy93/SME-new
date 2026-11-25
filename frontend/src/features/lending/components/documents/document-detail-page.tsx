@@ -42,7 +42,7 @@ export function DocumentDetailPage({ id }: Readonly<{ id: string }>) {
   if (detail.error || !detail.data)
     return <QueryError error={detail.error} onRetry={() => detail.refetch()} />;
 
-  const { document: doc, type, history, duplicates, scopeNote } = detail.data;
+  const { document: doc, type, history, duplicates, duplicatesElsewhere, scopeNote } = detail.data;
   const pending = doc.status === 'PENDING';
   const canDecide = pending && !scopeNote && can(lp('documents', 'approve'));
 
@@ -123,9 +123,12 @@ export function DocumentDetailPage({ id }: Readonly<{ id: string }>) {
 
       <div className="space-y-4">
         {scopeNote ? <Alert tone="info">{scopeNote}</Alert> : null}
-        {duplicates.length ? (
+        {duplicates.length || duplicatesElsewhere ? (
           <Alert tone="warning" title={t('duplicates')}>
             <ul className="mt-1 space-y-0.5">
+              {duplicatesElsewhere ? (
+                <li>{t('duplicatesElsewhere', { count: duplicatesElsewhere })}</li>
+              ) : null}
               {duplicates.map((d) => (
                 <li key={d.id}>
                   <Link href={`/admin/documents/${d.id}`} className="underline">

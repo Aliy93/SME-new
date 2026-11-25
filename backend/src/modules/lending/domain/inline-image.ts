@@ -1,3 +1,5 @@
+import { inlineImageProblem, type UploadKind } from '#core/domain/uploads.js';
+
 /**
  * Images stored inline, as a base64 `data:` URI.
  *
@@ -7,20 +9,12 @@
  * and costs one thing instead: a size cap, which is what the callers here set.
  *
  * Base64 specifically, never a raw `data:image/svg+xml,<svg …>`: a plain-text
- * SVG carries markup, and `findMarkupField` refuses markup in any submitted
- * field before it is ever stored. An inline image is only ever rendered through
- * an `<img>` element, which does not run script inside an SVG.
+ * SVG carries markup, which every request body is checked for. The content must
+ * be what the type says, and an SVG must be a plain drawing: no scripts, links
+ * or references outside the file.
  */
 
-/** Image types an upload may use. SVG is allowed; it is never inlined as markup. */
-export const INLINE_IMAGE_MIME_TYPES = [
-  'image/png',
-  'image/jpeg',
-  'image/webp',
-  'image/svg+xml',
-] as const;
-
-const INLINE_IMAGE = /^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/;
+const KINDS: readonly UploadKind[] = ['png', 'jpeg', 'webp'];
 
 /** True when the value is an inline image rather than some other stored form. */
 export function isInlineImage(value: string | null | undefined): boolean {
@@ -32,12 +26,7 @@ export function inlineImageUriLength(bytes: number): number {
   return Math.ceil((bytes * 4) / 3) + 64;
 }
 
-/** Whether a stored value is an inline image we would accept back. */
-export function isValidInlineImage(value: string, maxUriLength: number): boolean {
-  return value.length <= maxUriLength && INLINE_IMAGE.test(value);
-}
-
-/** The message shown when an upload is the wrong type or too large. */
-export function inlineImageError(maxBytes: number): string {
-  return `Upload a PNG, JPG, WEBP or SVG under ${Math.round(maxBytes / 1024)} KB.`;
+/** Why a value is not an inline image we would keep, or null when it is. */
+export function inlineImageIssue(value: string, maxBytes: number): string | null {
+  return inlineImageProblem(value, { kinds: KINDS, svg: true, maxBytes });
 }

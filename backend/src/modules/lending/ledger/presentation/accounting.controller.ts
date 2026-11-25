@@ -29,8 +29,9 @@ import { dayToIso, today } from '#modules/lending/domain/business-date.js';
 import { JOURNAL_TYPES } from '#modules/lending/domain/types.js';
 import {
   amountCell,
-  csvFile,
+  exportFormat,
   LendingFileDto,
+  tableFile,
   type LendingFile,
 } from '#modules/lending/kernel/presentation/lending-file.dto.js';
 import {
@@ -151,6 +152,7 @@ export const GeneralLedgerDto = apiSchema(
 
 const ProviderQuery = z.object({ providerId: LendingId });
 const AsOfQuery = z.object({ providerId: LendingId, asOf: isoDay.optional() });
+const AsOfExportQuery = AsOfQuery.extend({ format: exportFormat });
 const JournalsQuery = z
   .object({
     providerId: LendingId,
@@ -160,6 +162,7 @@ const JournalsQuery = z
   })
   .and(dayRange());
 const RangeQuery = dayRange();
+const RangeExportQuery = z.object({ format: exportFormat }).and(dayRange());
 
 const CapitalSchema = z.strictObject({
   providerId: LendingId,
@@ -275,11 +278,11 @@ export class AccountingController extends BaseController {
 
   @Get('trial-balance/export')
   @RequirePermissions(lp('accounting', 'read'))
-  @ApiOperation({ summary: 'Trial balance as CSV' })
-  @ApiEnvelope(200, 'CSV file', LendingFileDto)
+  @ApiOperation({ summary: 'Trial balance as CSV or Excel' })
+  @ApiEnvelope(200, 'File', LendingFileDto)
   async exportTrialBalance(
     @CurrentPrincipal() principal: Principal,
-    @Query(zod(AsOfQuery)) query: z.infer<typeof AsOfQuery>,
+    @Query(zod(AsOfExportQuery)) query: z.infer<typeof AsOfExportQuery>,
   ): Promise<ApiResult<LendingFile>> {
     const asOf = query.asOf ?? today();
     const providers = await this.accounting.providers(principal);
@@ -294,8 +297,9 @@ export class AccountingController extends BaseController {
       asOf: dayToIso(asOf),
     });
     return this.ok(
-      csvFile(
-        `trial-balance_${provider?.code ?? 'provider'}_${dayToIso(asOf)}.csv`,
+      tableFile(
+        query.format,
+        `trial-balance_${provider?.code ?? 'provider'}_${dayToIso(asOf)}`,
         ['Code', 'Account', 'Type', 'Debit', 'Credit'],
         [
           ...rows.map((r) => [r.code, r.name, r.type, amountCell(r.debit), amountCell(r.credit)]),
@@ -307,12 +311,12 @@ export class AccountingController extends BaseController {
 
   @Get('accounts/:id/ledger/export')
   @RequirePermissions(lp('accounting', 'read'))
-  @ApiOperation({ summary: 'General ledger of one account as CSV' })
-  @ApiEnvelope(200, 'CSV file', LendingFileDto)
+  @ApiOperation({ summary: 'General ledger of one account as CSV or Excel' })
+  @ApiEnvelope(200, 'File', LendingFileDto)
   async exportGeneralLedger(
     @CurrentPrincipal() principal: Principal,
     @Param('id', zod(LendingId)) id: string,
-    @Query(zod(RangeQuery)) range: z.infer<typeof RangeQuery>,
+    @Query(zod(RangeExportQuery)) range: z.infer<typeof RangeExportQuery>,
   ): Promise<ApiResult<LendingFile>> {
     const ledger = await this.accounting.generalLedger(principal, id, range.from, range.to);
     await this.accounting.recordExport(principal, 'GENERAL_LEDGER_EXPORTED', {
@@ -321,8 +325,9 @@ export class AccountingController extends BaseController {
       to: dayToIso(range.to),
     });
     return this.ok(
-      csvFile(
-        `ledger_${ledger.account.code}_${dayToIso(range.from)}_${dayToIso(range.to)}.csv`,
+      tableFile(
+        range.format,
+        `ledger_${ledger.account.code}_${dayToIso(range.from)}_${dayToIso(range.to)}`,
         ['Date', 'Journal', 'Type', 'Description', 'Debit', 'Credit', 'Balance'],
         [
           ['', '', '', 'Opening balance', '', '', amountCell(ledger.openingBalance)],

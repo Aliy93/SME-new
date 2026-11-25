@@ -39,7 +39,9 @@ export type PasswordRuleId =
   | 'NO_PERSONAL_INFO'
   | 'NOT_COMMON'
   | 'NOT_REUSED'
-  | 'MIN_AGE';
+  | 'MIN_AGE'
+  /** Found in a known data breach (an external lookup; see PasswordBreachCheck). */
+  | 'BREACHED';
 
 export interface PasswordViolation {
   rule: PasswordRuleId;

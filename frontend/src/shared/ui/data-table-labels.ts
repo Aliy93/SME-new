@@ -87,6 +87,7 @@ export function useTableToolLabels(): {
           remove: t('import.fileRemove'),
           tooLarge: (name, max) => t('import.fileTooLarge', { name, max }),
           badType: (name) => t('import.fileBadType', { name }),
+          badName: (name) => t('import.fileBadName', { name }),
           tooMany: (max) => t('import.fileTooMany', { max }),
         },
         emptyFile: t('import.emptyFile'),

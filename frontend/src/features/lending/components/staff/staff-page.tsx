@@ -1,6 +1,6 @@
 'use client';
 
-import { Building2, UserCog } from 'lucide-react';
+import { Building2, MapPin, UserCog } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { usePermissions } from '@/features/auth/components/permissions-provider';
@@ -9,22 +9,24 @@ import type { ApiSchemas } from '@/shared/api';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import type { DataTableColumn } from '@/shared/ui/data-table';
-import { Alert } from '@/shared/ui/feedback';
+import { Alert, Skeleton } from '@/shared/ui/feedback';
 import { PageHeader } from '@/shared/ui/page-header';
 import { useProviders } from '../../hooks/use-catalogue';
 import { useSetStaffScope, useStaffScopes } from '../../hooks/use-staff';
 import { useUrlState } from '../../hooks/use-url-state';
 import { ActionDialog } from '../shared/action-dialog';
 import { LendingTable } from '../shared/lending-table';
+import { UnitsDialog } from './units-dialog';
 
 type User = ApiSchemas['User'];
 const PLATFORM = '__platform__';
 
 /**
- * Staff and the lending provider each works for. A provider's staff only ever
- * see that provider's applications, loans, borrowers and approval queue;
- * staff without one are platform staff. Changing it ends the person's
- * sessions, so the new scope applies at once.
+ * Staff, and the lending provider, branches and districts each works for. A
+ * provider's staff only ever see that provider's applications, loans, borrowers
+ * and approval queue, branch staff those of their branches; staff without
+ * either are platform staff. Changing it ends the person's sessions, so the new
+ * scope applies at once.
  */
 export function StaffPage() {
   const t = useTranslations('lending.staff');
@@ -40,6 +42,9 @@ export function StaffPage() {
   const providers = useProviders();
   const assign = useSetStaffScope();
   const [editing, setEditing] = useState<User | null>(null);
+  const [placing, setPlacing] = useState<User | null>(null);
+  // Until the scopes of this page are here, nobody's may be shown or changed as "none".
+  const known = scopes.isSuccess && !scopes.isPlaceholderData;
   const scopeOf = (userId: string) => scopes.data?.find((s) => s.userId === userId) ?? null;
 
   const columns: DataTableColumn<User>[] = [
@@ -72,14 +77,38 @@ export function StaffPage() {
       id: 'provider',
       header: t('provider'),
       cell: (u) => {
+        if (!known) return <Skeleton className="h-4 w-24" />;
         const scope = scopeOf(u.id);
-        return scope ? (
+        return scope?.providerId ? (
           <span className="inline-flex items-center gap-1.5">
             <Building2 className="size-4 text-muted-foreground" aria-hidden />
             {scope.providerName ?? scope.providerId}
           </span>
         ) : (
           <span className="text-muted-foreground">{t('platform')}</span>
+        );
+      },
+    },
+    {
+      id: 'units',
+      header: t('branches'),
+      cell: (u) => {
+        if (!known) return <Skeleton className="h-4 w-24" />;
+        const units = scopeOf(u.id)?.units ?? [];
+        if (units.length === 0)
+          return <span className="text-muted-foreground">{t('everyBranch')}</span>;
+        const names = units.map((unit) =>
+          unit.kind === 'DISTRICT'
+            ? t('district', { name: unit.name ?? unit.code })
+            : (unit.name ?? unit.code),
+        );
+        return (
+          <span className="inline-flex items-center gap-1.5" title={names.join(', ')}>
+            <MapPin className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            {names.length > 2
+              ? t('andMore', { names: names.slice(0, 2).join(', '), count: names.length - 2 })
+              : names.join(', ')}
+          </span>
         );
       },
     },
@@ -101,12 +130,37 @@ export function StaffPage() {
         search={t('search')}
         rowActions={(u) =>
           can('users:update') ? (
-            <Button size="sm" variant="outline" onClick={() => setEditing(u)}>
-              {t('change')}
-            </Button>
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                aria-label={t('changeFor', { name: u.fullName })}
+                disabled={!known}
+                onClick={() => setEditing(u)}
+              >
+                {t('change')}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                aria-label={t('changeBranchesFor', { name: u.fullName })}
+                disabled={!known}
+                onClick={() => setPlacing(u)}
+              >
+                {t('changeBranches')}
+              </Button>
+            </>
           ) : null
         }
       />
+      {placing ? (
+        <UnitsDialog
+          key={placing.id}
+          user={placing}
+          current={scopeOf(placing.id)?.units ?? []}
+          onClose={() => setPlacing(null)}
+        />
+      ) : null}
       <ActionDialog
         open={!!editing}
         onOpenChange={(open) => !open && setEditing(null)}

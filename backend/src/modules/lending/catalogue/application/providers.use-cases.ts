@@ -10,7 +10,9 @@ import type { LendingActor } from '#modules/lending/kernel/application/actor.js'
 import { LendingAuditTrail } from '#modules/lending/kernel/application/lending-audit-trail.js';
 import {
   assertProviderAccess,
+  isConfined,
   providerScopeOf,
+  unitsOf,
 } from '#modules/lending/kernel/application/staff-scope.js';
 import { LedgerPosting } from '#modules/lending/ledger/application/ledger-posting.service.js';
 import type { FundPosition } from '#modules/lending/ledger/domain/journal.js';
@@ -37,7 +39,8 @@ export interface ProviderView {
   provider: LoanProvider;
   products: Array<{ id: string; name: string; code: string; status: string }>;
   terms: TermsVersionRecord[];
-  funds: FundPosition;
+  /** Null for staff of some branches: a fund has no branches. */
+  funds: FundPosition | null;
 }
 
 /**
@@ -59,7 +62,11 @@ export class ProvidersUseCases {
   async list(principal: Principal): Promise<ProviderListItem[]> {
     const providers = await this.providers.list(providerScopeOf(principal));
     const figures = await this.queries.providerFigures(providers.map((p) => p.id));
-    return providers.map((provider) => ({ provider, figures: figures.get(provider.id)! }));
+    const everyBranch = !unitsOf(principal);
+    return providers.map((provider) => {
+      const own = figures.get(provider.id)!;
+      return { provider, figures: everyBranch ? own : { ...own, cash: null, loansReceivable: null } };
+    });
   }
 
   async get(principal: Principal, id: string): Promise<ProviderView> {
@@ -68,7 +75,7 @@ export class ProvidersUseCases {
     const [products, terms, funds] = await Promise.all([
       this.queries.providerProducts(id),
       this.terms.recent(id, 5),
-      this.ledger.fundPosition(id),
+      unitsOf(principal) ? Promise.resolve(null) : this.ledger.fundPosition(id),
     ]);
     return { provider, products, terms, funds };
   }
@@ -81,8 +88,8 @@ export class ProvidersUseCases {
 
   /** Validates a new provider without saving it (the maker's request). */
   async draft(principal: Principal, input: ProviderDetails): Promise<LoanProvider> {
-    if (providerScopeOf(principal)) {
-      throw new ApiError(403, 'Provider staff cannot create other providers.');
+    if (isConfined(principal)) {
+      throw new ApiError(403, 'Only platform staff can create providers.');
     }
     const provider = LoanProvider.create(providerDefaults(input), principal.userId);
     if (await this.providers.findClash(provider.code, provider.name)) {

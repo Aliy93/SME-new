@@ -59,6 +59,10 @@ function repayment(overrides: Partial<RepaymentRecord> = {}): RepaymentRecord {
     channel: 'SUPERAPP',
     paymentIntentId: 'pi-1',
     externalReference: 'FT26328XYZ',
+    paymentSource: null,
+    note: null,
+    giveBack: null,
+    giveBackJournalId: null,
     allocation: {
       amount: 50_000,
       penalty: 0,
@@ -80,7 +84,7 @@ function repayment(overrides: Partial<RepaymentRecord> = {}): RepaymentRecord {
 const context = (repayments: RepaymentRecord[]): LoanContext => ({
   productName: 'Quick Advance 30',
   providerName: 'Nile Microcredit',
-  borrower: { id: 'b-1', fullName: 'አበበ ከበደ', phoneNumber: '251911223344', isNpl: false },
+  borrower: { id: 'b-1', fullName: 'አበበ ከበደ', phoneNumber: '251911223344', isNpl: false, branchCode: 'ADD01' },
   application: { id: 'app-1', applicationNo: 'APP-000077' },
   repayments,
   disbursements: [],

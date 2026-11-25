@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Hash of the contract this file was generated from. */
-export const CONTRACT_HASH = 'b2f3e830979aa624';
+export const CONTRACT_HASH = '784423f1bbfad514';
 
 export interface ApprovalPolicyEntry {
   action: string;
@@ -29,6 +29,10 @@ export interface ApprovalPresentation {
       text: string;
       type: "long";
     } | {
+      href: string;
+      text: string;
+      type: "file";
+    } | {
       hex: string;
       type: "color";
     } | {
@@ -51,6 +55,10 @@ export interface ApprovalPresentation {
     } | {
       text: string;
       type: "long";
+    } | {
+      href: string;
+      text: string;
+      type: "file";
     } | {
       hex: string;
       type: "color";
@@ -120,6 +128,10 @@ export interface ApprovalRequest {
         text: string;
         type: "long";
       } | {
+        href: string;
+        text: string;
+        type: "file";
+      } | {
         hex: string;
         type: "color";
       } | {
@@ -142,6 +154,10 @@ export interface ApprovalRequest {
       } | {
         text: string;
         type: "long";
+      } | {
+        href: string;
+        text: string;
+        type: "file";
       } | {
         hex: string;
         type: "color";
@@ -568,6 +584,12 @@ export interface LendingBorrowerDetail {
     requestedAmount: number;
     status: string;
   }[];
+  branch: {
+    code: string;
+    district: string | null;
+    name: string | null;
+    source: string | null;
+  } | null;
   dataRows: {
     data: Record<string, unknown>;
     dataSet: string;
@@ -666,6 +688,7 @@ export interface LendingBorrowerDocumentDetail {
     id: string;
     typeName: string;
   }>;
+  duplicatesElsewhere: number;
   history: Array<{
     borrowerId: string;
     documentTypeId: string;
@@ -758,7 +781,7 @@ export interface LendingBorrowerEligibility {
     requiresReview: boolean;
   } | null;
   reason: string;
-  reasonCode: "ELIGIBLE" | "PRODUCT_UNAVAILABLE" | "APPLICATIONS_PAUSED" | "ACCOUNT_BLOCKED" | "SERIOUSLY_OVERDUE" | "WRITTEN_OFF_BEFORE" | "NOT_ON_LIST" | "TOO_MANY_OPEN" | "ALREADY_OPEN" | "APPLICATION_PENDING" | "NOT_ALONGSIDE" | "EXCLUSIVE_OPEN" | "PROFILE_MISMATCH" | "LENDER_NOT_READY" | "BANK_UNAVAILABLE" | "SCORE_TOO_LOW" | "PRODUCT_UNAVAILABLE_NOW" | "CYCLE_LOCKED" | "LIMIT_REACHED" | "BELOW_MINIMUM";
+  reasonCode: "ELIGIBLE" | "PRODUCT_UNAVAILABLE" | "APPLICATIONS_PAUSED" | "ACCOUNT_BLOCKED" | "SERIOUSLY_OVERDUE" | "WRITTEN_OFF_BEFORE" | "NOT_ON_LIST" | "TOO_MANY_OPEN" | "ALREADY_OPEN" | "APPLICATION_PENDING" | "NOT_ALONGSIDE" | "EXCLUSIVE_OPEN" | "PROFILE_MISMATCH" | "LENDER_NOT_READY" | "BANK_CHECKING" | "BANK_UNAVAILABLE" | "SCORE_TOO_LOW" | "PRODUCT_UNAVAILABLE_NOW" | "CYCLE_LOCKED" | "LIMIT_REACHED" | "BELOW_MINIMUM";
   reasonParams: Record<string, string | number>;
   terms: {
     alreadyAccepted: boolean;
@@ -851,6 +874,7 @@ export interface LendingBorrowerHome {
 
 export interface LendingBorrowerListItem {
   activeLoans: number;
+  branchCode: string | null;
   fullName: string | null;
   id: string;
   isNpl: boolean;
@@ -994,6 +1018,7 @@ export interface LendingBorrowerLoanDetail {
     excess: number;
     externalReference: string | null;
     fee: number;
+    givenBack: number;
     id: string;
     interest: number;
     penalty: number;
@@ -1013,6 +1038,10 @@ export interface LendingBorrowerMe {
   isTest: boolean;
   openLoans: number;
   phoneNumber: string;
+}
+
+export interface LendingBorrowerOffers {
+  accepts: boolean;
 }
 
 export interface LendingBorrowerProduct {
@@ -1067,6 +1096,7 @@ export interface LendingBorrowerProfile {
     typeId: string;
   }>;
   loansByStatus: Record<string, number>;
+  offersBySms: boolean;
   supportPhone: string | null;
 }
 
@@ -1082,6 +1112,37 @@ export interface LendingBranding {
   name: string;
   supportPhone: string | null;
   testLoginEnabled: boolean;
+}
+
+export interface LendingCollectionPosition {
+  available: number;
+  component: "INTEREST" | "FEE" | "PENALTY" | "TAX";
+  lastAccounts: {
+    fromAccount: string;
+    toAccount: string;
+  } | null;
+  pendingApprovalId: string | null;
+  transferred: number;
+}
+
+export interface LendingCollectionTransfer {
+  amount: number;
+  approvedBy: string;
+  component: "INTEREST" | "FEE" | "PENALTY" | "TAX";
+  createdAt: string;
+  fromAccount: string | null;
+  id: string;
+  journalNo: string;
+  note: string | null;
+  reference: string;
+  requestedBy: string;
+  reversalJournalNo: string | null;
+  reversalReason: string | null;
+  reversedAt: string | null;
+  reversedBy: string | null;
+  status: "POSTED" | "REVERSED";
+  toAccount: string | null;
+  transferredOn: string;
 }
 
 export interface LendingCreditScoring {
@@ -1140,9 +1201,13 @@ export interface LendingDashboard {
   businessDate: string;
   canSeeAccounting: boolean;
   canSeeReports: boolean;
-  capital: number;
   devSwitches: string[];
-  ledgerBalanced: boolean;
+  fund: {
+    capital: number;
+    ledgerBalanced: boolean;
+    taxCollectedUnremitted: number;
+    taxPayable: number;
+  } | null;
   lentToDate: {
     amount: number;
     loans: number;
@@ -1174,7 +1239,7 @@ export interface LendingDashboard {
   portfolio: Array<{
     accruedThrough: string | null;
     activeLoans: number;
-    cash: number;
+    cash: number | null;
     fee: number;
     interest: number;
     nplBorrowers: number;
@@ -1186,7 +1251,7 @@ export interface LendingDashboard {
     principal: number;
     providerId: string;
     providerName: string;
-    reserved: number;
+    reserved: number | null;
     tax: number;
     totalOutstanding: number;
   }>;
@@ -1214,10 +1279,8 @@ export interface LendingDashboard {
     label: string;
     loans: number;
   }[];
-  taxCollectedUnremitted: number;
-  taxPayable: number;
   totals: {
-    available: number;
+    available: number | null;
     fee: number;
     interest: number;
     loans: number;
@@ -1513,6 +1576,7 @@ export interface LendingLoanDetail {
     id: string;
   };
   borrower: {
+    branchCode: string | null;
     fullName: string | null;
     id: string;
     isNpl: boolean;
@@ -1549,11 +1613,18 @@ export interface LendingLoanDetail {
   repayments: Array<{
     amount: number;
     channel: string;
+    evidence: {
+      fileName: string;
+      id: string;
+    } | null;
     excess: number;
     externalReference: string | null;
     fee: number;
+    givenBack: number;
     id: string;
     interest: number;
+    note: string | null;
+    paymentSource: string | null;
     penalty: number;
     principal: number;
     receiptNo: string;
@@ -1627,6 +1698,7 @@ export interface LendingLoanDetail {
 
 export interface LendingLoanListItem {
   borrower: {
+    branchCode: string | null;
     fullName: string | null;
     id: string;
     phoneNumber: string;
@@ -1651,6 +1723,7 @@ export interface LendingMaintenanceSummary {
     posted: number;
     processed: number;
   } | null;
+  branchesAsked: number | null;
   businessDate: string;
   disbursements: {
     attempted: number;
@@ -1660,6 +1733,7 @@ export interface LendingMaintenanceSummary {
   } | null;
   documentReminders: number | null;
   expiredPayments: number;
+  receiptsRemoved: number | null;
   reminders: number | null;
   skipped?: string;
 }
@@ -1706,6 +1780,12 @@ export interface LendingPaymentCallbackAnswer {
   message: string;
 }
 
+export interface LendingPaymentDate {
+  earliest: string;
+  latest: string;
+  owed: number;
+}
+
 export interface LendingPaymentStatus {
   loanId: string;
   receiptNo: string | null;
@@ -1715,7 +1795,7 @@ export interface LendingPaymentStatus {
 export interface LendingPortfolioRow {
   accruedThrough: string | null;
   activeLoans: number;
-  cash: number;
+  cash: number | null;
   fee: number;
   interest: number;
   nplBorrowers: number;
@@ -1727,7 +1807,7 @@ export interface LendingPortfolioRow {
   principal: number;
   providerId: string;
   providerName: string;
-  reserved: number;
+  reserved: number | null;
   tax: number;
   totalOutstanding: number;
 }
@@ -1931,7 +2011,7 @@ export interface LendingProviderCredit {
     name: string;
     penalties: string[];
     reason: string;
-    reasonCode: "ELIGIBLE" | "PRODUCT_UNAVAILABLE" | "APPLICATIONS_PAUSED" | "ACCOUNT_BLOCKED" | "SERIOUSLY_OVERDUE" | "WRITTEN_OFF_BEFORE" | "NOT_ON_LIST" | "TOO_MANY_OPEN" | "ALREADY_OPEN" | "APPLICATION_PENDING" | "NOT_ALONGSIDE" | "EXCLUSIVE_OPEN" | "PROFILE_MISMATCH" | "LENDER_NOT_READY" | "BANK_UNAVAILABLE" | "SCORE_TOO_LOW" | "PRODUCT_UNAVAILABLE_NOW" | "CYCLE_LOCKED" | "LIMIT_REACHED" | "BELOW_MINIMUM";
+    reasonCode: "ELIGIBLE" | "PRODUCT_UNAVAILABLE" | "APPLICATIONS_PAUSED" | "ACCOUNT_BLOCKED" | "SERIOUSLY_OVERDUE" | "WRITTEN_OFF_BEFORE" | "NOT_ON_LIST" | "TOO_MANY_OPEN" | "ALREADY_OPEN" | "APPLICATION_PENDING" | "NOT_ALONGSIDE" | "EXCLUSIVE_OPEN" | "PROFILE_MISMATCH" | "LENDER_NOT_READY" | "BANK_CHECKING" | "BANK_UNAVAILABLE" | "SCORE_TOO_LOW" | "PRODUCT_UNAVAILABLE_NOW" | "CYCLE_LOCKED" | "LIMIT_REACHED" | "BELOW_MINIMUM";
     reasonParams: Record<string, string | number>;
     requiresReview: boolean;
     serviceFee: string;
@@ -1944,7 +2024,7 @@ export interface LendingProviderDetail {
     available: number;
     cash: number;
     reserved: number;
-  };
+  } | null;
   products: {
     code: string;
     id: string;
@@ -1981,8 +2061,8 @@ export interface LendingProviderListItem {
   colorHex: string;
   displayOrder: number;
   figures: {
-    cash: number;
-    loansReceivable: number;
+    cash: number | null;
+    loansReceivable: number | null;
     productCount: number;
   };
   fundingAccountNo: string | null;
@@ -2059,6 +2139,13 @@ export interface LendingRegulatoryRegister {
     status: string;
   }>;
   total: number;
+}
+
+export interface LendingRepaymentEvidence {
+  fileName: string;
+  id: string;
+  mimeType: string;
+  sizeBytes: number;
 }
 
 export interface LendingRepaymentRow {
@@ -2267,7 +2354,7 @@ export interface LendingReportOverview {
   portfolio: Array<{
     accruedThrough: string | null;
     activeLoans: number;
-    cash: number;
+    cash: number | null;
     fee: number;
     interest: number;
     nplBorrowers: number;
@@ -2279,7 +2366,7 @@ export interface LendingReportOverview {
     principal: number;
     providerId: string;
     providerName: string;
-    reserved: number;
+    reserved: number | null;
     tax: number;
     totalOutstanding: number;
   }>;
@@ -2307,10 +2394,98 @@ export interface LendingScorePreview {
   values: Record<string, unknown>;
 }
 
+export interface LendingSmsCampaign {
+  approvedAt: string | null;
+  approvedBy: string | null;
+  audience: {
+    days: number | null;
+    group: "ALL" | "NEVER_BORROWED" | "OPEN_LOAN" | "DUE_SOON" | "OVERDUE" | "PAID_OFF";
+    productId: string | null;
+  };
+  bodyAm: string;
+  bodyEn: string;
+  completedAt: string | null;
+  counts: {
+    FAILED: number;
+    QUEUED: number;
+    SENDING: number;
+    SENT: number;
+    SKIPPED: number;
+    UNKNOWN: number;
+  };
+  createdAt: string;
+  createdBy: string;
+  id: string;
+  name: string;
+  pendingApprovalId: string | null;
+  providerId: string | null;
+  providerName: string | null;
+  purpose: "NOTICE" | "OFFER";
+  startOn: string;
+  status: "DRAFT" | "SENDING" | "PAUSED" | "COMPLETED" | "CANCELLED";
+  version: number;
+}
+
+export interface LendingSmsCampaignCreated {
+  id: string;
+}
+
+export interface LendingSmsCampaignPreview {
+  amharic: {
+    chars: number;
+    parts: number;
+    unicode: boolean;
+  };
+  dailyLimit: number;
+  days: number;
+  english: {
+    chars: number;
+    parts: number;
+    unicode: boolean;
+  };
+  language: "en" | "am";
+  optedOut: number;
+  recipients: number;
+  sample: Array<{
+    message: string;
+    name: string | null;
+    phone: string;
+  }>;
+  smsConfigured: boolean;
+}
+
+export interface LendingSmsCampaignRecipient {
+  borrowerId: string;
+  error: string | null;
+  fullName: string | null;
+  id: string;
+  phoneNumber: string;
+  sentAt: string | null;
+  status: "QUEUED" | "SENDING" | "SENT" | "FAILED" | "SKIPPED" | "UNKNOWN";
+}
+
 export interface LendingStaffScope {
   providerId: string | null;
   providerName: string | null;
+  units: Array<{
+    code: string;
+    kind: "BRANCH" | "DISTRICT";
+    name: string | null;
+  }>;
   userId: string;
+}
+
+export interface LendingStaffUnits {
+  branches: Array<{
+    active: boolean;
+    code: string;
+    district: string | null;
+    name: string;
+  }>;
+  districts: {
+    code: string;
+    name: string;
+  }[];
 }
 
 export interface LendingTax {
@@ -2332,6 +2507,29 @@ export interface LendingTrialBalanceRow {
   debit: number;
   name: string;
   type: string;
+}
+
+export interface LendingUnbookedPayment {
+  amount: number;
+  failureCode: string | null;
+  failureReason: string | null;
+  gatewayReference: string | null;
+  id: string;
+  loan: {
+    borrower: {
+      fullName: string | null;
+      phoneNumber: string;
+    };
+    id: string;
+    loanNumber: string;
+    providerName: string;
+    status: string;
+  };
+  reportedAmount: number | null;
+  startedAt: string;
+  startedOn: string;
+  status: string;
+  transactionId: string;
 }
 
 export interface LookupOption {
@@ -2671,10 +2869,13 @@ export interface ApiSchemas {
   LendingBorrowerLoan: LendingBorrowerLoan;
   LendingBorrowerLoanDetail: LendingBorrowerLoanDetail;
   LendingBorrowerMe: LendingBorrowerMe;
+  LendingBorrowerOffers: LendingBorrowerOffers;
   LendingBorrowerProduct: LendingBorrowerProduct;
   LendingBorrowerProfile: LendingBorrowerProfile;
   LendingBorrowerSignIn: LendingBorrowerSignIn;
   LendingBranding: LendingBranding;
+  LendingCollectionPosition: LendingCollectionPosition;
+  LendingCollectionTransfer: LendingCollectionTransfer;
   LendingCreditScoring: LendingCreditScoring;
   LendingDashboard: LendingDashboard;
   LendingDataSet: LendingDataSet;
@@ -2703,6 +2904,7 @@ export interface ApiSchemas {
   LendingNotificationSummary: LendingNotificationSummary;
   LendingNotificationTemplate: LendingNotificationTemplate;
   LendingPaymentCallbackAnswer: LendingPaymentCallbackAnswer;
+  LendingPaymentDate: LendingPaymentDate;
   LendingPaymentStatus: LendingPaymentStatus;
   LendingPortfolioRow: LendingPortfolioRow;
   LendingProduct: LendingProduct;
@@ -2715,6 +2917,7 @@ export interface ApiSchemas {
   LendingProviderListItem: LendingProviderListItem;
   LendingQuote: LendingQuote;
   LendingRegulatoryRegister: LendingRegulatoryRegister;
+  LendingRepaymentEvidence: LendingRepaymentEvidence;
   LendingRepaymentRow: LendingRepaymentRow;
   LendingRepaymentStarted: LendingRepaymentStarted;
   LendingRepaymentTotals: LendingRepaymentTotals;
@@ -2723,9 +2926,15 @@ export interface ApiSchemas {
   LendingReportOverview: LendingReportOverview;
   LendingReportProvider: LendingReportProvider;
   LendingScorePreview: LendingScorePreview;
+  LendingSmsCampaign: LendingSmsCampaign;
+  LendingSmsCampaignCreated: LendingSmsCampaignCreated;
+  LendingSmsCampaignPreview: LendingSmsCampaignPreview;
+  LendingSmsCampaignRecipient: LendingSmsCampaignRecipient;
   LendingStaffScope: LendingStaffScope;
+  LendingStaffUnits: LendingStaffUnits;
   LendingTax: LendingTax;
   LendingTrialBalanceRow: LendingTrialBalanceRow;
+  LendingUnbookedPayment: LendingUnbookedPayment;
   LookupOption: LookupOption;
   Notification: Notification;
   NotificationPreference: NotificationPreference;
@@ -2875,7 +3084,7 @@ export interface ApiOperations {
     paginated: false;
   };
   "GET /approvals/pending": {
-    /** Pending requests for the given records (resource id → approval id) */
+    /** Pending requests for the given records (resource id → approval id), for screens that list records of that type */
     params: never;
     query: never;
     body: never;
@@ -3151,7 +3360,7 @@ export interface ApiOperations {
     paginated: false;
   };
   "GET /lending/accounting/accounts/{id}/ledger/export": {
-    /** General ledger of one account as CSV */
+    /** General ledger of one account as CSV or Excel */
     params: { id: string };
     query: never;
     body: never;
@@ -3216,6 +3425,57 @@ export interface ApiOperations {
     data: ApprovalTicket;
     paginated: false;
   };
+  "GET /lending/accounting/transfers": {
+    /** The register of transfers (paginated) */
+    params: never;
+    query: never;
+    body: never;
+    data: LendingCollectionTransfer[];
+    paginated: true;
+  };
+  "POST /lending/accounting/transfers": {
+    /** Record a transfer made at the bank (always needs approval) */
+    params: never;
+    query: never;
+    body: {
+      amount: string | number;
+      component: "INTEREST" | "FEE" | "PENALTY" | "TAX";
+      fromAccount: string;
+      note?: string;
+      providerId: string;
+      reference: string;
+      toAccount: string;
+      transferredOn: string;
+    };
+    data: ApprovalTicket;
+    paginated: false;
+  };
+  "POST /lending/accounting/transfers/{id}/reverse": {
+    /** Reverse a transfer recorded by mistake (always needs approval) */
+    params: { id: string };
+    query: never;
+    body: {
+      reason: string;
+    };
+    data: ApprovalTicket;
+    paginated: false;
+  };
+  "GET /lending/accounting/transfers/export": {
+    /** The register as CSV or Excel (audited) */
+    params: never;
+    query: never;
+    body: never;
+    data: LendingFile;
+    paginated: false;
+  };
+  "GET /lending/accounting/transfers/positions": {
+    /** What is collected and can be transferred, per kind (the ledger balance) */
+    params: never;
+    query: never;
+    body: never;
+    data: LendingCollectionPosition[];
+    paginated: false;
+  };
   "GET /lending/accounting/trial-balance": {
     /** Trial balance as of a day */
     params: never;
@@ -3225,7 +3485,7 @@ export interface ApiOperations {
     paginated: false;
   };
   "GET /lending/accounting/trial-balance/export": {
-    /** Trial balance as CSV */
+    /** Trial balance as CSV or Excel */
     params: never;
     query: never;
     body: never;
@@ -3304,7 +3564,7 @@ export interface ApiOperations {
     paginated: false;
   };
   "POST /lending/app/auth/logout": {
-    /** End the borrower session (the BFF drops its cookie) */
+    /** End the borrower session, at once (the BFF drops its cookie) */
     params: never;
     query: never;
     body: never;
@@ -3394,6 +3654,16 @@ export interface ApiOperations {
     query: never;
     body: never;
     data: LendingBorrowerMe;
+    paginated: false;
+  };
+  "PUT /lending/app/offers": {
+    /** Whether the borrower wants offers by SMS */
+    params: never;
+    query: never;
+    body: {
+      accepts: boolean;
+    };
+    data: Record<string, unknown>;
     paginated: false;
   };
   "GET /lending/app/payments/{transactionId}": {
@@ -3507,6 +3777,34 @@ export interface ApiOperations {
     data: LendingBorrowerDetail;
     paginated: false;
   };
+  "PUT /lending/borrowers/{id}/branch": {
+    /** Say which branch a borrower belongs to (null: the one core banking names) */
+    params: { id: string };
+    query: never;
+    body: {
+      branchCode: string | null;
+    };
+    data: Record<string, unknown>;
+    paginated: false;
+  };
+  "GET /lending/borrowers/{id}/offers": {
+    /** Whether a borrower accepts offers by SMS */
+    params: { id: string };
+    query: never;
+    body: never;
+    data: LendingBorrowerOffers;
+    paginated: false;
+  };
+  "PUT /lending/borrowers/{id}/offers": {
+    /** Record that a borrower wants, or does not want, offers by SMS */
+    params: { id: string };
+    query: never;
+    body: {
+      accepts: boolean;
+    };
+    data: Record<string, unknown>;
+    paginated: false;
+  };
   "POST /lending/borrowers/{id}/phone-change": {
     /** Request a change of phone number (always needs approval) */
     params: { id: string };
@@ -3527,6 +3825,123 @@ export interface ApiOperations {
       status: "ACTIVE" | "BLOCKED";
     };
     data: Record<string, unknown>;
+    paginated: false;
+  };
+  "GET /lending/campaigns": {
+    /** Campaigns with how far each has got (paginated) */
+    params: never;
+    query: never;
+    body: never;
+    data: LendingSmsCampaign[];
+    paginated: true;
+  };
+  "POST /lending/campaigns": {
+    /** Save a campaign as a draft */
+    params: never;
+    query: never;
+    body: {
+      audience: {
+        days?: number | null;
+        group: "ALL" | "NEVER_BORROWED" | "OPEN_LOAN" | "DUE_SOON" | "OVERDUE" | "PAID_OFF";
+        productId?: string | null;
+      };
+      bodyAm: string;
+      bodyEn: string;
+      name: string;
+      providerId?: string | null;
+      purpose: "NOTICE" | "OFFER";
+      startOn: string;
+    };
+    data: LendingSmsCampaignCreated;
+    paginated: false;
+  };
+  "GET /lending/campaigns/{id}": {
+    /** One campaign */
+    params: { id: string };
+    query: never;
+    body: never;
+    data: LendingSmsCampaign;
+    paginated: false;
+  };
+  "PUT /lending/campaigns/{id}": {
+    /** Change a draft nobody is deciding on */
+    params: { id: string };
+    query: never;
+    body: {
+      audience: {
+        days?: number | null;
+        group: "ALL" | "NEVER_BORROWED" | "OPEN_LOAN" | "DUE_SOON" | "OVERDUE" | "PAID_OFF";
+        productId?: string | null;
+      };
+      bodyAm: string;
+      bodyEn: string;
+      name: string;
+      providerId?: string | null;
+      purpose: "NOTICE" | "OFFER";
+      startOn: string;
+      version: number;
+    };
+    data: Record<string, unknown>;
+    paginated: false;
+  };
+  "POST /lending/campaigns/{id}/cancel": {
+    /** Give a campaign up: nobody else is written to */
+    params: { id: string };
+    query: never;
+    body: never;
+    data: Record<string, unknown>;
+    paginated: false;
+  };
+  "POST /lending/campaigns/{id}/pause": {
+    /** Stop sending for now (at once) */
+    params: { id: string };
+    query: never;
+    body: never;
+    data: Record<string, unknown>;
+    paginated: false;
+  };
+  "GET /lending/campaigns/{id}/recipients": {
+    /** The people of a started campaign and what became of their message (paginated) */
+    params: { id: string };
+    query: never;
+    body: never;
+    data: LendingSmsCampaignRecipient[];
+    paginated: true;
+  };
+  "POST /lending/campaigns/{id}/resume": {
+    /** Go on sending what was approved */
+    params: { id: string };
+    query: never;
+    body: never;
+    data: Record<string, unknown>;
+    paginated: false;
+  };
+  "POST /lending/campaigns/{id}/submit": {
+    /** Ask for a campaign to be started (always needs approval) */
+    params: { id: string };
+    query: never;
+    body: never;
+    data: ApprovalTicket;
+    paginated: false;
+  };
+  "POST /lending/campaigns/preview": {
+    /** Who would get a message and what it would say, before anything is saved */
+    params: never;
+    query: never;
+    body: {
+      audience: {
+        days?: number | null;
+        group: "ALL" | "NEVER_BORROWED" | "OPEN_LOAN" | "DUE_SOON" | "OVERDUE" | "PAID_OFF";
+        productId?: string | null;
+      };
+      bodyAm: string;
+      bodyEn: string;
+      name: string;
+      providerId?: string | null;
+      purpose: "NOTICE" | "OFFER";
+      startOn: string;
+    };
+    data: LendingSmsCampaignPreview;
     paginated: false;
   };
   "GET /lending/credit-scoring/{providerId}": {
@@ -3766,7 +4181,7 @@ export interface ApiOperations {
     paginated: false;
   };
   "GET /lending/eligibility-lists/{id}/export": {
-    /** The customers on a list, as a CSV that uploads straight back in */
+    /** The customers on a list, as a CSV or Excel file that uploads straight back in */
     params: { id: string };
     query: never;
     body: never;
@@ -3811,6 +4226,14 @@ export interface ApiOperations {
     data: LendingLoanDetail;
     paginated: false;
   };
+  "GET /lending/loans/{id}/payment-date": {
+    /** What the loan owed on a day, and how far back a payment may be dated */
+    params: { id: string };
+    query: never;
+    body: never;
+    data: LendingPaymentDate;
+    paginated: false;
+  };
   "POST /lending/loans/{id}/refund": {
     /** Request an overpayment refund */
     params: { id: string };
@@ -3822,13 +4245,40 @@ export interface ApiOperations {
     data: ApprovalTicket;
     paginated: false;
   };
+  "POST /lending/loans/{id}/repayment-evidence": {
+    /** Upload the receipt or bank slip of a manual repayment (base64 file) */
+    params: { id: string };
+    query: never;
+    body: {
+      file: {
+        content: string;
+        name: string;
+      };
+    };
+    data: LendingRepaymentEvidence;
+    paginated: false;
+  };
   "POST /lending/loans/{id}/repayments": {
     /** Record a manual repayment for approval */
     params: { id: string };
     query: never;
     body: {
       amount: string | number;
+      evidenceId?: string | null;
       note?: string;
+      paidOn: string;
+      reference: string;
+      source: "CASH" | "BANK_TRANSFER" | "CHEQUE" | "OTHER";
+    };
+    data: ApprovalTicket;
+    paginated: false;
+  };
+  "POST /lending/loans/{id}/reverse-payout": {
+    /** Request the reversal of a payout the bank confirmed and later returned */
+    params: { id: string };
+    query: never;
+    body: {
+      reason: string;
       reference: string;
     };
     data: ApprovalTicket;
@@ -3895,6 +4345,27 @@ export interface ApiOperations {
     body: never;
     data: LendingPaymentCallbackAnswer;
     paginated: false;
+  };
+  "POST /lending/payments/{id}/settle": {
+    /** Request the booking of a wallet payment from the bank’s reference */
+    params: { id: string };
+    query: never;
+    body: {
+      amount: string | number;
+      note?: string;
+      paidOn: string;
+      reference: string;
+    };
+    data: ApprovalTicket;
+    paginated: false;
+  };
+  "GET /lending/payments/unbooked": {
+    /** Wallet payments that are not on their loan (never confirmed, refused, or with another amount) */
+    params: never;
+    query: never;
+    body: never;
+    data: LendingUnbookedPayment[];
+    paginated: true;
   };
   "GET /lending/products": {
     /** Products with their provider and loan counts */
@@ -4112,6 +4583,14 @@ export interface ApiOperations {
     data: ApprovalTicket;
     paginated: false;
   };
+  "GET /lending/repayment-evidence/{id}": {
+    /** The receipt or bank slip behind a manual repayment */
+    params: { id: string };
+    query: never;
+    body: never;
+    data: LendingFile;
+    paginated: false;
+  };
   "GET /lending/repayments": {
     /** Repayments and failed wallet payments in a date range */
     params: never;
@@ -4171,7 +4650,7 @@ export interface ApiOperations {
     paginated: false;
   };
   "GET /lending/reports/export": {
-    /** A report as CSV (audited) */
+    /** A report as CSV or Excel (audited) */
     params: never;
     query: never;
     body: never;
@@ -4235,7 +4714,7 @@ export interface ApiOperations {
     paginated: false;
   };
   "GET /lending/staff-scopes": {
-    /** Provider scopes of the given users (comma-separated ids) */
+    /** Scopes of the given users (comma-separated ids) */
     params: never;
     query: never;
     body: never;
@@ -4243,7 +4722,7 @@ export interface ApiOperations {
     paginated: false;
   };
   "GET /lending/staff-scopes/{userId}": {
-    /** A user's provider scope */
+    /** A user's provider, branches and districts */
     params: { userId: string };
     query: never;
     body: never;
@@ -4260,12 +4739,33 @@ export interface ApiOperations {
     data: LendingStaffScope;
     paginated: false;
   };
+  "PUT /lending/staff-scopes/{userId}/units": {
+    /** Confine a user to branches and districts, or clear them (their sessions end) */
+    params: { userId: string };
+    query: never;
+    body: {
+      units: Array<{
+        code: string;
+        kind: "BRANCH" | "DISTRICT";
+      }>;
+    };
+    data: LendingStaffScope;
+    paginated: false;
+  };
   "GET /lending/staff-scopes/me": {
-    /** The provider the signed-in member works for (none: platform staff) */
+    /** The provider and branches the signed-in member works for (none: platform staff) */
     params: never;
     query: never;
     body: never;
     data: LendingStaffScope;
+    paginated: false;
+  };
+  "GET /lending/staff-scopes/units": {
+    /** The branches and districts a user may be confined to */
+    params: never;
+    query: never;
+    body: never;
+    data: LendingStaffUnits;
     paginated: false;
   };
   "GET /lending/taxes": {
@@ -4642,7 +5142,7 @@ export interface ApiOperations {
     paginated: false;
   };
   "PATCH /users/{id}": {
-    /** Update a user (requires the current `version`, optimistic concurrency) */
+    /** Update a user (requires the current `version`); 202 when it needs approval. Locking or disabling takes effect at once. */
     params: { id: string };
     query: never;
     body: {

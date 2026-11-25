@@ -53,6 +53,8 @@ export interface LedgerRepository {
     loanId: string | null;
     lines: Array<{ account: SystemAccountKey; debit: Cents; credit: Cents; memo: string | null }>;
   } | null>;
+  /** What every journal of a loan adds up to, per account (accounts that net to zero left out). */
+  loanNet(loanId: string): Promise<Array<{ account: SystemAccountKey; debit: Cents; credit: Cents }>>;
   /** Cached balance of one system account (0 when the provider has none). */
   balanceOf(providerId: string, key: SystemAccountKey): Promise<Cents>;
   /** Principal reserved for loans awaiting confirmation from core banking. */

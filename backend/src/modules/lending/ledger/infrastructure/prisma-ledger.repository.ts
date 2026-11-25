@@ -111,6 +111,21 @@ export class PrismaLedgerRepository implements LedgerRepository {
     };
   }
 
+  async loanNet(loanId: string) {
+    const lines = await this.prisma.db.ledgerLine.findMany({
+      where: { loanId },
+      select: { debit: true, credit: true, account: { select: { systemKey: true } } },
+    });
+    const net = new Map<SystemAccountKey, Cents>();
+    for (const line of lines) {
+      const key = line.account.systemKey as SystemAccountKey;
+      net.set(key, (net.get(key) ?? 0) + toCents(line.debit) - toCents(line.credit));
+    }
+    return [...net]
+      .filter(([, amount]) => amount !== 0)
+      .map(([account, amount]) => ({ account, debit: Math.max(0, amount), credit: Math.max(0, -amount) }));
+  }
+
   async balanceOf(providerId: string, key: SystemAccountKey): Promise<Cents> {
     const row = await this.prisma.db.ledgerAccount.findUnique({
       where: { providerId_systemKey: { providerId, systemKey: key } },

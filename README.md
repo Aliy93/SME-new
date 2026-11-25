@@ -69,14 +69,16 @@ With Docker, `docker compose up -d` in `backend/` starts SQL Server 2022 and Red
 
 ### Demo accounts (seed)
 
-| Username | Password | Role | What it shows |
-|---|---|---|---|
-| admin | Admin@12345 | SUPER_ADMIN | Everything |
-| useradmin | Passw0rd!2026 | ADMIN | User management and audit log |
-| manager | Passw0rd!2026 | BRANCH_MANAGER | ABAC: only users of branch ADD01 |
-| auditor | Passw0rd!2026 | AUDITOR | Read-only users and audit |
-| jdoe | Passw0rd!2026 | USER | ABAC: only their own record |
-| mfa.demo | Passw0rd!2026 | ADMIN + TOTP | MFA. Add secret `JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP` to an authenticator app |
+| Username | Role | What it shows |
+|---|---|---|
+| admin | SUPER_ADMIN | Everything |
+| useradmin | ADMIN | User management and audit log |
+| manager | BRANCH_MANAGER | ABAC: only users of branch ADD01 |
+| auditor | AUDITOR | Read-only users and audit |
+| jdoe | USER | ABAC: only their own record |
+| mfa.demo | ADMIN + TOTP | MFA. Add the secret the seed shows to an authenticator app |
+
+The seed makes up a password for each account and prints it once, when it creates the account. Running it again keeps the passwords. Forgotten one: `npm run cli -- users:reset-password <username>`. `SEED_PASSWORD` (for automated tests on a throwaway database) sets one password on every demo account; no password is kept in the repository.
 
 ## Features
 Each feature follows the same path: a component calls a TanStack Query hook, the hook calls `/api/*`, and the BFF calls NestJS. Every check is enforced by the backend. The permission checks in the UI only decide what to show.
@@ -113,10 +115,11 @@ Guard rails on roles and accounts:
 
 Sensitive changes take effect only after a **second, entitled person** approves them.
 
-- **Configuration only.** `APPROVAL_ACTIONS` lists the actions under four-eyes control (default `roles.create,roles.update,roles.delete,users.delete`; also available: `users.update`, `reference-data.items.create|update|delete`, and every generated feature's `<feature>.create|update|delete`). `APPROVALS_ENABLED=false` switches it off; `APPROVAL_EXPIRY_HOURS` sets the deadline.
+- **Configuration only.** `APPROVAL_ACTIONS` lists the actions under four-eyes control (default `roles.create,roles.update,roles.delete,users.update,users.delete`; also available: `reference-data.items.create|update|delete`, and every generated feature's `<feature>.create|update|delete`). `APPROVALS_ENABLED=false` switches it off; `APPROVAL_EXPIRY_HOURS` sets the deadline.
 - **Flow.** The maker's request is validated immediately (the same checks as a direct change), stored with a before/after snapshot and an optional reason (`X-Change-Reason`), and the API answers **202 Accepted** with an approval ticket. Entitled checkers are notified.
 - **Rules.** The maker can never decide their own request; checkers need `approvals:approve` plus the permission of the action; rejection needs a reason; a request expires automatically. On approval the change is applied with the **maker's current authority**. If the record changed meanwhile (optimistic concurrency) or the maker lost the permission, the request becomes **FAILED** instead of being applied.
 - **Evidence.** `*_REQUESTED`, `APPROVAL_APPROVE/REJECT/CANCEL` and `APPROVAL_APPLIED` audit records, plus the retained request itself.
+- **Confined people.** A feature may confine people to slices of the data (`PrincipalAttributeContributor`: lending does, by provider, branch and district). A handler's `scope` says which slices a request belongs to; confined checkers see, decide and are told about those only. Permissions the contributor `withholds` are never granted to a confined person.
 - **For developers.** A feature registers an `ApprovalHandler` (`describe` + `execute`) and routes its write through `APPROVAL_GATE`; the controller returns `this.gated(outcome, toDto)`. In the UI, `<ApprovalNotice action="…">` asks for the reason when (and only when) the policy requires approval, `useSaveFeedback()` says "Saved" or "Submitted for approval", and `usePendingApprovals()` marks rows with a pending change.
 
 Demo: sign in as **admin**, edit a role (→ submitted); sign in as **useradmin** → *Approvals* → approve.
@@ -133,7 +136,7 @@ All configurable through environment variables (see `backend/.env.example`) and 
 
 | Policy | Variables (defaults) |
 |---|---|
-| Password composition | `PASSWORD_MIN_LENGTH=10`, `PASSWORD_REQUIRE_UPPERCASE/LOWERCASE/DIGIT/SYMBOL=true`; names, usernames and common passwords are always refused |
+| Password composition | `PASSWORD_MIN_LENGTH=10`, `PASSWORD_REQUIRE_UPPERCASE/LOWERCASE/DIGIT/SYMBOL=true`; names, usernames and common passwords are always refused; `PASSWORD_BREACH_CHECK=false` also refuses passwords known from breaches (only the first five characters of a hash leave the bank) |
 | Reuse and age | `PASSWORD_HISTORY_COUNT=5`, `PASSWORD_MAX_AGE_DAYS=90`, `PASSWORD_MIN_AGE_HOURS=0`, `PASSWORD_EXPIRY_WARNING_DAYS=14` |
 | Temporary passwords | `PASSWORD_CHANGE_ON_FIRST_LOGIN=true`: passwords set by an administrator (new users, resets) must be replaced at the next sign-in |
 | Sessions | `SESSION_MAX_CONCURRENT=3` (oldest session ends), `NEW_DEVICE_ALERTS=true`, idle timeout and lockout as before |
@@ -148,6 +151,7 @@ The same rules drive the live checklist in every password form (sign-in change, 
 - **Anchors.** A daily job records the chain head (`audit_checkpoints`), so deleting the newest records is detected too.
 - **Verification.** *Security & compliance → Audit integrity → Verify now* recomputes every link and reports the first broken record. The verification itself is audited.
 - **Retention.** Each module registers a policy (audit trail 7 years, approval requests 2 years, notifications 6 months; `*_RETENTION_DAYS`). The retention job runs every `RETENTION_INTERVAL_HOURS`, archives where required (JSON Lines + SHA-256 manifest under `ARCHIVE_DIR`; bind `ARCHIVE_STORAGE` to WORM object storage in production), purges in batches, writes a PURGE checkpoint so the remaining chain still verifies, and records the run. Dry runs show what would be removed.
+- **When the database refuses a record.** It is written to `AUDIT_FALLBACK_DIR` (signed; keep it on a persistent volume) and added to the trail later with its own id and time.
 - **Key management.** Set a dedicated `AUDIT_CHAIN_KEY` (`npm run keys:generate`); production refuses to start without it. **Changing the key invalidates existing seals.** Record an anchor and archive the trail before a planned key change, and keep old keys for verifying archives.
 
 Background jobs (retention, approval expiry, chain anchors, password-expiry reminders) run on one instance at a time through a lock in the key/value store; *Security & compliance → Background jobs* shows their status and can run them now. `JOBS_ENABLED=false` disables them.

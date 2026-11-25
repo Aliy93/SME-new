@@ -8,6 +8,7 @@ import type { AppConfig } from '#config/app-config.js';
 import { APP_CONFIG } from '#config/config.module.js';
 import { SignatureHeaders, signRequest } from '#core/infrastructure/crypto/request-signature.js';
 import { AppModule } from '../src/app.module.js';
+import { SEED_PASSWORD } from './support/api.js';
 
 // The whole Nest app over real HTTP, set up the way main.ts sets it up, against
 // the PostgreSQL in DATABASE_URL (migrated and seeded by test/global-setup.ts).
@@ -193,7 +194,7 @@ describe('service authentication (the BFF identity)', () => {
 
 describe('sign-in', () => {
   it('signs in a seeded user and serves their profile with the access token', async () => {
-    const login = await signIn('admin', 'Admin@12345');
+    const login = await signIn('admin', SEED_PASSWORD);
     const outcome = (await login.json()) as Envelope<{
       status: string;
       tokens: { accessToken: string; sessionId: string };
@@ -227,7 +228,7 @@ describe('sign-in', () => {
 
   it('rejects a login body with an unexpected field', async () => {
     const response = await call('POST', '/api/v1/auth/login', {
-      body: { username: 'admin', password: 'Admin@12345', role: 'SUPER_ADMIN' },
+      body: { username: 'admin', password: SEED_PASSWORD, role: 'SUPER_ADMIN' },
     });
 
     expect(response.status).toBe(400);

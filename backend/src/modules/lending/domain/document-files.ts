@@ -1,9 +1,18 @@
+import {
+  ACTIVE_NAME_MESSAGE,
+  cleanBaseName,
+  hasActiveExtension,
+  safeUploadName,
+  sniffUpload,
+  UPLOAD_KINDS,
+} from '#core/domain/uploads.js';
 import { DOCUMENT_KINDS, type DocumentKind } from './document-kinds.js';
 
 /**
- * Rules for borrower files (IDs, licences, statements). The type is decided by
- * the file's magic number, never by its name or the declared Content-Type, and
- * only PDF, PNG and JPEG are accepted.
+ * Rules for borrower files (IDs, licences, statements) and payment receipts.
+ * The type is decided by the file's magic number, never by its name or the
+ * declared Content-Type (core/domain/uploads.ts), and only PDF, PNG and JPEG
+ * are accepted.
  */
 
 export const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
@@ -15,15 +24,18 @@ export const DOCUMENT_FILE_TYPES: Record<string, { extension: string; label: str
 };
 
 export function sniffDocumentType(bytes: Uint8Array): string | null {
-  const startsWith = (...sig: number[]) => sig.every((b, i) => bytes[i] === b);
-  if (startsWith(0x25, 0x50, 0x44, 0x46, 0x2d)) return 'application/pdf'; // %PDF-
-  if (startsWith(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return 'image/png';
-  if (startsWith(0xff, 0xd8, 0xff)) return 'image/jpeg';
-  return null;
+  const kind = sniffUpload(bytes);
+  const mime = kind ? UPLOAD_KINDS[kind].mime : null;
+  return mime && mime in DOCUMENT_FILE_TYPES ? mime : null;
 }
 
 /** Why a file cannot be stored as `kind`, or null when it can. */
-export function documentFileProblem(bytes: Uint8Array, kind: DocumentKind = 'FILE'): string | null {
+export function documentFileProblem(
+  bytes: Uint8Array,
+  kind: DocumentKind = 'FILE',
+  name?: string,
+): string | null {
+  if (name && hasActiveExtension(name)) return ACTIVE_NAME_MESSAGE;
   if (bytes.byteLength === 0) return 'The file is empty.';
   if (bytes.byteLength > MAX_DOCUMENT_BYTES) return 'The file is larger than 5 MB.';
   const mimeType = sniffDocumentType(bytes);
@@ -39,10 +51,12 @@ export function documentFileProblem(bytes: Uint8Array, kind: DocumentKind = 'FIL
 }
 
 /** A file name safe to show and to put in a Content-Disposition header. */
-export function cleanFileName(name: string): string {
-  const last = String(name || 'document').split(/[\\/]/).pop() ?? '';
-  const base = last.replace(/[^\w.\- ]+/g, '_').trim();
-  return (base || 'document').slice(0, 120);
+export const cleanFileName = (name: string): string => cleanBaseName(name);
+
+/** The name kept for a stored file: the client's, with the extension of what it really is. */
+export function storedFileName(name: string, bytes: Uint8Array): string {
+  const kind = sniffUpload(bytes);
+  return kind ? safeUploadName(name, kind) : cleanBaseName(name);
 }
 
 /** Names the store generates: a UUID and the sniffed extension. Anything else is refused. */

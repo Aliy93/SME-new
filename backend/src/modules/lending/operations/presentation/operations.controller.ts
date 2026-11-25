@@ -42,6 +42,8 @@ const MaintenanceSummaryDto = apiSchema(
       .nullable(),
     reminders: z.int().nullable(),
     documentReminders: z.int().nullable(),
+    receiptsRemoved: z.int().nullable(),
+    branchesAsked: z.int().nullable(),
     skipped: z.string().optional(),
   }),
 );

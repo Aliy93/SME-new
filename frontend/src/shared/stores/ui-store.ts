@@ -1,7 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
-import { SIDEBAR_COOKIE } from '@/shared/layouts/constants';
+import { saveDisplayPreferences } from '@/shared/data/display-preferences';
 
 /**
  * Lightweight global CLIENT state (Zustand): UI preferences and open panels.
@@ -38,7 +38,7 @@ export const useUiStore = create<UiState>()((set) => ({
   setPanelOpen: (panel, open) => set((s) => ({ openPanels: { ...s.openPanels, [panel]: open } })),
 }));
 
-/** Sidebar preference is kept in a (non-sensitive) cookie so the server renders it correctly. */
+/** The BFF keeps the sidebar preference (an httpOnly cookie) so the server renders it correctly. */
 function persistSidebar(collapsed: boolean): void {
-  document.cookie = `${SIDEBAR_COOKIE}=${collapsed ? '1' : '0'}; path=/; max-age=31536000; samesite=lax`;
+  saveDisplayPreferences({ sidebarCollapsed: collapsed });
 }

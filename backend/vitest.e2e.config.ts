@@ -34,6 +34,9 @@ export default defineConfig({
       // refused in production.
       ALLOW_TEST_LOGIN: 'true',
       CBS_SIMULATE: 'true',
+      AUDIT_FALLBACK_DIR: './storage/audit-fallback-e2e',
+      // The default policy, whatever backend/.env says.
+      APPROVAL_ACTIONS: 'roles.create,roles.update,roles.delete,users.update,users.delete',
     },
     // Booting the app and hashing passwords (argon2) take longer than a unit test.
     testTimeout: 30_000,

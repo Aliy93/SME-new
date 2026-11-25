@@ -1,10 +1,18 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { hasPermission } from '@/features/auth/permissions';
+import { BORROWER_COOKIE } from '@/features/lending/api/borrower-cookie-name';
 import { appConfig } from '@/infrastructure/config/app.config';
 import type { NavItem } from '@/infrastructure/config/navigation';
 import { env } from '@/infrastructure/config/env';
 import { logger } from '@/infrastructure/logging/logger';
-import { CSRF_COOKIE, isValidCsrfToken, issueCsrfToken } from '@/infrastructure/security/csrf';
+import {
+  CSRF_COOKIE,
+  CSRF_FORWARD_HEADER,
+  csrfCookieOptions,
+  isValidCsrfToken,
+  issueCsrfToken,
+  LEGACY_CSRF_COOKIE,
+} from '@/infrastructure/security/csrf';
 import { rateLimit } from '@/infrastructure/security/rate-limit';
 import { buildCsp } from '@/infrastructure/security/security-headers';
 import {
@@ -27,14 +35,17 @@ import { needsRefresh, refreshSession } from '@/features/auth/api/session-refres
  *   4. enforces idle timeout, refreshes backend tokens before expiry and
  *      forwards the refreshed session cookie to the current request
  *   5. redirects unauthenticated users away from protected routes
- *   6. issues the CSRF token cookie
+ *   6. issues the CSRF token cookie (httpOnly) and hands the token to the
+ *      route handlers (GET /api/csrf gives it to the page's scripts)
  */
 const PUBLIC_PREFIXES = [
   '/login',
   '/forgot-password',
   '/reset-password',
   '/api/auth',
+  '/api/csrf',
   '/api/locale',
+  '/api/ui-preferences',
   '/api/client-errors',
   '/forbidden',
   '/api/health',
@@ -202,7 +213,7 @@ function pageRedirect(req: NextRequest, data: AppCoreSessionData | undefined): N
   }
   if (!data && pathname === '/') {
     // Borrowers enter through /connect and come back to the borrower app; staff sign in.
-    const borrower = Boolean(req.cookies.get('sme.borrower')?.value);
+    const borrower = Boolean(req.cookies.get(BORROWER_COOKIE)?.value);
     return NextResponse.redirect(new URL(borrower ? '/home' : appConfig.app.loginPath, req.url));
   }
   // Page-level permissions come from the navigation config (single source of truth).
@@ -266,12 +277,21 @@ export async function proxy(req: NextRequest): Promise<NextResponse> {
   const redirect = pageRedirect(req, session.data);
   if (redirect) return redirect;
 
+  // ── CSRF token: the browser's own while its signature holds, else a new one ─
+  const presentedCsrf = req.cookies.get(CSRF_COOKIE)?.value;
+  const csrfToken =
+    presentedCsrf && isValidCsrfToken(presentedCsrf, e.CSRF_SECRET)
+      ? presentedCsrf
+      : issueCsrfToken(e.CSRF_SECRET);
+
   // ── Forward the request with correlation id, nonce and refreshed cookie ───
   const headers = new Headers(req.headers);
   headers.set('x-correlation-id', correlationId);
   headers.set('x-pathname', pathname);
   headers.set('x-nonce', nonce);
   headers.set('content-security-policy', csp);
+  // Always set here, so a value the browser sent under this name never gets through.
+  headers.set(CSRF_FORWARD_HEADER, csrfToken);
   if (session.refreshedCookies || session.clearSession) {
     headers.set('cookie', forwardedCookies(cookies, session));
   }
@@ -281,14 +301,14 @@ export async function proxy(req: NextRequest): Promise<NextResponse> {
   res.headers.set('x-correlation-id', correlationId);
   writeSessionCookies(res, cookies, session);
 
-  // CSRF token (double-submit) — readable by our JS on purpose; it is not a credential.
-  if (!isValidCsrfToken(req.cookies.get(CSRF_COOKIE)?.value, e.CSRF_SECRET)) {
-    res.cookies.set(CSRF_COOKIE, issueCsrfToken(e.CSRF_SECRET), {
-      httpOnly: false,
-      secure: !isDev,
-      sameSite: 'strict',
-      path: '/',
-    });
+  // CSRF token cookie (signed double-submit). httpOnly: page scripts get the
+  // token from GET /api/csrf, never from the cookie.
+  if (csrfToken !== presentedCsrf) {
+    res.cookies.set(CSRF_COOKIE, csrfToken, csrfCookieOptions(!isDev));
+  }
+  // The script-readable cookie of earlier releases.
+  if (CSRF_COOKIE !== LEGACY_CSRF_COOKIE && req.cookies.has(LEGACY_CSRF_COOKIE)) {
+    res.cookies.delete(LEGACY_CSRF_COOKIE);
   }
   return res;
 }

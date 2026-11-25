@@ -12,6 +12,7 @@ import type { ReactElement } from 'react';
 import { afterEach, vi } from 'vitest';
 import { PermissionsProvider } from '@/features/auth/components/permissions-provider';
 import { FeatureFlagsProvider } from '@/shared/feature-flags/feature-flags';
+import { CSRF_TOKEN_PATH } from '@/infrastructure/api/csrf-token';
 import { loadMessages } from '@/infrastructure/i18n/messages';
 import type { SessionUser } from '@/shared/types';
 import { TooltipProvider } from '@/shared/ui/menu';
@@ -172,19 +173,27 @@ export class ApiFailure {
   ) {}
 }
 
+/** The CSRF token the stubbed BFF hands out (GET /api/csrf). */
+export const TEST_CSRF_TOKEN = 'test-nonce.test-signature';
+
 /**
  * Stubs fetch with replies keyed "METHOD /path" (no query). A reply is the
  * envelope's data, a function of the request, or an ApiFailure. Unknown
  * routes fail with 404, so a missing stub shows up as an error state.
+ * GET /api/csrf (the token state-changing calls carry) is answered unless a
+ * test stubs it, and is not recorded in `calls`.
  */
 export function mockApi(routes: Record<string, Reply>) {
   const calls: ApiCall[] = [];
   const fetchMock = vi.fn(async (input: string | URL, init: RequestInit = {}) => {
     const url = new URL(String(input), 'http://localhost');
     const method = init.method ?? 'GET';
+    const key = `${method} ${url.pathname}`;
+    if (key === `GET ${CSRF_TOKEN_PATH}` && !(key in routes)) {
+      return Response.json({ success: true, data: { token: TEST_CSRF_TOKEN } });
+    }
     const body = typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined;
     calls.push({ method, path: url.pathname, query: url.searchParams, body });
-    const key = `${method} ${url.pathname}`;
     let reply: unknown = key in routes ? routes[key] : new ApiFailure(404, 'NOT_FOUND', key);
     if (typeof reply === 'function') {
       reply = await (reply as (r: { url: URL; body: unknown }) => unknown)({ url, body });

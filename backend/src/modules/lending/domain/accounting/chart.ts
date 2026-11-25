@@ -13,6 +13,9 @@ import type { AccountType } from '#modules/lending/domain/types.js';
  *   Tax charged           Dr Tax receivable          Cr Tax payable
  *   Repayment received    Dr Loan fund               Cr each receivable it settles
  *                                                    Cr Borrower overpayments (any excess)
+ *   Income collected      Dr Collected income        Cr Collected interest, fees and penalties
+ *                         (set aside with every repayment: what can be transferred out)
+ *   Income transferred    Dr Collected interest …    Cr Loan fund
  *   Overpayment refunded  Dr Borrower overpayments   Cr Loan fund
  *   Tax remitted          Dr Tax payable             Cr Loan fund
  *   Loan written off      Dr Write-off expense       Cr Loans receivable
@@ -34,7 +37,12 @@ export const SYSTEM_ACCOUNTS = [
   { key: 'TAX_RECEIVABLE', code: '1140', name: 'Tax receivable from borrowers', type: 'ASSET' },
   { key: 'TAX_PAYABLE', code: '2100', name: 'Tax payable', type: 'LIABILITY' },
   { key: 'BORROWER_CREDITS', code: '2200', name: 'Borrower overpayments', type: 'LIABILITY' },
+  { key: 'COLLECTED_INTEREST', code: '2300', name: 'Collected interest to transfer', type: 'LIABILITY' },
+  { key: 'COLLECTED_FEE', code: '2310', name: 'Collected service fees to transfer', type: 'LIABILITY' },
+  { key: 'COLLECTED_PENALTY', code: '2320', name: 'Collected penalties to transfer', type: 'LIABILITY' },
   { key: 'CAPITAL', code: '3000', name: 'Provider capital', type: 'EQUITY' },
+  // A debit balance: income set aside for transfer, which the fund no longer keeps.
+  { key: 'COLLECTED_INCOME', code: '3100', name: 'Collected income set aside', type: 'EQUITY' },
   { key: 'INTEREST_INCOME', code: '4000', name: 'Interest income', type: 'INCOME' },
   { key: 'FEE_INCOME', code: '4100', name: 'Service fee income', type: 'INCOME' },
   { key: 'PENALTY_INCOME', code: '4200', name: 'Penalty income', type: 'INCOME' },

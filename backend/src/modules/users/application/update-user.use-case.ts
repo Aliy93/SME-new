@@ -19,6 +19,12 @@ import { AuthorizationService } from '#modules/authorization/application/authori
 import { grantsUnscoped } from '#modules/authorization/domain/permission.js';
 import type { User, UserStatus } from '../domain/user.entity.js';
 import { USER_REPOSITORY, type UserRepository } from '../domain/user.repository.js';
+import {
+  assertManageable,
+  assertRestrictable,
+  onlyTakesAccessAway,
+  sameRoles,
+} from './staff-account.rules.js';
 import { UserPermissions, userResource } from './user-resource.js';
 
 export interface UpdateUserInput {
@@ -43,11 +49,24 @@ export class UpdateUserUseCase implements UseCase<UpdateUserInput, User> {
     private readonly authz: AuthorizationService,
   ) {}
 
+  /**
+   * True when the request only locks or disables the account: containment is
+   * never held for approval. The use case applies the same test to what it lets through.
+   */
+  async onlyTakesAccessAway(input: UpdateUserInput): Promise<boolean> {
+    const user = await this.users.getById(input.id);
+    this.authz.assert(input.principal, UserPermissions.update, userResource(user));
+    return onlyTakesAccessAway(user, input);
+  }
+
   async execute(input: UpdateUserInput): Promise<User> {
     const { principal } = input;
-    const updated = await this.tx.run(async () => {
+    const { updated, signOut } = await this.tx.run(async () => {
       const user = await this.users.getById(input.id);
       this.authz.assert(principal, UserPermissions.update, userResource(user));
+      const assertAllowed = onlyTakesAccessAway(user, input) ? assertRestrictable : assertManageable;
+      assertAllowed(this.authz, principal, user, UserPermissions.update);
+      let signOut: string | null = null;
       if (!user.assertVersion(input.version))
         throw new ConcurrencyError('User', user.id, input.version);
 
@@ -56,6 +75,9 @@ export class UpdateUserUseCase implements UseCase<UpdateUserInput, User> {
         if (other && other.id !== user.id)
           throw new ConflictError('The email is already registered.', { field: 'email' });
       }
+
+      // The branch is part of what the account may see (users:…:branch).
+      if (input.branchCode !== undefined && input.branchCode !== user.branchCode) signOut = 'branch_changed';
 
       user.updateProfile(
         {
@@ -80,22 +102,26 @@ export class UpdateUserUseCase implements UseCase<UpdateUserInput, User> {
             (perm) =>
               !principal.permissions.some((held) => grantsUnscoped(held, perm) || held === perm),
           );
-        if (escalation)
+        if (escalation) {
+          this.authz.recordDenial(principal, `assign:${input.roles.join(',')}`, userResource(user));
           throw new ForbiddenError('You cannot assign roles with permissions you do not hold.');
+        }
+        if (!sameRoles(input.roles, user.roleCodes)) signOut = 'role_changed';
         user.assignRoles(input.roles, principal.userId);
       }
 
-      if (input.status && input.status !== user.status)
+      if (input.status && input.status !== user.status) {
         user.changeStatus(input.status, principal.userId);
+        if (input.status !== 'ACTIVE') signOut = `status:${input.status}`;
+      }
 
       // Re-check scope after the change (e.g. moving a user out of your branch).
       this.authz.assert(principal, UserPermissions.update, userResource(user));
-      return this.users.update(user);
+      return { updated: await this.users.update(user), signOut };
     });
 
-    if (input.status && input.status !== 'ACTIVE') {
-      await this.sessions.terminateAllForUser(updated.id, `status:${input.status}`);
-    }
+    // Permissions travel in the access token: the account signs in again with its new rights.
+    if (signOut) await this.sessions.terminateAllForUser(updated.id, signOut);
     return updated;
   }
 }

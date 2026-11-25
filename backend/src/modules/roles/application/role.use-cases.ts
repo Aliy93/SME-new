@@ -1,5 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  SESSION_TERMINATOR,
+  type SessionTerminator,
+} from '#core/application/ports/session-terminator.port.js';
+import {
   TRANSACTION_MANAGER,
   type TransactionManager,
 } from '#core/application/ports/transaction.port.js';
@@ -126,14 +130,16 @@ export class UpdateRoleUseCase implements UseCase<UpdateRoleInput, Role> {
   constructor(
     @Inject(ROLE_REPOSITORY) private readonly roles: RoleRepository,
     @Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManager,
+    @Inject(SESSION_TERMINATOR) private readonly sessions: SessionTerminator,
     private readonly authz: AuthorizationService,
   ) {}
 
-  execute(input: UpdateRoleInput): Promise<Role> {
-    return this.tx.run(async () => {
+  async execute(input: UpdateRoleInput): Promise<Role> {
+    const { saved, members } = await this.tx.run(async () => {
       const role = await this.roles.getById(input.id);
       if (!role.assertVersion(input.version))
         throw new ConcurrencyError('Role', role.id, input.version);
+      const before = new Set(role.permissionCodes);
       if (input.permissions) {
         const added = input.permissions.filter((p) => !role.permissionCodes.includes(p));
         await assertKnownAndGrantable(this.roles, this.authz, input.principal, added);
@@ -142,8 +148,14 @@ export class UpdateRoleUseCase implements UseCase<UpdateRoleInput, Role> {
         { name: input.name, description: input.description, permissionCodes: input.permissions },
         input.principal.userId,
       );
-      return this.roles.update(role);
+      const saved = await this.roles.update(role);
+      const after = saved.permissionCodes;
+      const changed = after.length !== before.size || after.some((code) => !before.has(code));
+      return { saved, members: changed ? await this.roles.memberIds(saved.id) : [] };
     });
+    // Permissions travel in the access token: members sign in again with the new ones.
+    await Promise.all(members.map((id) => this.sessions.terminateAllForUser(id, 'role_changed')));
+    return saved;
   }
 }
 

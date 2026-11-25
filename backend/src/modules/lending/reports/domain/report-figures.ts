@@ -116,16 +116,17 @@ export interface PortfolioRow {
   par30: Cents;
   par90: Cents;
   nplBorrowers: number;
-  cash: Cents;
-  reserved: Cents;
+  /** The provider's fund; null for a report of some branches, which have no fund of their own. */
+  cash: Cents | null;
+  reserved: Cents | null;
   accruedThrough: string | null;
 }
 
-/** The book today, per provider; cash is each provider's CASH account balance. */
+/** The book today, per provider; cash is each provider's CASH account balance (null: do not show the fund). */
 export function portfolio(
   providers: readonly ReportProvider[],
   loans: readonly ActiveLoanRow[],
-  cashByProvider: ReadonlyMap<string, Cents>,
+  cashByProvider: ReadonlyMap<string, Cents> | null,
 ): PortfolioRow[] {
   return providers.map((provider) => {
     const row: PortfolioRow = {
@@ -143,8 +144,8 @@ export function portfolio(
       par30: 0,
       par90: 0,
       nplBorrowers: 0,
-      cash: cashByProvider.get(provider.id) ?? 0,
-      reserved: provider.reservedFunds,
+      cash: cashByProvider ? (cashByProvider.get(provider.id) ?? 0) : null,
+      reserved: cashByProvider ? provider.reservedFunds : null,
       accruedThrough: null,
     };
     const npl = new Set<string>();
@@ -497,15 +498,17 @@ export function fundUtilization(
   p: PortfolioRow,
   figures: { capital: Cents; disbursed: Cents; principalRecovered: Cents },
 ): FundUtilizationRow {
-  const committed = p.principal + p.reserved;
-  const pool = p.principal + p.cash;
+  const cash = p.cash ?? 0;
+  const reserved = p.reserved ?? 0;
+  const committed = p.principal + reserved;
+  const pool = p.principal + cash;
   return {
     providerId: p.providerId,
     providerName: p.providerName,
     capital: figures.capital,
-    cash: p.cash,
-    reserved: p.reserved,
-    available: p.cash - p.reserved,
+    cash,
+    reserved,
+    available: cash - reserved,
     principalOutstanding: p.principal,
     utilization: pool > 0 ? committed / pool : null,
     disbursed: figures.disbursed,
@@ -591,6 +594,7 @@ export function loanStatusSummary(byStatus: ReadonlyMap<string, number>, pastDue
     { key: 'PAID_OFF', label: 'Paid off', loans: count('PAID_OFF') },
     { key: 'WRITTEN_OFF', label: 'Written off', loans: count('WRITTEN_OFF') },
     { key: 'DISBURSEMENT_FAILED', label: 'Disbursement failed', loans: count('DISBURSEMENT_FAILED') },
+    { key: 'REVERSED', label: 'Payout returned', loans: count('REVERSED') },
   ];
 }
 

@@ -120,16 +120,19 @@ export class EligibilityService {
         pendingApplications: [],
         features: { values: {}, coreBanking: false, history: emptyHistory },
         scoringModel: [],
+        bankChecking: false,
       });
     }
     const numbers = facts.eligibilityListId ? await this.identity.phoneNumbers(borrower) : [];
-    const [writtenOffLoans, onList, openLoans, pendingApplications, features, scoringModel] = await Promise.all([
+    const [writtenOffLoans, onList, openLoans, pendingApplications, features, scoringModel, bankChecking] =
+      await Promise.all([
       refuseAfterWriteOff ? this.queries.writtenOffLoans(borrower.id) : Promise.resolve(0),
       facts.eligibilityListId ? this.lists.isOnList(facts.eligibilityListId, numbers) : Promise.resolve(null),
       this.queries.openLoans(borrower.id),
       this.queries.pendingApplications(borrower.id, options.excludeApplicationId),
       this.features(borrower, facts.providerId),
       facts.requiresScoring ? this.scoringModel(facts.providerId) : Promise.resolve([]),
+      facts.requiresScoring ? this.banking.profileChecking(borrower.id) : Promise.resolve(false),
     ]);
     return decideEligibility({
       product: facts,
@@ -141,6 +144,7 @@ export class EligibilityService {
       pendingApplications,
       features,
       scoringModel,
+      bankChecking,
     });
   }
 }

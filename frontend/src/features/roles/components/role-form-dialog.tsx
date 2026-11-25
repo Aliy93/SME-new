@@ -143,7 +143,15 @@ function RoleForm({
             permissions: role?.permissions ?? [],
           },
   });
-  const [name, code] = useWatch({ control: form.control, name: ['name', 'code'] });
+  const [name, code, permissions] = useWatch({
+    control: form.control,
+    name: ['name', 'code', 'permissions'],
+  });
+  // Permissions travel in the session: whoever holds the role signs in again.
+  const signsOut =
+    editing && role.userCount > 0 && !samePermissions(role.permissions, permissions ?? [])
+      ? role.userCount
+      : 0;
 
   return (
     <Form
@@ -232,6 +240,13 @@ function RoleForm({
             )
           }
         />
+        {signsOut ? (
+          <Alert
+            tone="warning"
+            title={t('form.signsOut', { count: signsOut })}
+            className="shrink-0"
+          />
+        ) : null}
         <ApprovalNotice
           action={editing ? 'roles.update' : 'roles.create'}
           reason={reason}
@@ -248,6 +263,12 @@ function RoleForm({
       </DialogFooter>
     </Form>
   );
+}
+
+function samePermissions(a: readonly string[], b: readonly string[]): boolean {
+  const left = new Set(a);
+  const right = new Set(b);
+  return left.size === right.size && [...left].every((code) => right.has(code));
 }
 
 /** The "Role information" disclosure; collapsed, it still shows the name and code. */

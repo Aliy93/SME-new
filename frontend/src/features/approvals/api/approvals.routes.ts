@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { apiRoute, parseWith, readJson } from '@/features/auth/api/api-route';
 import type { ApiData } from '@/shared/api';
+import { APPROVAL_POLICY_READERS } from '../access';
 
 /**
  * Maker–checker BFF routes → NestJS /approvals. Any signed-in user reaches
@@ -39,9 +40,12 @@ export const approvalSummary = apiRoute<ApiData<'GET /approvals/summary'>>({}, a
   data: (await api.get<ApiData<'GET /approvals/summary'>>('/approvals/summary')).data,
 }));
 
-export const approvalPolicy = apiRoute<ApiData<'GET /approvals/policy'>>({}, async ({ api }) => ({
-  data: (await api.get<ApiData<'GET /approvals/policy'>>('/approvals/policy')).data,
-}));
+export const approvalPolicy = apiRoute<ApiData<'GET /approvals/policy'>>(
+  { requires: { anyOf: APPROVAL_POLICY_READERS } },
+  async ({ api }) => ({
+    data: (await api.get<ApiData<'GET /approvals/policy'>>('/approvals/policy')).data,
+  }),
+);
 
 export const pendingApprovals = apiRoute<Record<string, string>>({}, async ({ req, api }) => {
   const url = new URL(req.url);

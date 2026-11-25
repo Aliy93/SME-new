@@ -30,10 +30,10 @@ import {
   type BorrowerFiles,
 } from '#modules/lending/kernel/application/ports/borrower-files.port.js';
 import { binaryFile, LendingFileDto, type LendingFile } from '#modules/lending/kernel/presentation/lending-file.dto.js';
-import { LendingId, reason } from '#modules/lending/kernel/presentation/lending-dto.js';
+import { LendingId, reason, reference } from '#modules/lending/kernel/presentation/lending-dto.js';
 import { ApplicationsUseCases } from '../application/applications.use-cases.js';
 import { Disbursements } from '../application/disbursements.service.js';
-import { RESOLVE_DISBURSEMENT_ACTION } from '../application/origination-approval.handlers.js';
+import { RESOLVE_DISBURSEMENT_ACTION, REVERSE_PAYOUT_ACTION } from '../application/origination-approval.handlers.js';
 import {
   ApplicationDetailDto,
   ApplicationListItemDto,
@@ -69,6 +69,7 @@ const ResolveSchema = z.strictObject({
   reference: z.string().trim().max(60).optional(),
   note: reason,
 });
+const ReversePayoutSchema = z.strictObject({ reference, reason });
 const PreviewSchema = z.strictObject({
   parameters: z
     .array(
@@ -323,6 +324,29 @@ export class ApplicationsController extends BaseController {
       payload: { attemptId: id, ...body },
       comment,
       execute: () => Promise.reject(new Error('Resolutions always need approval.')),
+    });
+    return this.gated(outcome, (result: string) => result);
+  }
+
+  @Post('loans/:id/reverse-payout')
+  @HttpCode(202)
+  @RequirePermissions(lp('disbursements', 'update'))
+  @ApiOperation({ summary: 'Request the reversal of a payout the bank confirmed and later returned' })
+  @ApiZodBody(ReversePayoutSchema)
+  @ApiChangeReason()
+  @ApiEnvelope(202, 'Submitted for approval', ApprovalTicketDto)
+  async reversePayout(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', zod(LendingId)) id: string,
+    @Body(zod(ReversePayoutSchema)) body: z.infer<typeof ReversePayoutSchema>,
+    @ChangeReason() comment: string | null,
+  ): Promise<ApiResult<string | ApprovalTicket>> {
+    const outcome = await this.approvals.submit({
+      action: REVERSE_PAYOUT_ACTION,
+      principal,
+      payload: { loanId: id, ...body },
+      comment,
+      execute: () => Promise.reject(new Error('Reversals always need approval.')),
     });
     return this.gated(outcome, (result: string) => result);
   }

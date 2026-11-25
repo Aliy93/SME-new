@@ -3,6 +3,8 @@ import type { Prisma } from '#generated/prisma/client.js';
 import { PrismaService } from '#core/infrastructure/prisma/prisma.service.js';
 import { normalizePhone } from '#modules/lending/domain/format.js';
 import { toCents } from '#modules/lending/domain/money.js';
+import type { StaffScope } from '#modules/lending/kernel/application/staff-access.js';
+import { borrowersIn } from '#modules/lending/kernel/infrastructure/staff-scope.where.js';
 import type { BorrowerQueries } from '../application/ports/borrower-queries.port.js';
 
 @Injectable()
@@ -10,11 +12,12 @@ export class PrismaBorrowerQueries implements BorrowerQueries {
   constructor(private readonly prisma: PrismaService) {}
 
   async page(
-    filter: { providerId: string | null; search?: string; npl?: boolean; status?: string },
+    filter: StaffScope & { search?: string; npl?: boolean; status?: string },
     page: number,
     pageSize: number,
   ) {
     const where: Prisma.BorrowerWhereInput = {
+      ...borrowersIn(filter),
       // Provider staff see borrowers who have dealt with their provider.
       ...(filter.providerId ? { applications: { some: { providerId: filter.providerId } } } : {}),
       ...(filter.npl ? { isNpl: true } : {}),
@@ -46,6 +49,7 @@ export class PrismaBorrowerQueries implements BorrowerQueries {
         fullName: b.fullName,
         status: b.status,
         isNpl: b.isNpl,
+        branchCode: b.branchCode,
         loanCount: b._count.loans,
         activeLoans: b.loans.length,
         maxDaysPastDue: Math.max(0, ...b.loans.map((l) => l.daysPastDue)),

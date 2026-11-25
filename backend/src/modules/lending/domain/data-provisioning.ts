@@ -1,6 +1,6 @@
 import type { FieldIssue } from '#core/domain/errors/app-error.js';
 import { SpreadsheetError, type ReadWorkbook } from './errors.js';
-import { containsMarkup } from './plain-text.js';
+import { containsMarkup } from '#core/domain/plain-text.js';
 import { normalizePhone, isValidEthiopianPhone } from './format.js';
 import { normalizeFieldName } from './scoring.js';
 import { checkOneOf, Issues } from './validation.js';

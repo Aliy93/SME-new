@@ -90,6 +90,10 @@ export const lendingEnvFields = {
     .optional()
     .transform((v) => (v === 'local' ? 'local' : 'international')),
   CBS_TIMEOUT_MS: clamped(20_000, 1_000, 120_000),
+  /** Customer information and statements, read in the background: a first statement takes minutes. */
+  CBS_STATEMENT_TIMEOUT_MS: clamped(180_000, 5_000, 600_000),
+  /** Borrowers whose bank records are read at the same time, per instance. */
+  CBS_STATEMENT_WORKERS: clamped(3, 1, 20),
 
   SMS_API_URL: optionalUrl,
   SMS_URL: optionalUrl,
@@ -113,7 +117,7 @@ type LendingEnv = { [K in keyof typeof lendingEnvFields]?: z.output<(typeof lend
 };
 
 export interface LendingConfig {
-  /** Key that signs borrower session tokens (HS256). */
+  /** Key the stored borrower sessions are encrypted with. */
   sessionKey: Uint8Array;
   borrowerIdleMinutes: number;
   borrowerSessionHours: number;
@@ -138,8 +142,10 @@ export interface LendingConfig {
     password: string | null;
     phoneFormat: 'local' | 'international';
     timeoutMs: number;
+    /** Customer information and statements, read in the background. */
+    statementTimeoutMs: number;
+    statementWorkers: number;
   };
-  sms: { url: string | null; apiKey: string | null };
   documentsDir: string;
   maintenance: { inProcess: boolean; intervalSeconds: number };
   /** Development switches; always off in production. */
@@ -168,7 +174,7 @@ export function checkLendingEnv(
     ctx.addIssue({
       code: 'custom',
       path: ['SESSION_SECRET'],
-      message: 'is required in production (it signs borrower sessions)',
+      message: 'is required in production (it encrypts the stored borrower sessions)',
     });
   }
   const cron = env.CRON_SECRET;
@@ -221,8 +227,9 @@ export function buildLendingConfig(
       password: env.CBS_API_PASSWORD ?? env.EXTERNAL_API_PASSWORD ?? null,
       phoneFormat: env.CBS_PHONE_FORMAT,
       timeoutMs: env.CBS_TIMEOUT_MS,
+      statementTimeoutMs: env.CBS_STATEMENT_TIMEOUT_MS,
+      statementWorkers: env.CBS_STATEMENT_WORKERS,
     },
-    sms: { url: env.SMS_API_URL ?? env.SMS_URL ?? null, apiKey: env.SMS_API_KEY ?? null },
     documentsDir: env.DOCUMENTS_DIR ?? './storage/documents',
     maintenance: {
       inProcess: env.LENDING_MAINTENANCE_JOB,

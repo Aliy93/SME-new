@@ -32,7 +32,7 @@ export const trialBalance = staffRoute(
 export const exportTrialBalance = staffFileRoute(
   'GET /lending/accounting/trial-balance/export',
   lp('accounting', 'read'),
-  { query: ['providerId', 'asOf'] },
+  { query: ['providerId', 'asOf', 'format'] },
 );
 export const ledgerVerification = staffRoute(
   'GET /lending/accounting/verification',
@@ -47,7 +47,30 @@ export const accountLedger = staffRoute(
 export const exportAccountLedger = staffFileRoute(
   'GET /lending/accounting/accounts/{id}/ledger/export',
   lp('accounting', 'read'),
-  { query: ['from', 'to'] },
+  { query: ['from', 'to', 'format'] },
+);
+export const collectionPositions = staffRoute(
+  'GET /lending/accounting/transfers/positions',
+  lp('accounting', 'read'),
+  { query: ['providerId'] },
+);
+export const listCollectionTransfers = staffRoute(
+  'GET /lending/accounting/transfers',
+  lp('accounting', 'read'),
+  { query: ['providerId', 'component', 'status', 'from', 'to', 'page', 'pageSize'] },
+);
+export const exportCollectionTransfers = staffFileRoute(
+  'GET /lending/accounting/transfers/export',
+  lp('accounting', 'read'),
+  { query: ['providerId', 'component', 'status', 'from', 'to', 'format'], timeoutMs: 60_000 },
+);
+export const requestCollectionTransfer = staffRoute(
+  'POST /lending/accounting/transfers',
+  lp('accounting', 'create'),
+);
+export const reverseCollectionTransfer = staffRoute(
+  'POST /lending/accounting/transfers/{id}/reverse',
+  lp('accounting', 'create'),
 );
 export const requestCapitalPosting = staffRoute(
   'POST /lending/accounting/capital',

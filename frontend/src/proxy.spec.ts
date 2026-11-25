@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SESSION_COOKIE } from '@/features/auth/api/session-cookie';
 import type { AppCoreSessionData } from '@/features/auth/api/session-data';
 import { appConfig } from '@/infrastructure/config/app.config';
-import { CSRF_COOKIE, issueCsrfToken } from '@/infrastructure/security/csrf';
+import { CSRF_COOKIE, CSRF_FORWARD_HEADER, issueCsrfToken } from '@/infrastructure/security/csrf';
 
 const CSRF_SECRET = 'c'.repeat(48);
 
@@ -100,7 +100,7 @@ describe('proxy', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('x-correlation-id')).toBe('req-12345678');
     expect(res.headers.get('content-security-policy')).toContain('nonce-');
-    expect(res.cookies.get(CSRF_COOKIE)).toBeTruthy();
+    expect(res.cookies.get(CSRF_COOKIE)).toMatchObject({ httpOnly: true });
   });
 
   it('replaces a malformed correlation id', async () => {
@@ -108,11 +108,32 @@ describe('proxy', () => {
     expect(res.headers.get('x-correlation-id')).not.toBe('bad id!');
   });
 
-  it('keeps a valid CSRF cookie', async () => {
+  /** What the route handlers receive in a forwarded request header. */
+  const forwarded = (res: Response, name: string) =>
+    res.headers.get(`x-middleware-request-${name}`);
+
+  it('keeps the CSRF token in an httpOnly cookie and hands it to the route handlers', async () => {
     const res = await proxy(
-      request('/login', { cookies: { [CSRF_COOKIE]: issueCsrfToken(CSRF_SECRET) } }),
+      request('/login', { headers: { [CSRF_FORWARD_HEADER]: 'planted.by-the-browser' } }),
     );
+    const cookie = res.cookies.get(CSRF_COOKIE);
+    expect(cookie).toMatchObject({ httpOnly: true, sameSite: 'strict', path: '/' });
+    expect(forwarded(res, CSRF_FORWARD_HEADER)).toBe(cookie!.value);
+  });
+
+  it('keeps a valid CSRF cookie', async () => {
+    const token = issueCsrfToken(CSRF_SECRET);
+    const res = await proxy(request('/login', { cookies: { [CSRF_COOKIE]: token } }));
     expect(res.cookies.get(CSRF_COOKIE)).toBeUndefined();
+    expect(forwarded(res, CSRF_FORWARD_HEADER)).toBe(token);
+  });
+
+  it('replaces a CSRF cookie that is not ours', async () => {
+    const res = await proxy(request('/login', { cookies: { [CSRF_COOKIE]: 'planted.value' } }));
+    const cookie = res.cookies.get(CSRF_COOKIE);
+    expect(cookie?.value).toBeTruthy();
+    expect(cookie?.value).not.toBe('planted.value');
+    expect(forwarded(res, CSRF_FORWARD_HEADER)).toBe(cookie!.value);
   });
 
   it('sends anonymous page requests to sign-in, and API calls get 401', async () => {

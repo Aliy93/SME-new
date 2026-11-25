@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, Ban, Banknote, FileDown, Undo2 } from 'lucide-react';
+import { ArrowLeft, Ban, FileDown, Undo2 } from 'lucide-react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { usePermissions } from '@/features/auth/components/permissions-provider';
@@ -14,9 +14,9 @@ import { SubTable } from '@/shared/ui/data-table-detail';
 import { PageSkeleton } from '@/shared/ui/feedback';
 import { PageHeader } from '@/shared/ui/page-header';
 import { minorToInput, useMoney } from '../../hooks/use-money';
+import { useRequestPayoutReversal } from '../../hooks/use-origination';
 import {
   useLoan,
-  useRequestManualRepayment,
   useRequestRefund,
   useRequestRepaymentReversal,
   useRequestWriteOff,
@@ -27,7 +27,9 @@ import { ActionDialog } from '../shared/action-dialog';
 import { LendingStatus } from '../shared/lending-status';
 import { Money } from '../shared/money';
 import { QueryError } from '../shared/query-error';
+import { DownloadButton } from '../shared/download-button';
 import { Facts, FigureTiles, Section } from '../shared/section';
+import { RecordRepaymentDialog } from './record-repayment-dialog';
 
 type Detail = ApiSchemas['LendingLoanDetail'];
 type Repayment = Detail['repayments'][number];
@@ -86,7 +88,7 @@ export function LoanDetailPage({ id }: Readonly<{ id: string }>) {
   const { can } = usePermissions();
   const termsText = useTermsText();
   const loan = useLoan(id);
-  const repay = useRequestManualRepayment();
+  const reversePayout = useRequestPayoutReversal();
   const writeOff = useRequestWriteOff();
   const refund = useRequestRefund();
   const reverse = useRequestRepaymentReversal();
@@ -99,6 +101,9 @@ export function LoanDetailPage({ id }: Readonly<{ id: string }>) {
   const c = view.currency;
   const active = view.status === 'ACTIVE';
   const owed = view.outstanding;
+  // A returned payout is taken back only while nothing is repaid on the loan.
+  const payoutReversible =
+    active && view.credit === 0 && !repayments.some((r) => r.status === 'POSTED');
 
   return (
     <>
@@ -122,39 +127,7 @@ export function LoanDetailPage({ id }: Readonly<{ id: string }>) {
             {/* The loan statement as PDF: balance, schedule and repayments (backend "lending-loans"). */}
             <DocumentActions source="lending-loans" id={view.id} name={view.loanNumber} />
             {active && can(lp('repayments', 'create')) ? (
-              <ActionDialog
-                trigger={{ label: t('repay.action'), icon: <Banknote aria-hidden /> }}
-                title={t('repay.title')}
-                description={t('repay.help')}
-                needsApproval
-                successMessage={t('repay.done')}
-                fields={[
-                  {
-                    name: 'amount',
-                    label: tf('amountIn', { currency: c }),
-                    kind: 'amount',
-                    required: true,
-                    help: t('repay.owedToday', { amount: money(owed.total, c) }),
-                  },
-                  {
-                    name: 'reference',
-                    label: t('repay.reference'),
-                    required: true,
-                    minLength: 3,
-                    maxLength: 60,
-                    placeholder: 'FT2609160042',
-                  },
-                  { name: 'note', label: tf('note'), kind: 'textarea', maxLength: 500 },
-                ]}
-                onSubmit={(v) =>
-                  repay.mutateAsync({
-                    id,
-                    amount: v.amount!,
-                    reference: v.reference!,
-                    note: v.note || undefined,
-                  })
-                }
-              />
+              <RecordRepaymentDialog loanId={id} currency={c} owedToday={owed.total} />
             ) : null}
             {view.credit > 0 && can(lp('loans', 'update')) ? (
               <ActionDialog
@@ -181,6 +154,40 @@ export function LoanDetailPage({ id }: Readonly<{ id: string }>) {
                 ]}
                 onSubmit={(v) =>
                   refund.mutateAsync({ id, amount: v.amount!, reference: v.reference! })
+                }
+              />
+            ) : null}
+            {payoutReversible && can(lp('disbursements', 'update')) ? (
+              <ActionDialog
+                trigger={{
+                  label: t('reversePayout.action'),
+                  icon: <Undo2 aria-hidden />,
+                  tone: 'danger',
+                }}
+                title={t('reversePayout.title', { loan: view.loanNumber })}
+                warning={t('reversePayout.help')}
+                needsApproval
+                submitLabel={t('reversePayout.submit')}
+                successMessage={t('reversePayout.done')}
+                fields={[
+                  {
+                    name: 'reference',
+                    label: t('reversePayout.reference'),
+                    required: true,
+                    minLength: 3,
+                    maxLength: 60,
+                    placeholder: 'FT26330ABCDE',
+                  },
+                  {
+                    name: 'reason',
+                    label: tf('reason'),
+                    kind: 'textarea',
+                    required: true,
+                    minLength: 5,
+                  },
+                ]}
+                onSubmit={(v) =>
+                  reversePayout.mutateAsync({ id, reference: v.reference!, reason: v.reason! })
                 }
               />
             ) : null}
@@ -241,6 +248,10 @@ export function LoanDetailPage({ id }: Readonly<{ id: string }>) {
                       {borrower.isNpl ? <Badge tone="danger">{t('npl')}</Badge> : null}
                     </span>
                   ),
+                },
+                {
+                  label: tf('branch'),
+                  value: <span className="font-mono">{borrower.branchCode ?? '—'}</span>,
                 },
                 { label: tf('principal'), value: <Money value={view.principal} currency={c} /> },
                 {
@@ -367,10 +378,15 @@ export function LoanDetailPage({ id }: Readonly<{ id: string }>) {
                 header: tf('channel'),
                 cell: (r) => (
                   <div>
-                    <p>{r.channel}</p>
+                    <p>
+                      {r.paymentSource && t.has(`repay.sources.${r.paymentSource}`)
+                        ? t(`repay.sources.${r.paymentSource}`)
+                        : r.channel}
+                    </p>
                     {r.externalReference ? (
                       <p className="text-xs text-muted-foreground">{r.externalReference}</p>
                     ) : null}
+                    {r.note ? <p className="text-xs text-muted-foreground">{r.note}</p> : null}
                   </div>
                 ),
               },
@@ -421,6 +437,11 @@ export function LoanDetailPage({ id }: Readonly<{ id: string }>) {
                         {t('overpaid', { amount: money(r.excess) })}
                       </p>
                     ) : null}
+                    {r.givenBack > 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        {t('givenBack', { amount: money(r.givenBack) })}
+                      </p>
+                    ) : null}
                     {r.reversalReason ? (
                       <p className="text-xs text-muted-foreground">{r.reversalReason}</p>
                     ) : null}
@@ -434,6 +455,17 @@ export function LoanDetailPage({ id }: Readonly<{ id: string }>) {
                 cell: (r) => (
                   <div className="flex justify-end gap-1">
                     <ReceiptPdf id={r.id} receiptNo={r.receiptNo} />
+                    {r.evidence ? (
+                      <DownloadButton
+                        path={`/repayment-evidence/${r.evidence.id}`}
+                        fallbackName={r.evidence.fileName}
+                        variant="ghost"
+                      >
+                        <span className="sr-only">
+                          {t('openReceipt', { name: r.evidence.fileName })}
+                        </span>
+                      </DownloadButton>
+                    ) : null}
                     {r.status === 'POSTED' &&
                     view.status !== 'WRITTEN_OFF' &&
                     can(lp('repayments', 'update')) ? (

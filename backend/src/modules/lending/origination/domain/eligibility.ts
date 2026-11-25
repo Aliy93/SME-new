@@ -104,6 +104,7 @@ export const ELIGIBILITY_REASON_CODES = [
   'EXCLUSIVE_OPEN',
   'PROFILE_MISMATCH',
   'LENDER_NOT_READY',
+  'BANK_CHECKING',
   'BANK_UNAVAILABLE',
   'SCORE_TOO_LOW',
   'PRODUCT_UNAVAILABLE_NOW',
@@ -166,6 +167,8 @@ export interface EligibilityFacts {
   pendingApplications: ReadonlyArray<{ productId: string; providerId: string; requestedAmount: Cents }>;
   features: BorrowerFeatures;
   scoringModel: ScoringParameterInput[];
+  /** The borrower's bank records are being read now. */
+  bankChecking: boolean;
 }
 
 function refuse(
@@ -295,6 +298,12 @@ export function decideEligibility(f: EligibilityFacts): EligibilityResult {
       p.rules.some((r) => CORE_BANKING_FIELD_KEYS.has(normalizeFieldName(r.field))),
     );
     if (needsBank && !f.features.coreBanking) {
+      if (f.bankChecking) {
+        return refuse(product, [
+          'BANK_CHECKING',
+          'We are checking your bank records. This can take a few minutes the first time.',
+        ]);
+      }
       return refuse(product, [
         'BANK_UNAVAILABLE',
         'We could not check your bank records just now. Please try again in a few minutes.',

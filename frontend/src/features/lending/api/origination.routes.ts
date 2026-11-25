@@ -36,6 +36,10 @@ export const disbursementCounts = staffRoute(
   'GET /lending/disbursements/counts',
   lp('disbursements', 'read'),
 );
+export const requestPayoutReversal = staffRoute(
+  'POST /lending/loans/{id}/reverse-payout',
+  lp('disbursements', 'update'),
+);
 export const processDisbursementQueue = staffRoute(
   'POST /lending/disbursements/process-queue',
   lp('disbursements', 'update'),

@@ -239,6 +239,8 @@ describe('UsersPage', () => {
     fireEvent.change(within(dialog).getAllByLabelText(/Full name/, { selector: 'input' })[0]!, {
       target: { value: 'Abebe K.' },
     });
+    // A new name signs nobody out, and the form does not say so.
+    expect(within(dialog).queryByText(/signs in again with the new rights/)).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: /Save/ }));
     await waitFor(() => expect(api.calls.some((c) => c.method === 'PATCH')).toBe(true));
   });

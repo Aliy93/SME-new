@@ -18,6 +18,7 @@ import {
 import { Providers } from './providers';
 import './globals.css';
 import { RouteProgress } from '@/shared/layouts/route-progress';
+import { styleNonceScript } from '@/shared/lib/style-nonce';
 
 /** Ethiopic glyph fallback for Amharic (Segoe UI remains the primary face). */
 const ethiopic = Noto_Sans_Ethiopic({
@@ -74,8 +75,14 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       suppressHydrationWarning
     >
       <head>
+        {/* First: <style> elements scripts create carry the nonce the CSP requires. */}
+        {nonce ? (
+          <script nonce={nonce} dangerouslySetInnerHTML={{ __html: styleNonceScript(nonce) }} />
+        ) : null}
         {/* Product theme → CSS variables for both palettes (colours, radius, density, elevation, fonts). */}
-        <style id="appcore-theme">{themeCss}</style>
+        <style id="appcore-theme" nonce={nonce}>
+          {themeCss}
+        </style>
         {colorMode === 'system' && !systemHint ? (
           <script nonce={nonce} dangerouslySetInnerHTML={{ __html: SYSTEM_MODE_SCRIPT }} />
         ) : null}
@@ -83,6 +90,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       <body>
         <NextIntlClientProvider>
           <Providers
+            nonce={nonce}
             featureFlags={appConfig.features}
             ui={{
               forms: {

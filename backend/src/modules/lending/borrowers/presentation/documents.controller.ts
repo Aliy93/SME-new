@@ -68,6 +68,8 @@ export const DocumentDetailDto = apiSchema(
         borrower: z.object({ id: z.string(), fullName: z.string().nullable(), phoneNumber: z.string() }),
       }),
     ),
+    /** Same-file matches under borrowers of branches the caller does not see. */
+    duplicatesElsewhere: z.int(),
     /** Why the caller cannot decide this pending document, if they cannot. */
     scopeNote: z.string().nullable(),
   }),
@@ -167,7 +169,8 @@ export class DocumentsController extends BaseController {
           }
         : null,
       history: d.history.map(core),
-      duplicates: d.duplicates,
+      duplicates: d.duplicates.map(({ id, typeName, borrower }) => ({ id, typeName, borrower })),
+      duplicatesElsewhere: d.duplicatesElsewhere,
       scopeNote: d.scopeNote,
     });
   }

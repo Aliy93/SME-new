@@ -22,6 +22,8 @@ import { LendingStatus } from '../shared/lending-status';
 import { Money } from '../shared/money';
 import { QueryError } from '../shared/query-error';
 import { Facts, Section } from '../shared/section';
+import { BranchName, ChangeBranch } from './borrower-branch';
+import { OffersChoice } from './offers-choice';
 
 /**
  * One borrower: identity and phone history, verified accounts, loans,
@@ -97,6 +99,8 @@ export function BorrowerDetailPage({ id }: Readonly<{ id: string }>) {
                   })
                 }
               />
+              <OffersChoice borrowerId={b.id} />
+              <ChangeBranch borrowerId={b.id} branch={b.branch} />
               {blocked ? (
                 <ActionDialog
                   trigger={{ label: t('unblock.action'), icon: <CheckCircle2 aria-hidden /> }}
@@ -148,6 +152,7 @@ export function BorrowerDetailPage({ id }: Readonly<{ id: string }>) {
                       .map(displayPhone)
                       .join(', ') || '—',
                 },
+                { label: t('branch.label'), value: <BranchName branch={b.branch} /> },
                 { label: t('firstSeen'), value: formatDateTime(b.firstSeenAt, locale) },
                 { label: t('lastSeen'), value: formatDateTime(b.lastSeenAt, locale) },
                 { label: t('nplSince'), value: formatDate(b.nplSince, locale), hidden: !b.isNpl },

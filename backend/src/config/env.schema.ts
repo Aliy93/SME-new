@@ -198,6 +198,13 @@ const envFields = z.object({
   PASSWORD_EXPIRY_WARNING_DAYS: z.coerce.number().int().min(0).max(90).default(14),
   /** Passwords set by an administrator (new user, reset) are temporary. */
   PASSWORD_CHANGE_ON_FIRST_LOGIN: bool.default(true),
+  /**
+   * Refuse new passwords found in known breaches. Off by default: the check sends
+   * the first five characters of the password's SHA-1 to PASSWORD_BREACH_URL,
+   * which the bank must agree to (or point at a mirror inside its network).
+   */
+  PASSWORD_BREACH_CHECK: bool.default(false),
+  PASSWORD_BREACH_URL: z.url().default('https://api.pwnedpasswords.com/range/'),
   /** Concurrent sessions per user; the oldest is ended when exceeded (0 = unlimited). */
   SESSION_MAX_CONCURRENT: z.coerce.number().int().min(0).max(50).default(3),
   /** Roles that must use two-step verification (users are reminded until enrolled). */
@@ -208,12 +215,20 @@ const envFields = z.object({
   // ── Maker–checker approvals ────────────────────────────────────────────────
   APPROVALS_ENABLED: bool.default(true),
   /** Actions that need a second person's approval ("none" disables all). */
-  APPROVAL_ACTIONS: csv.default(['roles.create', 'roles.update', 'roles.delete', 'users.delete']),
+  APPROVAL_ACTIONS: csv.default([
+    'roles.create',
+    'roles.update',
+    'roles.delete',
+    'users.update',
+    'users.delete',
+  ]),
   APPROVAL_EXPIRY_HOURS: z.coerce.number().int().min(1).max(2160).default(72),
 
   // ── Tamper-evident audit & data retention ──────────────────────────────────
   /** HMAC key for the audit hash chain (base64, 32+ bytes). Required in production. */
   AUDIT_CHAIN_KEY: z.preprocess((v) => (v === '' ? undefined : v), base64Secret(32).optional()),
+  /** Where audit records wait while the database refuses them (a persistent volume). */
+  AUDIT_FALLBACK_DIR: z.string().trim().min(1).default('./storage/audit-fallback'),
   AUDIT_RETENTION_DAYS: z.coerce.number().int().min(30).default(2555),
   NOTIFICATION_RETENTION_DAYS: z.coerce.number().int().min(7).default(180),
   APPROVAL_RETENTION_DAYS: z.coerce.number().int().min(30).default(730),

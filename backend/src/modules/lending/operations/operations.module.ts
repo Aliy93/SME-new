@@ -2,6 +2,7 @@ import { Inject, Logger, Module, type OnModuleInit } from '@nestjs/common';
 import { JOB_SCHEDULER, type JobScheduler } from '#core/application/ports/job-scheduler.port.js';
 import { LendingEnvironment } from '#modules/lending/kernel/application/lending-environment.js';
 import { BorrowersModule } from '../borrowers/borrowers.module.js';
+import { CampaignsModule } from '../campaigns/campaigns.module.js';
 import { OriginationModule } from '../origination/origination.module.js';
 import { ServicingModule } from '../servicing/servicing.module.js';
 import { LendingMaintenance } from './application/lending-maintenance.service.js';
@@ -13,7 +14,7 @@ import { OperationsController } from './presentation/operations.controller.js';
  * endpoint or the CLI worker), the gateway callback, and manual accruals.
  */
 @Module({
-  imports: [BorrowersModule, OriginationModule, ServicingModule],
+  imports: [BorrowersModule, CampaignsModule, OriginationModule, ServicingModule],
   controllers: [OperationsController],
   providers: [LendingMaintenance],
   exports: [LendingMaintenance],

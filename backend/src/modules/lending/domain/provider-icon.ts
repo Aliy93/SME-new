@@ -1,9 +1,4 @@
-import {
-  INLINE_IMAGE_MIME_TYPES,
-  inlineImageUriLength,
-  isInlineImage,
-  isValidInlineImage,
-} from './inline-image.js';
+import { inlineImageIssue, inlineImageUriLength, isInlineImage } from './inline-image.js';
 
 /**
  * What a provider's icon may be.
@@ -29,9 +24,6 @@ export type ProviderIconName = (typeof PROVIDER_ICON_NAMES)[number];
 
 export const DEFAULT_PROVIDER_ICON: ProviderIconName = 'Landmark';
 
-/** Image types an upload may use. SVG is allowed; it is never inlined as markup. */
-export const PROVIDER_ICON_MIME_TYPES = INLINE_IMAGE_MIME_TYPES;
-
 /**
  * The largest file an operator may upload. A logo is a few kilobytes; this
  * leaves room for a generous one while staying far inside the 256 KB cap on a
@@ -51,12 +43,12 @@ export function isProviderIconName(icon: string): icon is ProviderIconName {
   return (PROVIDER_ICON_NAMES as readonly string[]).includes(icon);
 }
 
-export function isValidProviderIcon(icon: string): boolean {
-  if (isUploadedIcon(icon)) return isValidInlineImage(icon, MAX_PROVIDER_ICON_URI_LENGTH);
-  return isProviderIconName(icon);
+/** Why an icon is neither a known name nor an acceptable upload, or null when it is one. */
+export function providerIconIssue(icon: string): string | null {
+  if (isUploadedIcon(icon)) return inlineImageIssue(icon, MAX_PROVIDER_ICON_BYTES);
+  return isProviderIconName(icon) ? null : PROVIDER_ICON_ERROR;
 }
 
-/** The message shown when an icon is neither a known name nor an acceptable upload. */
-export const PROVIDER_ICON_ERROR = `Pick one of the icons, or upload a PNG, JPG, WEBP or SVG under ${Math.round(
+const PROVIDER_ICON_ERROR = `Pick one of the icons, or upload a PNG, JPG, WEBP or SVG under ${Math.round(
   MAX_PROVIDER_ICON_BYTES / 1024,
 )} KB.`;

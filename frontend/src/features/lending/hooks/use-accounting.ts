@@ -46,6 +46,36 @@ export const useAccountLedger = (id: string, query: LendingQuery) =>
     query,
   );
 
+export const useCollectionPositions = (providerId: string) =>
+  useLendingData<'GET /lending/accounting/transfers/positions'>(
+    '/accounting/transfers/positions',
+    { providerId },
+    { enabled: !!providerId },
+  );
+export const useCollectionTransfers = (query: LendingQuery & { providerId: string }) =>
+  useLendingPage<'GET /lending/accounting/transfers'>('/accounting/transfers', query, {
+    enabled: !!query.providerId,
+  });
+export const useRequestCollectionTransfer = () =>
+  useLendingAction<
+    'POST /lending/accounting/transfers',
+    {
+      providerId: string;
+      component: 'INTEREST' | 'FEE' | 'PENALTY' | 'TAX';
+      amount: string;
+      reference: string;
+      fromAccount: string;
+      toAccount: string;
+      transferredOn: string;
+      note?: string;
+    }
+  >((body) => ({ path: '/accounting/transfers', body }));
+export const useReverseCollectionTransfer = () =>
+  useLendingAction<
+    'POST /lending/accounting/transfers/{id}/reverse',
+    { id: string; reason: string }
+  >(({ id, reason }) => ({ path: `/accounting/transfers/${seg(id)}/reverse`, body: { reason } }));
+
 export const useRequestCapital = () =>
   useLendingAction<
     'POST /lending/accounting/capital',

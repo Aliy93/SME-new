@@ -30,7 +30,7 @@ import { Money } from '../shared/money';
 
 type Attempt = ApiSchemas['LendingDisbursementRow'];
 
-const TABS = ['UNKNOWN', 'PENDING', 'SENT', 'FAILED', 'SUCCEEDED'] as const;
+const TABS = ['UNKNOWN', 'PENDING', 'SENT', 'FAILED', 'SUCCEEDED', 'REVERSED'] as const;
 const ALL = 'ALL';
 
 /**

@@ -22,6 +22,16 @@ export const useSetBorrowerStatus = () =>
     body: { status, reason: reason || null },
   }));
 
+/** Null: the branch core banking names. */
+export const useSetBorrowerBranch = () =>
+  useLendingAction<'PUT /lending/borrowers/{id}/branch', { id: string; branchCode: string | null }>(
+    ({ id, branchCode }) => ({
+      path: `/borrowers/${seg(id)}/branch`,
+      method: 'PUT',
+      body: { branchCode },
+    }),
+  );
+
 export const useRequestPhoneChange = () =>
   useLendingAction<
     'POST /lending/borrowers/{id}/phone-change',

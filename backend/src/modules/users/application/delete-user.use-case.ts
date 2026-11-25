@@ -9,6 +9,7 @@ import { ConcurrencyError } from '#core/domain/errors/app-error.js';
 import { AuthorizationService } from '#modules/authorization/application/authorization.service.js';
 import type { User } from '../domain/user.entity.js';
 import { USER_REPOSITORY, type UserRepository } from '../domain/user.repository.js';
+import { assertRestrictable } from './staff-account.rules.js';
 import { UserPermissions, userResource } from './user-resource.js';
 
 export interface DeleteUserInput {
@@ -29,6 +30,7 @@ export class DeleteUserUseCase implements UseCase<DeleteUserInput, User> {
   async execute({ principal, id, version }: DeleteUserInput): Promise<User> {
     const user = await this.users.getById(id);
     this.authz.assert(principal, UserPermissions.delete, userResource(user));
+    assertRestrictable(this.authz, principal, user, UserPermissions.delete);
     if (!user.assertVersion(version)) throw new ConcurrencyError('User', id, version ?? -1);
     const deleted = await this.users.softDelete(user, principal.userId);
     await this.sessions.terminateAllForUser(id, 'user_deleted');

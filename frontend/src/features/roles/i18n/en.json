@@ -63,7 +63,8 @@
       "copyName": "Copy of {name}",
       "information": "Role information",
       "create": "Create role",
-      "save": "Save changes"
+      "save": "Save changes",
+      "signsOut": "{count, plural, one {# person holds this role and is signed out when the change is applied.} other {# people hold this role and are signed out when the change is applied.}}"
     },
     "delete": {
       "title": "Delete role?",

@@ -66,6 +66,11 @@ export interface AuditChainStats {
  */
 export interface AuditRecordRepository {
   append(record: AuditRecord): Promise<void>;
+  /**
+   * Appends a record that could not be written when it happened, with its own
+   * id and time, at the end of the chain. One already in the trail is skipped.
+   */
+  appendLate(record: AuditRecord & { id: string }): Promise<void>;
   findPage(request: PageRequest): Promise<Page<AuditRecordView>>;
   findById(id: string): Promise<AuditRecordView | null>;
   /** Activity figures for a time window (either end open). */

@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   PASSWORD_HASHER,
   type PasswordHasher,
@@ -11,6 +11,7 @@ import {
 } from '../domain/password-policy.js';
 import type { User } from '../domain/user.entity.js';
 import { PASSWORD_HISTORY, type PasswordHistoryRepository } from '../domain/user.repository.js';
+import { PASSWORD_BREACH_CHECK, type PasswordBreachCheck } from './password-breach.port.js';
 
 export const SECURITY_POLICY = Symbol('SecurityPolicy');
 
@@ -18,7 +19,7 @@ export const SECURITY_POLICY = Symbol('SecurityPolicy');
  * Enforces the account security policy whenever a password is set (creation,
  * self-service change, forced change at sign-in, administrator reset):
  * composition rules, personal information, common passwords, reuse of the
- * last N passwords and minimum age. Violations become field-level
+ * last N passwords, minimum age and (when switched on) known breaches. Violations become field-level
  * VALIDATION_FAILED issues (code = rule id) so forms show them inline.
  */
 @Injectable()
@@ -27,6 +28,9 @@ export class PasswordPolicyService {
     @Inject(SECURITY_POLICY) readonly policy: SecurityPolicy,
     @Inject(PASSWORD_HASHER) private readonly hasher: PasswordHasher,
     @Inject(PASSWORD_HISTORY) private readonly history: PasswordHistoryRepository,
+    @Optional()
+    @Inject(PASSWORD_BREACH_CHECK)
+    private readonly breaches?: PasswordBreachCheck,
   ) {}
 
   /** Throws VALIDATION_FAILED listing every broken rule. */
@@ -57,6 +61,13 @@ export class PasswordPolicyService {
           message: `Passwords can be changed once every ${this.policy.password.minAgeHours} hours`,
         });
       }
+    }
+    // The lookup only runs for a password that passes every local rule.
+    if (!violations.length && (await this.breaches?.isBreached(password))) {
+      violations.push({
+        rule: 'BREACHED',
+        message: 'This password appears in a known data breach. Choose another one.',
+      });
     }
     if (violations.length) {
       throw new ValidationError(

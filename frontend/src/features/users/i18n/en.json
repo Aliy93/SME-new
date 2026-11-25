@@ -47,7 +47,8 @@
       "save": "Save changes",
       "rolesPlaceholder": "Select roles…",
       "rolesSearch": "Search roles by name or code…",
-      "passwordsMatch": "Passwords match"
+      "passwordsMatch": "Passwords match",
+      "signsOut": "When this change is applied, the person is signed out and signs in again with the new rights."
     },
     "delete": {
       "title": "Delete user?",

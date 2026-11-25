@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { isUniqueViolation } from '#core/infrastructure/prisma/prisma-errors.js';
 import { PrismaService } from '#core/infrastructure/prisma/prisma.service.js';
 import type {
   BorrowerRepository,
@@ -14,6 +15,8 @@ const BORROWER_SELECT = {
   isNpl: true,
   nplSince: true,
   mergedIntoId: true,
+  branchCode: true,
+  branchSource: true,
   firstSeenAt: true,
   lastSeenAt: true,
   createdAt: true,
@@ -61,6 +64,39 @@ export class PrismaBorrowerRepository implements BorrowerRepository {
 
   async setStatus(id: string, status: string): Promise<void> {
     await this.db.borrower.update({ where: { id }, data: { status } });
+  }
+
+  async setBranch(id: string, branchCode: string | null): Promise<void> {
+    await this.db.borrower.update({
+      where: { id },
+      data: { branchCode, branchSource: branchCode ? 'STAFF' : null },
+    });
+  }
+
+  async noteBankBranch(id: string, branchCode: string | null, askedAt: Date): Promise<boolean> {
+    await this.db.borrower.update({ where: { id }, data: { branchAskedAt: askedAt } });
+    if (!branchCode) return false;
+    const changed = await this.db.borrower.updateMany({
+      where: {
+        id,
+        AND: [
+          { OR: [{ branchSource: null }, { branchSource: { not: 'STAFF' } }] },
+          { OR: [{ branchCode: null }, { branchCode: { not: branchCode } }] },
+        ],
+      },
+      data: { branchCode, branchSource: 'CBS' },
+    });
+    return changed.count > 0;
+  }
+
+  async withoutBranch(limit: number): Promise<string[]> {
+    const rows = await this.db.borrower.findMany({
+      where: { branchCode: null, status: { not: 'MERGED' }, accounts: { some: {} } },
+      orderBy: { branchAskedAt: 'asc' }, // never asked comes first
+      select: { id: true },
+      take: limit,
+    });
+    return rows.map((r) => r.id);
   }
 
   phoneEntry(phoneNumber: string) {
@@ -193,7 +229,7 @@ export class PrismaBorrowerRepository implements BorrowerRepository {
 
   async updateAfterMerge(
     targetId: string,
-    values: { isNpl: boolean; nplSince: Date | null; status: string; fullName: string | null; firstSeenAt: Date },
+    values: Parameters<BorrowerRepository['updateAfterMerge']>[1],
   ): Promise<void> {
     await this.db.borrower.update({ where: { id: targetId }, data: values });
   }
@@ -218,8 +254,39 @@ export class PrismaBorrowerRepository implements BorrowerRepository {
   coreBankingProfile(borrowerId: string): Promise<CoreBankingProfileRecord | null> {
     return this.db.borrowerCoreBankingProfile.findUnique({
       where: { borrowerId },
-      select: { values: true, accountCount: true, fetchedAt: true, attemptedAt: true, lastError: true },
+      select: {
+        values: true,
+        accountCount: true,
+        fetchedAt: true,
+        attemptedAt: true,
+        lastError: true,
+        startedAt: true,
+      },
     });
+  }
+
+  async claimProfileFetch(borrowerId: string, now: Date, abandonedBefore: Date): Promise<boolean> {
+    const free = { OR: [{ startedAt: null }, { startedAt: { lt: abandonedBefore } }] };
+    const claim = () =>
+      this.db.borrowerCoreBankingProfile.updateMany({ where: { borrowerId, ...free }, data: { startedAt: now } });
+    if ((await claim()).count) return true;
+    if (await this.db.borrowerCoreBankingProfile.findUnique({ where: { borrowerId }, select: { id: true } })) {
+      return false;
+    }
+    try {
+      await this.db.borrowerCoreBankingProfile.create({
+        data: { borrowerId, values: '{}', attemptedAt: now, startedAt: now },
+      });
+      return true;
+    } catch (error) {
+      // Another instance created the row first: whoever it is, they claimed it.
+      if (isUniqueViolation(error)) return false;
+      throw error;
+    }
+  }
+
+  async releaseProfileFetch(borrowerId: string): Promise<void> {
+    await this.db.borrowerCoreBankingProfile.updateMany({ where: { borrowerId }, data: { startedAt: null } });
   }
 
   async saveCoreBankingProfile(

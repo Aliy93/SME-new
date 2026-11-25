@@ -106,6 +106,7 @@ export const ROLE_PRESETS: RolePreset[] = [
       'credit-scoring': RA,
       'document-types': RA,
       accounting: RA,
+      'notifications.campaigns': RA,
       reports: R,
       approvals: RA,
       settings: RA,

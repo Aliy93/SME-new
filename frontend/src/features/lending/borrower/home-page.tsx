@@ -18,7 +18,8 @@ import { textOn } from '../lib/colour';
 import { daysBetween, lastFour, useBorrowerDate, usePriceText, useReason } from './borrower-format';
 import { mostUrgentLoan } from './borrower-logic';
 import { LoanCard } from './loan-card';
-import { useBranding, useHome, useMe, useProviderCredit } from './use-borrower-app';
+import { BankChecking } from './bank-checking';
+import { isBankChecking, useBranding, useHome, useMe, useProviderCredit } from './use-borrower-app';
 
 type HomeLoan = ApiSchemas['LendingBorrowerHome']['loans'][number];
 type Provider = ApiSchemas['LendingBorrowerHome']['providers'][number];
@@ -287,6 +288,9 @@ function Offers({
           {t('productsHelp', { lender: providerName })}
         </p>
       </div>
+      {credit.data?.offers.some(isBankChecking) ? (
+        <BankChecking title={t('checking')}>{t('checkingHelp')}</BankChecking>
+      ) : null}
       {credit.isPending ? (
         <Skeleton className="h-28 w-full" />
       ) : credit.error || !credit.data ? (

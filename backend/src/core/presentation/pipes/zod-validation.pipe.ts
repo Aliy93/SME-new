@@ -1,11 +1,18 @@
-import { applyDecorators, Injectable, type PipeTransform } from '@nestjs/common';
+import {
+  applyDecorators,
+  Injectable,
+  type ArgumentMetadata,
+  type PipeTransform,
+} from '@nestjs/common';
 import { ApiBody } from '@nestjs/swagger';
 import { z, type ZodType } from 'zod';
 import { ValidationError } from '#core/domain/errors/app-error.js';
+import { findMarkupField } from '#core/domain/plain-text.js';
 
 /**
  * Validates and transforms input with a Zod schema. Every endpoint validates its
- * inputs BEFORE any processing (body, params and query).
+ * inputs BEFORE any processing (body, params and query). No field of this API
+ * holds HTML, so a body carrying a tag is refused here, whatever its schema.
  *
  *   @Post() create(@Body(zod(CreateUserSchema)) body: CreateUserInput) {}
  */
@@ -13,7 +20,13 @@ import { ValidationError } from '#core/domain/errors/app-error.js';
 export class ZodValidationPipe<T extends ZodType> implements PipeTransform<unknown, z.output<T>> {
   constructor(private readonly schema: T) {}
 
-  transform(value: unknown): z.output<T> {
+  transform(value: unknown, metadata?: ArgumentMetadata): z.output<T> {
+    const markup = metadata?.type === 'body' ? findMarkupField(value) : null;
+    if (markup) {
+      throw new ValidationError([
+        { field: markup, message: 'HTML and script tags are not allowed here.', code: 'markup' },
+      ]);
+    }
     const result = this.schema.safeParse(value);
     if (!result.success) {
       throw new ValidationError(

@@ -7,6 +7,7 @@ import {
   isDebitNormal,
   SYSTEM_ACCOUNTS,
 } from '#modules/lending/domain/accounting/chart.js';
+import { COLLECTION_ACCOUNT, type CollectionComponent } from '#modules/lending/domain/accounting/collections.js';
 import type { Day } from '#modules/lending/domain/business-date.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
 import type { Cents } from '#modules/lending/domain/money.js';
@@ -102,6 +103,11 @@ export class LedgerPosting {
     });
   }
 
+  /** The journal posted for a business event, if any. */
+  async find(idempotencyKey: string): Promise<string | null> {
+    return (await this.ledger.journalByKey(idempotencyKey))?.id ?? null;
+  }
+
   /** Posts the mirror image of a journal. */
   async reverse(
     journalId: string,
@@ -127,6 +133,28 @@ export class LedgerPosting {
     });
   }
 
+  /**
+   * Takes a loan off the books: one journal with the mirror image of what all
+   * its journals add up to. Nothing to post when they already net to zero.
+   */
+  async reverseLoan(
+    loan: { id: string; providerId: string },
+    input: { businessDay: Day; description: string; createdById: string; idempotencyKey: string },
+  ): Promise<PostedJournal | null> {
+    const net = await this.ledger.loanNet(loan.id);
+    if (net.length === 0) return null;
+    return this.post({
+      providerId: loan.providerId,
+      loanId: loan.id,
+      businessDay: input.businessDay,
+      type: 'REVERSAL',
+      description: input.description,
+      idempotencyKey: input.idempotencyKey,
+      createdById: input.createdById,
+      lines: net.map((line) => ({ account: line.account, debit: line.credit, credit: line.debit })),
+    });
+  }
+
   /** Cash in the fund, principal reserved for unconfirmed loans, and what is left to lend. */
   async fundPosition(providerId: string): Promise<FundPosition> {
     const [cash, reserved] = await Promise.all([
@@ -138,5 +166,10 @@ export class LedgerPosting {
 
   taxPayable(providerId: string): Promise<Cents> {
     return this.ledger.balanceOf(providerId, 'TAX_PAYABLE');
+  }
+
+  /** What is collected and not transferred yet (negative after a transferred payment was reversed). */
+  collected(providerId: string, component: CollectionComponent): Promise<Cents> {
+    return this.ledger.balanceOf(providerId, COLLECTION_ACCOUNT[component]);
   }
 }

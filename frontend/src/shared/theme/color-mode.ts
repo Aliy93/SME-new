@@ -3,9 +3,9 @@ import { COLOR_MODES, type ColorMode, type ResolvedColorMode } from '@/infrastru
 export { COLOR_MODES, type ColorMode, type ResolvedColorMode };
 
 /**
- * Colour-mode preference: a plain (non-httpOnly, non-sensitive) cookie so the
- * server renders the right palette on the first paint, on every page including
- * sign-in, and the browser can change it without a round trip.
+ * Colour-mode preference: a cookie so the server renders the right palette on
+ * the first paint, on every page including sign-in. The browser switches the
+ * palette at once; the BFF keeps the choice (httpOnly, POST /api/ui-preferences).
  */
 export const COLOR_MODE_COOKIE = 'appcore.color-mode';
 export const COLOR_MODE_CHANNEL = 'appcore.color-mode';
@@ -29,10 +29,6 @@ export function effectiveColorMode(
 export function resolveColorMode(mode: ColorMode, systemDark: boolean): ResolvedColorMode {
   if (mode !== 'system') return mode;
   return systemDark ? 'dark' : 'light';
-}
-
-export function colorModeCookie(mode: ColorMode, secure: boolean): string {
-  return `${COLOR_MODE_COOKIE}=${mode}; Path=/; Max-Age=31536000; SameSite=Lax${secure ? '; Secure' : ''}`;
 }
 
 /**

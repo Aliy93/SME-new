@@ -20,11 +20,17 @@ export interface PrincipalAttributeContributor {
   /** Attribute names this contributor answers for (never `branchCode`). */
   readonly keys: readonly string[];
   /**
-   * Attributes that confine a person to one slice of the data. A person with a
-   * value for a scoping attribute only sees maker–checker requests made for
-   * that same value (see ApprovalHandler.scope).
+   * Attributes that confine a person to a slice of the data. Several values
+   * are separated by commas. A person with a value for a scoping attribute
+   * only sees maker–checker requests made for one of their values (see
+   * ApprovalHandler.scope); with two such attributes, for both.
    */
   readonly scoping?: readonly string[];
+  /**
+   * Permissions that reach beyond any slice ("audit:read"): never granted to a
+   * person confined by one of these attributes, whatever their roles say.
+   */
+  readonly withholds?: readonly string[];
   resolve(userId: string): Promise<Record<string, string | null>>;
 }
 
@@ -34,6 +40,8 @@ export interface PrincipalAttributes {
   resolve(userId: string): Promise<Record<string, string | null>>;
   /** Names of the scoping attributes (see PrincipalAttributeContributor.scoping). */
   scopingKeys(): string[];
+  /** Is this permission withheld from a person with these attributes? */
+  withheld(attributes: Record<string, string | null>, permission: string): boolean;
 }
 
 export const PRINCIPAL_ATTRIBUTES = Symbol('PrincipalAttributes');

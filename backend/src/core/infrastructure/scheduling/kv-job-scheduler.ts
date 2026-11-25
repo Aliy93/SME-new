@@ -101,7 +101,8 @@ export class KeyValueJobScheduler implements JobScheduler, OnApplicationShutdown
       info.lastStatus = 'skipped';
       return 'skipped';
     }
-    const correlationId = `job-${job.name}-${randomUUID()}`;
+    // At most 64 characters, the size of the column it is kept in.
+    const correlationId = `job-${job.name.slice(0, 22)}-${randomUUID()}`;
     info.lastStartedAt = new Date();
     try {
       await RequestContext.run(

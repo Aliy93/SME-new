@@ -4,8 +4,10 @@ import { LogOut, Phone, RefreshCw } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { describeError } from '@/shared/errors/error-messages';
 import { Button } from '@/shared/ui/button';
+import { Switch } from '@/shared/ui/choice';
 import { Card } from '@/shared/ui/card';
 import { Skeleton } from '@/shared/ui/feedback';
+import { Label } from '@/shared/ui/input';
 import { toast } from '@/shared/ui/toaster';
 import { LocaleSwitcher } from '@/shared/i18n/locale-switcher';
 import { QueryError } from '../components/shared/query-error';
@@ -13,7 +15,13 @@ import { useMoney } from '../hooks/use-money';
 import { displayPhone } from '../lib/format';
 import { useBorrowerDate } from './borrower-format';
 import { DocumentList } from './document-list';
-import { useLogout, useMe, useProfile, useRefreshAccounts } from './use-borrower-app';
+import {
+  useLogout,
+  useOffersChoice,
+  useMe,
+  useProfile,
+  useRefreshAccounts,
+} from './use-borrower-app';
 
 /** The borrower: their bank accounts, documents, borrowing so far, language and sign-out. */
 export function BorrowerProfilePage({
@@ -27,6 +35,7 @@ export function BorrowerProfilePage({
   const profile = useProfile();
   const refresh = useRefreshAccounts();
   const logout = useLogout();
+  const offers = useOffersChoice();
   if (profile.isPending)
     return (
       <div className="space-y-4" aria-busy>
@@ -98,6 +107,28 @@ export function BorrowerProfilePage({
       <section className="flex items-center justify-between rounded-surface border border-border bg-surface p-3">
         <span className="text-sm">{t('language')}</span>
         <LocaleSwitcher locales={locales} />
+      </section>
+
+      <section className="flex items-center justify-between gap-4 rounded-surface border border-border bg-surface p-3">
+        <div className="min-w-0">
+          <Label htmlFor="offers-by-sms" className="text-sm">
+            {t('offers')}
+          </Label>
+          <p className="text-xs text-muted-foreground">{t('offersHelp')}</p>
+        </div>
+        <Switch
+          id="offers-by-sms"
+          checked={p.offersBySms}
+          disabled={offers.isPending}
+          onCheckedChange={async (accepts) => {
+            try {
+              await offers.mutateAsync(accepts);
+              toast.success(accepts ? t('offersOn') : t('offersOff'));
+            } catch (e) {
+              toast.error(describeError(e, te).message);
+            }
+          }}
+        />
       </section>
 
       {p.supportPhone ? (

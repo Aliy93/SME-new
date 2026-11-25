@@ -10,10 +10,10 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
+import { saveDisplayPreferences } from '@/shared/data/display-preferences';
 import {
   COLOR_MODE_CHANNEL,
   COLOR_MODES,
-  colorModeCookie,
   DARK_MEDIA_QUERY,
   parseColorMode,
   resolveColorMode,
@@ -58,7 +58,7 @@ function applyToDocument(resolved: ResolvedColorMode, mode: ColorMode): void {
 
 /**
  * Colour mode state for the whole app: follows the device in "system" mode,
- * persists the choice in a cookie (so the server renders it on the next
+ * has the BFF keep the choice (so the server renders it on the next
  * request) and keeps every open tab in sync.
  */
 export function ThemeProvider({
@@ -98,7 +98,7 @@ export function ThemeProvider({
     (next: ColorMode) => {
       if (!canSwitch) return;
       setMode(next);
-      document.cookie = colorModeCookie(next, window.location.protocol === 'https:');
+      saveDisplayPreferences({ colorMode: next });
       if (typeof BroadcastChannel !== 'undefined') {
         const channel = new BroadcastChannel(COLOR_MODE_CHANNEL);
         channel.postMessage(next);

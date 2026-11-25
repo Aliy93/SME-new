@@ -28,6 +28,9 @@ export function containsMarkup(value: string): boolean {
 /** Nested bodies are shallow here; the cap is only so a hostile shape cannot spin. */
 const MAX_DEPTH = 8;
 
+/** Fields that are compared or hashed and never stored or shown: a password may hold any character. */
+const NEVER_SHOWN = /password|secret|token|signature$/i;
+
 /**
  * Walks a parsed JSON body and names the first field carrying markup, so the
  * refusal can be shown under the input that caused it rather than as a
@@ -50,6 +53,7 @@ export function findMarkupField(value: unknown, path = '', depth = 0): string | 
 
   if (value && typeof value === 'object') {
     for (const [key, child] of Object.entries(value)) {
+      if (typeof child === 'string' && NEVER_SHOWN.test(key)) continue;
       const found = findMarkupField(child, path ? `${path}.${key}` : key, depth + 1);
       if (found) return found;
     }

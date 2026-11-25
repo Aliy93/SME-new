@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Principal } from '#core/application/security/principal.js';
-import { formatDay, formatDayEthiopic, type Day } from '#modules/lending/domain/business-date.js';
+import { dayToIso, formatDay, formatDayEthiopic, today, type Day } from '#modules/lending/domain/business-date.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
 import { formatMoney } from '#modules/lending/domain/money.js';
 import { LendingSettings } from '#modules/lending/kernel/application/lending-settings.js';
@@ -12,10 +12,12 @@ import {
   PAYMENT_GATEWAY,
   type PaymentGateway,
 } from '#modules/lending/kernel/application/ports/payment-gateway.port.js';
-import { assertProviderAccess, providerScopeOf } from '#modules/lending/kernel/application/staff-scope.js';
+import { StaffAccess } from '#modules/lending/kernel/application/staff-access.js';
 import type { LoanRecord } from '../domain/loan.js';
 import { amountDueBy, buildLoanView } from '../domain/loan-view.js';
 import { LoanBook } from './loan-book.service.js';
+import { RepaymentEvidence } from './repayment-evidence.service.js';
+import { WalletPayments } from './wallet-payments.service.js';
 import {
   SERVICING_QUERIES,
   type LoanFilter,
@@ -24,7 +26,7 @@ import {
 
 /**
  * Loans and repayments as staff see them (provider staff: their provider's
- * only), and the daily due-date reminders.
+ * only; branch staff: their branches'), and the daily due-date reminders.
  */
 @Injectable()
 export class ServicingUseCases {
@@ -33,21 +35,34 @@ export class ServicingUseCases {
     @Inject(BORROWER_NOTIFIER) private readonly notifier: BorrowerNotifier,
     @Inject(PAYMENT_GATEWAY) private readonly gateway: PaymentGateway,
     private readonly book: LoanBook,
+    private readonly payments: WalletPayments,
+    private readonly evidence: RepaymentEvidence,
     private readonly settings: LendingSettings,
+    private readonly access: StaffAccess,
   ) {}
 
-  loans(principal: Principal, filter: Omit<LoanFilter, 'providerId'> & { providerId?: string }, page: number, pageSize: number) {
-    const scope = providerScopeOf(principal);
-    return this.queries.loans({ ...filter, providerId: scope ?? filter.providerId ?? null }, page, pageSize);
+  async loans(
+    principal: Principal,
+    filter: Omit<LoanFilter, 'providerId' | 'branches'> & { providerId?: string },
+    page: number,
+    pageSize: number,
+  ) {
+    const { providerId, branches } = await this.access.scopeOf(principal);
+    return this.queries.loans(
+      { ...filter, providerId: providerId ?? filter.providerId ?? null, branches },
+      page,
+      pageSize,
+    );
   }
 
   /** A loan with today's position, repayments, disbursement attempts and journals. */
   async loan(principal: Principal, id: string) {
-    const loan = await this.book.find(id);
-    assertProviderAccess(principal, loan.providerId, 'Loan');
+    const loan = await this.loanFor(principal, id);
     const context = await this.queries.loanContext(loan);
+    const evidence = await this.evidence.forRepayments(context.repayments.map((r) => r.id));
     return {
       loan,
+      evidence,
       view: buildLoanView(loan, { productName: context.productName, providerName: context.providerName }),
       context,
     };
@@ -55,14 +70,34 @@ export class ServicingUseCases {
 
   async loanFor(principal: Principal, id: string) {
     const loan = await this.book.find(id);
-    assertProviderAccess(principal, loan.providerId, 'Loan');
+    await this.access.assertRecord(principal, loan, 'Loan');
     return loan;
+  }
+
+  /** For the form that records a payment: what the loan owed on the day, and the days it may carry. */
+  async paymentDate(principal: Principal, id: string, day: Day) {
+    const loan = await this.loanFor(principal, id);
+    this.assertActive(loan.status, 'Only an active loan can take a repayment.');
+    const now = today();
+    if (day > now) throw new ApiError(400, 'A payment cannot be dated in the future.', 'date');
+    const { owed, earliest } = await this.book.owedOn(id, day);
+    const furthest = now - (await this.settings.maxBackdateDays());
+    return { owed, earliest: dayToIso(Math.min(now, Math.max(earliest, furthest))), latest: dayToIso(now) };
+  }
+
+  async unbookedPayments(
+    principal: Principal,
+    filter: { status?: string; search?: string },
+    page: number,
+    pageSize: number,
+  ) {
+    return this.payments.unbooked({ ...filter, ...(await this.access.scopeOf(principal)) }, page, pageSize);
   }
 
   async repaymentFor(principal: Principal, id: string) {
     const repayment = await this.book.findRepayment(id);
     const loan = await this.book.find(repayment.loanId);
-    assertProviderAccess(principal, loan.providerId, 'Repayment');
+    await this.access.assertRecord(principal, loan, 'Repayment');
     return { repayment, loan };
   }
 
@@ -73,7 +108,7 @@ export class ServicingUseCases {
     pageSize: number,
   ) {
     const result = await this.queries.repayments(
-      { ...filter, providerId: providerScopeOf(principal) },
+      { ...filter, ...(await this.access.scopeOf(principal)) },
       page,
       pageSize,
     );

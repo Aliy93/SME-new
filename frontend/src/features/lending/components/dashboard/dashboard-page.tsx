@@ -87,7 +87,7 @@ export function LendingDashboardPage() {
             </ul>
           </Alert>
         ) : null}
-        {!d.ledgerBalanced ? <Alert tone="danger" title={t('unbalanced')} /> : null}
+        {d.fund && !d.fund.ledgerBalanced ? <Alert tone="danger" title={t('unbalanced')} /> : null}
 
         {d.attention.length || inbox ? (
           <Section title={t('attention')}>
@@ -128,13 +128,18 @@ export function LendingDashboardPage() {
               tone: d.totals.par30 ? 'danger' : undefined,
               hint: money(d.totals.par30),
             },
-            {
-              id: 'available',
-              label: t('available'),
-              value: money(d.totals.available),
-              icon: <Wallet />,
-              tone: 'success',
-            },
+            // A branch has no fund of its own.
+            ...(d.totals.available === null
+              ? []
+              : [
+                  {
+                    id: 'available',
+                    label: t('available'),
+                    value: money(d.totals.available),
+                    icon: <Wallet />,
+                    tone: 'success' as const,
+                  },
+                ]),
             { id: 'npl', label: t('nplBorrowers'), value: d.totals.npl, icon: <Users /> },
           ]}
         />
@@ -203,9 +208,13 @@ export function LendingDashboardPage() {
                   ['lentToDate', <Money key="l" value={d.lentToDate.amount} />],
                   ['loansToDate', d.lentToDate.loans],
                   ['borrowersServed', d.borrowersServed],
-                  ['capital', <Money key="c" value={d.capital} />],
-                  ['taxPayable', <Money key="t" value={d.taxPayable} />],
-                  ['taxUnremitted', <Money key="u" value={d.taxCollectedUnremitted} />],
+                  ...(d.fund
+                    ? ([
+                        ['capital', <Money key="c" value={d.fund.capital} />],
+                        ['taxPayable', <Money key="t" value={d.fund.taxPayable} />],
+                        ['taxUnremitted', <Money key="u" value={d.fund.taxCollectedUnremitted} />],
+                      ] as const)
+                    : []),
                 ] as const
               ).map(([key, value]) => (
                 <div key={key} className="flex justify-between gap-3">
@@ -213,17 +222,19 @@ export function LendingDashboardPage() {
                   <dd className="tabular">{value}</dd>
                 </div>
               ))}
-              <div className="flex justify-between gap-3 border-t border-border pt-1.5">
-                <dt className="text-muted-foreground">{t('ledger')}</dt>
-                <dd className="flex items-center gap-1">
-                  {d.ledgerBalanced ? (
-                    <CheckCircle2 className="size-4 text-success" aria-hidden />
-                  ) : (
-                    <Scale className="size-4 text-danger" aria-hidden />
-                  )}
-                  {d.ledgerBalanced ? t('balanced') : t('notBalanced')}
-                </dd>
-              </div>
+              {d.fund ? (
+                <div className="flex justify-between gap-3 border-t border-border pt-1.5">
+                  <dt className="text-muted-foreground">{t('ledger')}</dt>
+                  <dd className="flex items-center gap-1">
+                    {d.fund.ledgerBalanced ? (
+                      <CheckCircle2 className="size-4 text-success" aria-hidden />
+                    ) : (
+                      <Scale className="size-4 text-danger" aria-hidden />
+                    )}
+                    {d.fund.ledgerBalanced ? t('balanced') : t('notBalanced')}
+                  </dd>
+                </div>
+              ) : null}
             </dl>
             {d.canSeeAccounting ? (
               <Link

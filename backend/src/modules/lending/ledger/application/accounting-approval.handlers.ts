@@ -14,7 +14,7 @@ import {
   LENDING_DIRECTORY,
   type LendingDirectory,
 } from '#modules/lending/kernel/application/ports/lending-directory.port.js';
-import { assertProviderAccess } from '#modules/lending/kernel/application/staff-scope.js';
+import { assertWholeProvider } from '#modules/lending/kernel/application/staff-scope.js';
 import { AccountingUseCases } from './accounting.use-cases.js';
 import { LedgerPosting } from './ledger-posting.service.js';
 
@@ -72,7 +72,7 @@ export class AccountingApprovalHandlers implements OnModuleInit {
       mandatory: true,
       scope: (p) => Promise.resolve({ providerId: p.providerId }),
       describe: async (p, maker) => {
-        assertProviderAccess(maker, p.providerId, 'Provider');
+        assertWholeProvider(maker, p.providerId, 'Provider');
         const name = await this.provider(p.providerId);
         const amount = amountOf(p.amount);
         await this.accounting.checkCapital({ ...p, amount, note: p.note ?? undefined });
@@ -128,7 +128,7 @@ export class AccountingApprovalHandlers implements OnModuleInit {
       mandatory: true,
       scope: (p) => Promise.resolve({ providerId: p.providerId }),
       describe: async (p, maker) => {
-        assertProviderAccess(maker, p.providerId, 'Provider');
+        assertWholeProvider(maker, p.providerId, 'Provider');
         const name = await this.provider(p.providerId);
         await this.accounting.checkTaxRemittance({ providerId: p.providerId, amount: amountOf(p.amount) });
         return {
@@ -140,7 +140,12 @@ export class AccountingApprovalHandlers implements OnModuleInit {
       },
       execute: async (p, maker, context) => {
         const journal = await this.accounting.remitTax(
-          { providerId: p.providerId, amount: amountOf(p.amount), reference: p.reference },
+          {
+            providerId: p.providerId,
+            amount: amountOf(p.amount),
+            reference: p.reference,
+            requestedBy: maker.username,
+          },
           applyingActor(maker, context),
         );
         return journal.journalNo;

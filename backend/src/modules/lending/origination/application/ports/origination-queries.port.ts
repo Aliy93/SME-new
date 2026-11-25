@@ -1,4 +1,5 @@
 import type { Cents } from '#modules/lending/domain/money.js';
+import type { StaffScope } from '#modules/lending/kernel/application/staff-access.js';
 import type { ApplicationRecord } from './application.repository.js';
 
 export interface OpenLoanFact {
@@ -45,7 +46,7 @@ export interface OriginationQueries {
   /** Uploaded data rows (JSON) for these numbers at the provider, oldest first. */
   dataRows(phoneNumbers: readonly string[], providerId: string): Promise<string[]>;
   applications(
-    filter: { providerId: string | null; status?: string; search?: string; borrowerId?: string },
+    filter: StaffScope & { status?: string; search?: string; borrowerId?: string },
     page: number,
     pageSize: number,
   ): Promise<{ rows: ApplicationListRow[]; total: number }>;

@@ -20,11 +20,34 @@ import {
 import { ApiZodBody, zod } from '#core/presentation/pipes/zod-validation.pipe.js';
 import {
   AuthenticatedOnly,
+  RequireAnyPermission,
   RequirePermissions,
 } from '#modules/authorization/presentation/authorization.decorators.js';
 import { ApprovalGateService } from '../application/approval-gate.service.js';
-import { ApprovalUseCases, type ApprovalAccess } from '../application/approval.use-cases.js';
+import {
+  ApprovalUseCases,
+  PENDING_BADGE_READERS,
+  READ_ALL_PERMISSION,
+  type ApprovalAccess,
+} from '../application/approval.use-cases.js';
 import type { ApprovalRequest } from '../domain/approval-request.js';
+
+/**
+ * Who may read the approval policy, which names every four-eyes action and the
+ * permissions of its checkers (the segregation of duties): approvers, the
+ * screens that show it, and the forms that tell a maker a change will wait.
+ */
+export const APPROVAL_POLICY_READERS: readonly string[] = [
+  READ_ALL_PERMISSION,
+  'approvals:approve',
+  'compliance:read',
+  'users:create',
+  'users:update',
+  'users:delete',
+  'roles:read',
+  'reference-data:manage',
+  'settings:read',
+];
 
 // ── Contract ─────────────────────────────────────────────────────────────────
 
@@ -39,6 +62,7 @@ const display = z.discriminatedUnion('type', [
     muted: z.boolean().optional(),
   }),
   z.object({ type: z.literal('long'), text: z.string() }),
+  z.object({ type: z.literal('file'), text: z.string(), href: z.string() }),
   z.object({ type: z.literal('color'), hex: z.string() }),
   z.object({ type: z.literal('icon'), icon: z.string(), color: z.string() }),
   z.object({ type: z.literal('list'), items: z.array(z.string()) }),
@@ -230,6 +254,7 @@ export class ApprovalsController extends BaseController {
   }
 
   @Get('policy')
+  @RequireAnyPermission(...APPROVAL_POLICY_READERS)
   @ApiOperation({ summary: 'Which actions require a checker (and who may decide them)' })
   @ApiEnvelope(200, 'Policy', { type: 'array', items: ApprovalPolicyEntryDto.ref })
   policy(): ApiResult<Array<ApiDto<typeof ApprovalPolicyEntryDto>>> {
@@ -237,12 +262,17 @@ export class ApprovalsController extends BaseController {
   }
 
   @Get('pending')
-  @ApiOperation({ summary: 'Pending requests for the given records (resource id → approval id)' })
+  @RequireAnyPermission(...PENDING_BADGE_READERS)
+  @ApiOperation({
+    summary:
+      'Pending requests for the given records (resource id → approval id), for screens that list records of that type',
+  })
   @ApiEnvelope(200, 'Pending approvals by resource id')
   async pending(
+    @CurrentPrincipal() principal: Principal,
     @Query(zod(PendingSchema)) query: z.infer<typeof PendingSchema>,
   ): Promise<ApiResult<Record<string, string>>> {
-    const map = await this.approvals.pendingFor(query.resourceType, query.ids);
+    const map = await this.approvals.pendingFor(principal, query.resourceType, query.ids);
     return this.ok(Object.fromEntries(map));
   }
 

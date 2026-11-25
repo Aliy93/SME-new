@@ -45,6 +45,7 @@ export const ADMIN_ROUTES: AdminRoute[] = [
     subModules: [
       { tab: 'templates', label: 'Templates' },
       { tab: 'logs', label: 'Delivery log' },
+      { tab: 'campaigns', label: 'Campaigns' },
     ],
   },
   { path: '/admin/providers', label: 'Providers' },

@@ -2,6 +2,7 @@ import {
   createParamDecorator,
   Inject,
   Injectable,
+  Logger,
   type CallHandler,
   type CanActivate,
   type ExecutionContext,
@@ -15,6 +16,7 @@ import { ApiError } from '#modules/lending/domain/errors.js';
 import type { RateLimitName } from '#modules/lending/domain/rate-limits.js';
 import {
   BORROWER_SESSIONS,
+  BorrowerSessionsUnavailable,
   type BorrowerSessionPayload,
   type BorrowerSessions,
 } from '#modules/lending/kernel/application/ports/borrower-sessions.port.js';
@@ -25,7 +27,7 @@ import {
 import { BorrowerIdentity } from '#modules/lending/borrowers/application/borrower-identity.service.js';
 import type { BorrowerRecord } from '#modules/lending/borrowers/domain/borrower.js';
 
-/** Header the BFF presents the borrower session token in (it keeps it in a sealed cookie). */
+/** Header the BFF presents the borrower session id in (it keeps it in a sealed cookie). */
 export const BORROWER_SESSION_HEADER = 'x-lending-borrower-session';
 /**
  * Where a new or renewed session travels back to the BFF: `meta.borrowerSession`
@@ -50,6 +52,23 @@ type BorrowerRequest = Request & {
   lendingSessionChange?: IssuedSessionMeta | null;
 };
 
+/** The session id the BFF presented, if any. */
+export function presentedSession(req: Request): string | null {
+  const header = req.headers[BORROWER_SESSION_HEADER];
+  return (Array.isArray(header) ? header[0] : header) ?? null;
+}
+
+/** While the session store is down borrowers are asked to wait; nobody is signed out. */
+export async function reachSessions<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    if (!(error instanceof BorrowerSessionsUnavailable)) throw error;
+    new Logger('BorrowerSessions').error({ err: error.cause }, error.message);
+    throw new ApiError(503, 'The service is temporarily unavailable. Please try again in a moment.');
+  }
+}
+
 /** Records a session change for BorrowerSessionInterceptor to put in the envelope. */
 export function changeBorrowerSession(
   req: Request,
@@ -63,7 +82,7 @@ export function changeBorrowerSession(
 /**
  * Guards a borrower endpoint (routes are @Public for AppCore's staff
  * authentication; this is their authentication). The borrower is always taken
- * from the signed session — never from a request field — so no endpoint can be
+ * from the stored session — never from a request field — so no endpoint can be
  * pointed at somebody else's loans. A slid idle window comes back to the BFF in
  * the envelope's meta (BorrowerSessionInterceptor).
  */
@@ -77,11 +96,9 @@ export class BorrowerSessionGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const http = context.switchToHttp();
     const req = http.getRequest<BorrowerRequest>();
-    const header = req.headers[BORROWER_SESSION_HEADER];
-    const token = Array.isArray(header) ? header[0] : header;
     const expired = () => new ApiError(401, 'Your session has expired. Please reopen the app.');
 
-    const verified = await this.sessions.verify(token);
+    const verified = await reachSessions(this.sessions.verify(presentedSession(req)));
     if (!verified) throw expired();
     const borrower = await this.identity.find(verified.session.borrowerId).catch(() => null);
     if (!borrower || borrower.phoneNumber !== verified.session.phone) throw expired();

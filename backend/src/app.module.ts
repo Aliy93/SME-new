@@ -5,6 +5,7 @@ import type { AppConfig } from '#config/app-config.js';
 import { APP_CONFIG, AppConfigModule } from '#config/config.module.js';
 import { CoreModule } from '#core/core.module.js';
 import { MailModule } from '#core/infrastructure/mail/mail.module.js';
+import { SmsModule } from '#core/infrastructure/sms/sms.module.js';
 import { KeyValueThrottlerStorage } from '#core/infrastructure/rate-limit/kv-throttler.storage.js';
 import { isAuthRateLimited } from '#core/presentation/decorators/rate-limit.decorators.js';
 import { GlobalExceptionFilter } from '#core/presentation/filters/global-exception.filter.js';
@@ -69,6 +70,7 @@ import { UsersModule } from '#modules/users/users.module.js';
     }),
     SettingsModule,
     MailModule,
+    SmsModule,
     AuditModule,
     AuthorizationModule,
     SessionModule,

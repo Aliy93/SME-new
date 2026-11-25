@@ -253,15 +253,26 @@ model ApprovalRequest {
   result             String?   @db.NVarChar(Max)
   errorCode          String?   @map("error_code") @db.NVarChar(64)
   correlationId      String?   @map("correlation_id") @db.NVarChar(64)
-  /// Scoping attribute the request belongs to ("providerId:…"): confines who may see and decide it.
-  scope              String?   @db.NVarChar(200)
+
+  /// The slices of data the request belongs to: confines who may see and decide it.
+  scopes ApprovalRequestScope[]
 
   @@index([status, createdAt])
   @@index([makerId, createdAt])
   @@index([resourceType, resourceId, status])
   @@index([expiresAt])
-  @@index([scope, status])
   @@map("approval_requests")
+}
+
+/// One slice a request belongs to, as "key:value" ("providerId:…", "lendingUnits:BRANCH:…").
+model ApprovalRequestScope {
+  requestId String          @map("request_id") @db.VarChar(36)
+  request   ApprovalRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  entry     String          @db.NVarChar(200)
+
+  @@id([requestId, entry])
+  @@index([entry])
+  @@map("approval_request_scopes")
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -542,6 +553,8 @@ model LoanProvider {
   users             LegacyUser[]
   products          LoanProduct[]
   accounts          LedgerAccount[]
+  transfers         CollectionTransfer[]
+  campaigns         SmsCampaign[]
   journals          JournalEntry[]
   loans             Loan[]
   applications      LoanApplication[]
@@ -785,35 +798,45 @@ model BorrowerDataRow {
 }
 
 model Borrower {
-  id           String    @id @default(cuid())
+  id            String    @id @default(cuid())
   /// The number they sign in with today. Every number they have ever used,
   /// including this one, is in `phones` — resolve a sign-in through that, not
   /// through this column, or a borrower who changes SIM becomes a stranger.
-  phoneNumber  String    @unique
-  fullName     String?
-  status       String    @default("ACTIVE") // ACTIVE | BLOCKED | MERGED
-  isNpl        Boolean   @default(false)
-  nplSince     DateTime?
+  phoneNumber   String    @unique
+  fullName      String?
+  status        String    @default("ACTIVE") // ACTIVE | BLOCKED | MERGED
+  isNpl         Boolean   @default(false)
+  nplSince      DateTime?
   /// Set when this record was absorbed into another after being recognised as
   /// the same person. The row is kept so its id stays resolvable.
-  mergedIntoId String?
-  firstSeenAt  DateTime  @default(now())
-  lastSeenAt   DateTime  @default(now())
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  mergedIntoId  String?
+  /// Home branch (an item of the "branches" list). Everything they borrow belongs
+  /// to it; null until core banking or staff name one.
+  branchCode    String?   @db.NVarChar(64)
+  branchSource  String?   @db.NVarChar(10) // CBS | STAFF (a branch set by staff stays)
+  /// When core banking was last asked for the branch.
+  branchAskedAt DateTime?
+  firstSeenAt   DateTime  @default(now())
+  lastSeenAt    DateTime  @default(now())
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
-  accounts     BorrowerAccount[]
-  applications LoanApplication[]
-  loans        Loan[]
-  intents      PaymentIntent[]
-  acceptances  TermsAcceptance[]
-  phones       BorrowerPhone[]
-  coreBanking  BorrowerCoreBankingProfile?
-  documents    BorrowerDocument[]
+  accounts       BorrowerAccount[]
+  applications   LoanApplication[]
+  loans          Loan[]
+  intents        PaymentIntent[]
+  acceptances    TermsAcceptance[]
+  phones         BorrowerPhone[]
+  coreBanking    BorrowerCoreBankingProfile?
+  documents      BorrowerDocument[]
+  /// When the borrower asked for no offers by SMS; null while they accept them.
+  offersOptOutAt DateTime?
+  campaigns      SmsCampaignRecipient[]
 
   @@index([status])
   @@index([isNpl])
   @@index([mergedIntoId])
+  @@index([branchCode])
 }
 
 /// Every phone number a borrower has signed in with.
@@ -843,7 +866,7 @@ model BorrowerPhone {
 /// What core banking says about a borrower, reduced to the figures scoring
 /// uses: income, age, time with the bank, and six months of account activity
 /// across their verified accounts. Raw statements and personal details are not
-/// kept. Refreshed when older than a day, outside any transaction.
+/// kept. Refreshed in the background when older than the settings say.
 model BorrowerCoreBankingProfile {
   id           String    @id @default(cuid())
   borrowerId   String    @unique
@@ -855,6 +878,8 @@ model BorrowerCoreBankingProfile {
   fetchedAt    DateTime?
   attemptedAt  DateTime
   lastError    String?   @db.NVarChar(1000)
+  /// A fetch is running since then (the claim that keeps two instances from asking the bank at once).
+  startedAt    DateTime?
 }
 
 /// Accounts core banking confirmed belong to the borrower. A loan can only be
@@ -1028,7 +1053,7 @@ model Loan {
   provider            LoanProvider    @relation(fields: [providerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   productId           String
   product             LoanProduct     @relation(fields: [productId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  /// PENDING_DISBURSEMENT | ACTIVE | PAID_OFF | WRITTEN_OFF | DISBURSEMENT_FAILED
+  /// PENDING_DISBURSEMENT | ACTIVE | PAID_OFF | WRITTEN_OFF | DISBURSEMENT_FAILED | REVERSED
   status              String
   principalAmount     Decimal         @db.Decimal(18, 2)
   /// Immutable pricing snapshot (LoanTerms JSON). Editing the product never
@@ -1073,6 +1098,7 @@ model Loan {
   disbursements DisbursementAttempt[]
   repayments    Repayment[]
   intents       PaymentIntent[]
+  evidence      RepaymentEvidence[]
   journals      JournalEntry[]
 
   @@index([borrowerId, status])
@@ -1099,26 +1125,29 @@ model LoanInstallment {
 }
 
 model DisbursementAttempt {
-  id             String    @id @default(cuid())
-  loanId         String
-  loan           Loan      @relation(fields: [loanId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  attemptNo      Int
-  /// PENDING | SENT | SUCCEEDED | FAILED | UNKNOWN
-  status         String    @default("PENDING")
+  id              String    @id @default(cuid())
+  loanId          String
+  loan            Loan      @relation(fields: [loanId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  attemptNo       Int
+  /// PENDING | SENT | SUCCEEDED | FAILED | UNKNOWN | REVERSED
+  status          String    @default("PENDING")
   /// Idempotency key sent to core banking, so a retried call cannot pay twice.
-  requestId      String    @unique
-  creditAccount  String
-  amount         Decimal   @db.Decimal(18, 2)
-  providerCode   String
-  cbsReference   String?
-  httpStatus     Int?
-  responseBody   String?   @db.NVarChar(4000)
-  errorMessage   String?   @db.NVarChar(1000)
-  resolvedById   String?
-  resolutionNote String?   @db.NVarChar(1000)
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
-  completedAt    DateTime?
+  requestId       String    @unique
+  creditAccount   String
+  amount          Decimal   @db.Decimal(18, 2)
+  providerCode    String
+  cbsReference    String?
+  httpStatus      Int?
+  responseBody    String?   @db.NVarChar(4000)
+  errorMessage    String?   @db.NVarChar(1000)
+  resolvedById    String?
+  resolutionNote  String?   @db.NVarChar(1000)
+  /// The bank returned a payout it had confirmed: its reference for the return.
+  returnReference String?   @db.NVarChar(100)
+  returnedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  completedAt     DateTime?
 
   @@unique([loanId, attemptNo])
   @@index([status])
@@ -1141,6 +1170,13 @@ model PaymentIntent {
   collectionAccountNo String?
   gatewayReference    String?
   failureReason       String?   @db.NVarChar(1000)
+  /// AMOUNT_MISMATCH | GATEWAY_FAILED | NOT_STARTED
+  failureCode         String?   @db.NVarChar(40)
+  /// What the gateway said was paid, when it is not the amount asked for.
+  reportedAmount      Decimal?  @db.Decimal(18, 2)
+  /// Settled by staff from the bank's reference, instead of by a confirmation.
+  settledById         String?
+  settlementNote      String?   @db.NVarChar(500)
   callbackPayload     String?   @db.NVarChar(Max)
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
@@ -1164,6 +1200,11 @@ model Repayment {
   paymentIntentId   String?
   paymentIntent     PaymentIntent? @relation(fields: [paymentIntentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   externalReference String?
+  /// externalReference without case or spaces: one reference is one receipt, whatever the channel.
+  referenceKey      String?        @db.NVarChar(100)
+  /// Manual receipts: CASH | BANK_TRANSFER | CHEQUE | OTHER
+  paymentSource     String?        @db.NVarChar(20)
+  note              String?        @db.NVarChar(500)
   principalPortion  Decimal        @default(0) @db.Decimal(18, 2)
   interestPortion   Decimal        @default(0) @db.Decimal(18, 2)
   feePortion        Decimal        @default(0) @db.Decimal(18, 2)
@@ -1181,9 +1222,37 @@ model Repayment {
   createdById       String?
   createdAt         DateTime       @default(now())
 
+  /// Dated before the day it was recorded: JSON of the charges given back, and their journal.
+  giveBack          String? @db.NVarChar(Max)
+  giveBackJournalId String?
+
+  evidence RepaymentEvidence[]
+
   @@index([loanId])
   @@index([valueDate])
   @@index([paymentIntentId])
+  @@index([referenceKey])
+}
+
+/// The receipt or bank slip behind a manual repayment. Uploaded with the
+/// request, linked to the repayment when it is approved.
+model RepaymentEvidence {
+  id           String     @id @default(cuid())
+  loanId       String
+  loan         Loan       @relation(fields: [loanId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  repaymentId  String?
+  repayment    Repayment? @relation(fields: [repaymentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  fileName     String     @db.NVarChar(200)
+  mimeType     String     @db.NVarChar(100)
+  sizeBytes    Int
+  sha256       String     @db.NVarChar(64)
+  storageName  String     @db.NVarChar(60)
+  uploadedById String     @db.NVarChar(64)
+  uploadedAt   DateTime   @default(now())
+
+  @@index([loanId])
+  @@index([repaymentId])
+  @@index([uploadedAt])
 }
 
 model LedgerAccount {
@@ -1207,6 +1276,39 @@ model LedgerAccount {
   @@unique([providerId, systemKey])
 }
 
+/// Collected income or tax moved out of a provider's loan fund, under
+/// maker–checker. Every row has its journal; the ledger's own accounts say how
+/// much is left to transfer.
+model CollectionTransfer {
+  id                String       @id @default(cuid())
+  providerId        String
+  provider          LoanProvider @relation(fields: [providerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  /// INTEREST | FEE | PENALTY | TAX
+  component         String       @db.NVarChar(20)
+  amount            Decimal      @db.Decimal(18, 2)
+  reference         String       @db.NVarChar(100)
+  /// The reference without case or spaces; given back when the transfer is reversed.
+  referenceKey      String       @unique @db.NVarChar(160)
+  fromAccount       String?      @db.NVarChar(60)
+  toAccount         String?      @db.NVarChar(60)
+  /// The day the money moved at the bank.
+  transferDate      DateTime     @db.Date
+  note              String?      @db.NVarChar(500)
+  /// POSTED | REVERSED
+  status            String       @default("POSTED") @db.NVarChar(20)
+  journalId         String       @unique
+  journal           JournalEntry @relation("TransferJournal", fields: [journalId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  requestedBy       String       @db.NVarChar(64)
+  approvedBy        String       @db.NVarChar(64)
+  createdAt         DateTime     @default(now())
+  reversalJournalNo String?      @db.NVarChar(40)
+  reversalReason    String?      @db.NVarChar(500)
+  reversedBy        String?      @db.NVarChar(64)
+  reversedAt        DateTime?
+
+  @@index([providerId, createdAt])
+}
+
 model JournalEntry {
   id             String         @id @default(cuid())
   journalNo      String         @unique
@@ -1215,7 +1317,7 @@ model JournalEntry {
   loanId         String?
   loan           Loan?          @relation(fields: [loanId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   businessDate   DateTime       @db.Date
-  /// CAPITAL | DISBURSEMENT | ACCRUAL | REPAYMENT | REVERSAL | WRITE_OFF | REFUND | ADJUSTMENT
+  /// JOURNAL_TYPES in the lending module (domain/types.ts)
   type           String
   description    String         @db.NVarChar(500)
   /// Posting the same business event twice is refused by this key.
@@ -1228,7 +1330,8 @@ model JournalEntry {
   createdAt      DateTime       @default(now())
 
   lines     LedgerLine[]
-  repayment Repayment?   @relation("RepaymentJournal")
+  repayment Repayment?          @relation("RepaymentJournal")
+  transfer  CollectionTransfer? @relation("TransferJournal")
 
   @@index([providerId, businessDate])
   @@index([loanId])
@@ -1289,6 +1392,60 @@ model NotificationLog {
   @@index([providerId, createdAt])
 }
 
+/// A message to a group of borrowers. Nothing is sent before a second person
+/// has approved it, and the group is fixed at that moment.
+model SmsCampaign {
+  id          String                 @id @default(cuid())
+  name        String                 @db.NVarChar(120)
+  /// NOTICE (service information) | OFFER (marketing: never to those who opted out)
+  purpose     String                 @db.NVarChar(20)
+  /// The provider whose campaign it is; null for the platform's own.
+  providerId  String?
+  provider    LoanProvider?          @relation(fields: [providerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  /// Who it is for (JSON, domain/campaign.ts)
+  audience    String                 @db.NVarChar(Max)
+  bodyEn      String                 @db.NVarChar(1000)
+  bodyAm      String                 @db.NVarChar(1000)
+  /// Not before this business day.
+  startOn     DateTime               @db.Date
+  /// DRAFT | SENDING | PAUSED | COMPLETED | CANCELLED
+  status      String                 @default("DRAFT") @db.NVarChar(20)
+  /// Moves with every edit: what was approved is what is sent.
+  version     Int                    @default(1)
+  createdById String                 @db.NVarChar(64)
+  createdBy   String                 @db.NVarChar(64)
+  approvedBy  String?                @db.NVarChar(64)
+  approvedAt  DateTime?
+  completedAt DateTime?
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+  recipients  SmsCampaignRecipient[]
+
+  @@index([status, startOn])
+  @@index([providerId, createdAt])
+}
+
+/// One person's message of a campaign. The unique keys are what keeps a
+/// campaign from reaching anyone twice.
+model SmsCampaignRecipient {
+  id          String      @id @default(cuid())
+  campaignId  String
+  campaign    SmsCampaign @relation(fields: [campaignId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  borrowerId  String
+  borrower    Borrower    @relation(fields: [borrowerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  phoneNumber String      @db.NVarChar(20)
+  /// QUEUED | SENDING | SENT | FAILED | SKIPPED | UNKNOWN (stopped while sending: not sent again)
+  status      String      @default("QUEUED") @db.NVarChar(20)
+  error       String?     @db.NVarChar(500)
+  claimedAt   DateTime?
+  sentAt      DateTime?
+
+  @@unique([campaignId, borrowerId])
+  @@unique([campaignId, phoneNumber])
+  @@index([campaignId, status])
+  @@index([claimedAt])
+}
+
 /// Staff confined to one provider: they only ever see that provider's data.
 /// Users themselves belong to AppCore; this is the lending module's own attribute.
 model LendingStaffScope {
@@ -1299,4 +1456,17 @@ model LendingStaffScope {
   updatedAt   DateTime     @updatedAt
 
   @@index([providerId])
+}
+
+/// The branches and districts a staff member is confined to (no rows: every
+/// branch). A district is an item of the list the "branches" list points to.
+model LendingStaffUnit {
+  userId      String   @db.VarChar(64)
+  kind        String   @db.NVarChar(10) // BRANCH | DISTRICT
+  code        String   @db.NVarChar(64)
+  updatedById String?  @db.VarChar(64)
+  updatedAt   DateTime @default(now()) @updatedAt
+
+  @@id([userId, kind, code])
+  @@index([kind, code])
 }

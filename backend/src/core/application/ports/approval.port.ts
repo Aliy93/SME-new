@@ -57,9 +57,9 @@ export interface ApprovalHandler<TPayload = Record<string, unknown>, TResult = u
    * The slice of data the request belongs to, as scoping attributes
    * (PrincipalAttributeContributor.scoping), e.g. `{ providerId: 'p1' }`. A
    * checker confined to another value never sees it; one confined to no value
-   * sees every request.
+   * sees every request. Several values: the request belongs to each of them.
    */
-  scope?(payload: TPayload, maker: Principal): Promise<Record<string, string | null> | null>;
+  scope?(payload: TPayload, maker: Principal): Promise<RequestScope | null>;
   /**
    * A labelled, formatted view of the change for the review screen, built
    * when the request is opened (so a pending request compares with the record
@@ -67,6 +67,8 @@ export interface ApprovalHandler<TPayload = Record<string, unknown>, TResult = u
    */
   present?(payload: TPayload, request: ApprovalPresentationInput): Promise<ApprovalPresentation>;
 }
+
+export type RequestScope = Readonly<Record<string, string | readonly string[] | null>>;
 
 export interface ApprovalExecution {
   approvalId: string;
@@ -83,6 +85,8 @@ export interface ApprovalPresentationInput {
 /** How one value is shown on the review screen. */
 export type ApprovalDisplay =
   | { type: 'text'; text: string; mono?: boolean; muted?: boolean }
+  /** A file the reviewer may open (an address under /api/ of this application). */
+  | { type: 'file'; text: string; href: string }
   | { type: 'long'; text: string }
   | { type: 'color'; hex: string }
   | { type: 'icon'; icon: string; color: string }

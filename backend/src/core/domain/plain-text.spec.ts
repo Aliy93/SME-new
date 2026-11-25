@@ -40,6 +40,12 @@ describe('findMarkupField', () => {
     expect(findMarkupField({ entries: ['fine', '<script>x</script>'] })).toBe('entries[1]');
   });
 
+  it('leaves passwords and tokens alone: they are never stored as text or shown', () => {
+    expect(findMarkupField({ username: 'abebe', password: 'p<b>ss' })).toBeNull();
+    expect(findMarkupField({ currentPassword: '<a1', newPassword: '</x>' })).toBeNull();
+    expect(findMarkupField({ password: { note: '<script>' } })).toBe('password.note');
+  });
+
   it('ignores values that are not text', () => {
     expect(findMarkupField({ amount: 250, active: true, note: null })).toBeNull();
   });

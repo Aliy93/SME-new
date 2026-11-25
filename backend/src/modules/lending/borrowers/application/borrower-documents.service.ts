@@ -1,11 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  RETRY_DEADLOCKS,
   TRANSACTION_MANAGER,
   type TransactionManager,
 } from '#core/application/ports/transaction.port.js';
 import type { Principal } from '#core/application/security/principal.js';
 import { dayToIso, formatDay, formatDayEthiopic, today, type Day } from '#modules/lending/domain/business-date.js';
-import { cleanFileName } from '#modules/lending/domain/document-files.js';
 import { MAX_ANSWER_LENGTH } from '#modules/lending/domain/document-kinds.js';
 import {
   parseExpiry,
@@ -28,6 +28,7 @@ import {
   LENDING_LOCKS,
   type LendingLocks,
 } from '#modules/lending/kernel/application/ports/lending-locks.port.js';
+import { StaffAccess } from '#modules/lending/kernel/application/staff-access.js';
 import { StaffNames } from '#modules/lending/kernel/application/staff-names.js';
 import { providerScopeOf } from '#modules/lending/kernel/application/staff-scope.js';
 import {
@@ -76,6 +77,7 @@ export class BorrowerDocuments {
     private readonly settings: LendingSettings,
     private readonly audit: LendingAuditTrail,
     private readonly staffNames: StaffNames,
+    private readonly access: StaffAccess,
   ) {}
 
   // ── Checklists ────────────────────────────────────────────────────────────
@@ -194,7 +196,7 @@ export class BorrowerDocuments {
       }
     } else {
       if (!input.file) throw new ApiError(400, `Upload ${type.name} as a file.`, 'file');
-      stored = await this.files.store(input.file.bytes, kind);
+      stored = await this.files.store(input.file.bytes, kind, input.file.name);
     }
 
     try {
@@ -221,7 +223,7 @@ export class BorrowerDocuments {
           documentTypeId: type.id,
           providerId: type.providerId,
           version: last + 1,
-          fileName: stored && input.file ? cleanFileName(input.file.name) : null,
+          fileName: stored?.fileName ?? null,
           mimeType: stored?.mimeType ?? null,
           sizeBytes: stored?.sizeBytes ?? null,
           sha256: stored?.sha256 ?? null,
@@ -248,7 +250,7 @@ export class BorrowerDocuments {
           },
         });
         return { id: created.id, version: created.version, replacesApproved };
-      });
+      }, RETRY_DEADLOCKS);
     } catch (error) {
       // Nothing points at the file any more; do not leave it on disk.
       if (stored) await this.files.discard(stored.storageName);
@@ -259,11 +261,12 @@ export class BorrowerDocuments {
   // ── Staff: visibility and review ──────────────────────────────────────────
 
   /**
-   * Bank staff see every document. A provider's staff see their own
-   * documents, and the bank's documents of borrowers they deal with — never
-   * another provider's.
+   * Bank staff see every document of their branches' borrowers. A provider's
+   * staff see their own documents, and the bank's documents of borrowers they
+   * deal with — never another provider's.
    */
   async canView(principal: Principal, doc: { borrowerId: string; providerId: string | null }): Promise<boolean> {
+    if (!(await this.access.seesBorrower(principal, doc.borrowerId))) return false;
     const scope = providerScopeOf(principal);
     if (!scope) return true;
     if (doc.providerId) return doc.providerId === scope;
@@ -275,26 +278,37 @@ export class BorrowerDocuments {
     return this.documents.knownToProvider(borrowerId, providerId);
   }
 
-  queue(principal: Principal, filter: Omit<ReviewQueueFilter, 'providerId'>, page: number, pageSize: number) {
-    return this.documents.queue({ ...filter, providerId: providerScopeOf(principal) }, page, pageSize);
+  async queue(
+    principal: Principal,
+    filter: Omit<ReviewQueueFilter, 'providerId' | 'branches'>,
+    page: number,
+    pageSize: number,
+  ) {
+    return this.documents.queue({ ...filter, ...(await this.access.scopeOf(principal)) }, page, pageSize);
   }
 
-  ofBorrower(principal: Principal, borrowerId: string) {
+  async ofBorrower(principal: Principal, borrowerId: string) {
+    await this.access.assertBorrower(principal, borrowerId);
     return this.documents.ofBorrower(borrowerId, providerScopeOf(principal));
   }
 
   async detail(principal: Principal, id: string) {
     const doc = await this.documents.find(id);
     if (!doc || !(await this.canView(principal, doc))) throw new ApiError(404, 'Document not found.');
-    const [type, history, duplicates] = await Promise.all([
+    const [type, history, sameFile, branches] = await Promise.all([
       this.documents.type(doc.documentTypeId),
       this.documents.history(doc.borrowerId, doc.documentTypeId),
       // The same file under another borrower is worth a second look before approving.
       doc.sha256 ? this.documents.sameFileElsewhere(doc.sha256, doc.borrowerId) : Promise.resolve([]),
+      this.access.branchesOf(principal),
     ]);
+    // Of a borrower of another branch a reviewer learns only that there is one.
+    const duplicates = sameFile.filter(
+      (d) => !branches || (d.branchCode !== null && branches.includes(d.branchCode)),
+    );
     const open = doc.status === 'PENDING';
     const scopeNote = open ? reviewerScopeError(providerScopeOf(principal), doc.providerId) : null;
-    return { doc, type, history, duplicates, scopeNote };
+    return { doc, type, history, duplicates, duplicatesElsewhere: sameFile.length - duplicates.length, scopeNote };
   }
 
   async file(principal: Principal, id: string) {
@@ -380,7 +394,7 @@ export class BorrowerDocuments {
           supersededVersions: superseded,
         },
       });
-    });
+    }, RETRY_DEADLOCKS);
 
     void this.notifier.notify({
       phone: doc.borrowerPhone,

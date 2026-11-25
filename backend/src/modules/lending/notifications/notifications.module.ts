@@ -24,6 +24,6 @@ import { NotificationsController } from './presentation/notifications.controller
     { provide: BORROWER_NOTIFIER, useClass: SmsBorrowerNotifier },
     NotificationsUseCases,
   ],
-  exports: [BORROWER_NOTIFIER],
+  exports: [BORROWER_NOTIFIER, NOTIFICATION_LOG],
 })
 export class NotificationsModule {}

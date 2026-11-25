@@ -145,16 +145,27 @@ export class PrismaAuditRecordRepository implements AuditRecordRepository {
     @Inject(AUDIT_CHAIN_KEY) private readonly key: Buffer,
   ) {}
 
-  async append(record: AuditRecord): Promise<void> {
+  append(record: AuditRecord): Promise<void> {
+    return this.extend(record, false);
+  }
+
+  appendLate(record: AuditRecord & { id: string }): Promise<void> {
+    return this.extend(record, true);
+  }
+
+  private async extend(record: AuditRecord, late: boolean): Promise<void> {
     await this.prisma.client.$transaction(async (tx) => {
       await tx.$executeRawUnsafe(CHAIN_LOCK);
+      if (late && (await tx.auditLog.findUnique({ where: { id: record.id! }, select: { id: true } }))) {
+        return;
+      }
       if (!this.backlogSealed) await this.sealPendingIn(tx);
       const prev = await this.tipHash(tx);
       const [next] = await tx.$queryRaw<Array<{ seq: bigint }>>`
         SELECT NEXT VALUE FOR dbo.audit_logs_seq AS seq`;
       const row = {
         ...record,
-        id: randomUUID(),
+        id: record.id ?? randomUUID(),
         seq: next!.seq,
         // Stored with millisecond precision: hash exactly what is persisted.
         occurredAt: new Date(record.occurredAt),

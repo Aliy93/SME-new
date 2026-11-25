@@ -10,17 +10,21 @@ import { makeQueryClient } from '@/shared/data/query-client';
 import { FeatureFlagsProvider } from '@/shared/feature-flags/feature-flags';
 import { ThemeProvider } from '@/shared/theme/theme-provider';
 import { describeError } from '@/shared/errors/error-messages';
+import { CspNonceProvider } from '@/shared/ui/csp-nonce';
 import { TooltipProvider } from '@/shared/ui/menu';
 import { UiSettingsProvider, type UiSettings } from '@/shared/ui/ui-settings';
 import { toast, Toaster } from '@/shared/ui/toaster';
 
-/** Client-side providers: feature flags, UI settings (form surfaces, search), colour mode, server state (TanStack Query), session, tooltips, toasts. */
+/** Client-side providers: CSP nonce, feature flags, UI settings (form surfaces, search), colour mode, server state (TanStack Query), session, tooltips, toasts. */
 export function Providers({
+  nonce,
   featureFlags,
   ui,
   theme,
   children,
 }: Readonly<{
+  /** The request's CSP nonce, for <style> elements rendered on the server. */
+  nonce: string | undefined;
   featureFlags: Readonly<Record<string, boolean>>;
   /** app.config `ui` resolved with the user's preferences (form surfaces, search). */
   ui: UiSettings;
@@ -49,23 +53,25 @@ export function Providers({
   );
 
   return (
-    <FeatureFlagsProvider flags={featureFlags}>
-      <UiSettingsProvider settings={ui}>
-        <ThemeProvider {...theme}>
-          <SessionProvider refetchOnWindowFocus={false} refetchInterval={0}>
-            <QueryClientProvider client={queryClient}>
-              <TooltipProvider>
-                {children}
-                <Toaster />
-                <ClientErrorReporter />
-              </TooltipProvider>
-              {process.env.NODE_ENV === 'development' ? (
-                <ReactQueryDevtools buttonPosition="bottom-right" />
-              ) : null}
-            </QueryClientProvider>
-          </SessionProvider>
-        </ThemeProvider>
-      </UiSettingsProvider>
-    </FeatureFlagsProvider>
+    <CspNonceProvider nonce={nonce}>
+      <FeatureFlagsProvider flags={featureFlags}>
+        <UiSettingsProvider settings={ui}>
+          <ThemeProvider {...theme}>
+            <SessionProvider refetchOnWindowFocus={false} refetchInterval={0}>
+              <QueryClientProvider client={queryClient}>
+                <TooltipProvider>
+                  {children}
+                  <Toaster />
+                  <ClientErrorReporter />
+                </TooltipProvider>
+                {process.env.NODE_ENV === 'development' ? (
+                  <ReactQueryDevtools buttonPosition="bottom-right" />
+                ) : null}
+              </QueryClientProvider>
+            </SessionProvider>
+          </ThemeProvider>
+        </UiSettingsProvider>
+      </FeatureFlagsProvider>
+    </CspNonceProvider>
   );
 }

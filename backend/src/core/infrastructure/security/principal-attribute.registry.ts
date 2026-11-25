@@ -29,4 +29,10 @@ export class PrincipalAttributeRegistry implements PrincipalAttributes {
   scopingKeys(): string[] {
     return this.contributors.flatMap((c) => [...(c.scoping ?? [])]);
   }
+
+  withheld(attributes: Record<string, string | null>, permission: string): boolean {
+    return this.contributors.some(
+      (c) => c.withholds?.includes(permission) && c.scoping?.some((key) => attributes[key]),
+    );
+  }
 }

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '#core/infrastructure/prisma/prisma.service.js';
 import { toCents } from '#modules/lending/domain/money.js';
+import { recordsIn } from '#modules/lending/kernel/infrastructure/staff-scope.where.js';
 import type {
   CatalogueQueries,
   ProductFigures,
@@ -37,19 +38,23 @@ export class PrismaCatalogueQueries implements CatalogueQueries {
     return out;
   }
 
-  async productFigures(productIds: readonly string[]): Promise<Map<string, ProductFigures>> {
+  async productFigures(
+    productIds: readonly string[],
+    branches: readonly string[] | null,
+  ): Promise<Map<string, ProductFigures>> {
     if (!productIds.length) return new Map();
     const ids = [...productIds];
+    const inBranches = recordsIn({ branches });
     const [all, open, waiting] = await Promise.all([
-      this.prisma.db.loan.groupBy({ by: ['productId'], where: { productId: { in: ids } }, _count: { _all: true } }),
+      this.prisma.db.loan.groupBy({ by: ['productId'], where: { productId: { in: ids }, ...inBranches }, _count: { _all: true } }),
       this.prisma.db.loan.groupBy({
         by: ['productId'],
-        where: { productId: { in: ids }, status: { in: ['ACTIVE', 'PENDING_DISBURSEMENT'] } },
+        where: { productId: { in: ids }, status: { in: ['ACTIVE', 'PENDING_DISBURSEMENT'] }, ...inBranches },
         _count: { _all: true },
       }),
       this.prisma.db.loanApplication.groupBy({
         by: ['productId'],
-        where: { productId: { in: ids }, status: 'SUBMITTED' },
+        where: { productId: { in: ids }, status: 'SUBMITTED', ...inBranches },
         _count: { _all: true },
       }),
     ]);

@@ -1,4 +1,5 @@
 import type { Cents } from '#modules/lending/domain/money.js';
+import type { StaffScope } from '#modules/lending/kernel/application/staff-access.js';
 
 export interface DisbursementAttemptRecord {
   id: string;
@@ -51,6 +52,10 @@ export interface DisbursementAttemptRepository {
   }): Promise<DisbursementAttemptRecord>;
   find(id: string): Promise<DisbursementAttemptRecord | null>;
   latestPending(loanId: string): Promise<DisbursementAttemptRecord | null>;
+  /** The payout the bank confirmed, if there is one. */
+  confirmed(loanId: string): Promise<DisbursementAttemptRecord | null>;
+  /** The bank returned a confirmed payout. */
+  markReversed(id: string, input: { reference: string; note: string; resolvedById: string | null }): Promise<void>;
   /** PENDING → SENT; false when another worker claimed it. */
   claim(id: string): Promise<boolean>;
   /** Final outcome (SUCCEEDED or FAILED), with what core banking said. */
@@ -67,7 +72,7 @@ export interface DisbursementAttemptRepository {
   /** Loans with a queued attempt, oldest first. */
   queuedLoanIds(limit: number): Promise<string[]>;
   page(
-    filter: { providerId: string | null; status?: string },
+    filter: StaffScope & { status?: string },
     page: number,
     pageSize: number,
   ): Promise<{ rows: DisbursementQueueRow[]; total: number; counts: Record<string, number> }>;

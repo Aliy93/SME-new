@@ -10,6 +10,8 @@ export interface CoreBankingProfileRecord {
   fetchedAt: Date | null;
   attemptedAt: Date;
   lastError: string | null;
+  /** A fetch is running since then. */
+  startedAt: Date | null;
 }
 
 /**
@@ -26,6 +28,17 @@ export interface BorrowerRepository {
   touchLastSeen(id: string): Promise<BorrowerRecord>;
   setFullName(id: string, fullName: string): Promise<void>;
   setStatus(id: string, status: string): Promise<void>;
+
+  // ── Home branch ───────────────────────────────────────────────────────────
+  /** The branch staff say (null: whatever core banking says next). */
+  setBranch(id: string, branchCode: string | null): Promise<void>;
+  /**
+   * Notes that core banking was asked, and the branch it named if any. A
+   * branch set by staff stays. True when the branch changed.
+   */
+  noteBankBranch(id: string, branchCode: string | null, askedAt: Date): Promise<boolean>;
+  /** Borrowers with accounts and no branch, those not asked about for longest first. */
+  withoutBranch(limit: number): Promise<string[]>;
 
   // ── Phone history ─────────────────────────────────────────────────────────
   phoneEntry(phoneNumber: string): Promise<{ borrowerId: string; isCurrent: boolean } | null>;
@@ -62,7 +75,15 @@ export interface BorrowerRepository {
   movePhones(sourceId: string, targetId: string): Promise<void>;
   updateAfterMerge(
     targetId: string,
-    values: { isNpl: boolean; nplSince: Date | null; status: string; fullName: string | null; firstSeenAt: Date },
+    values: {
+      isNpl: boolean;
+      nplSince: Date | null;
+      status: string;
+      fullName: string | null;
+      firstSeenAt: Date;
+      branchCode: string | null;
+      branchSource: string | null;
+    },
   ): Promise<void>;
   /** Keeps the absorbed row resolvable and frees its number. */
   markMerged(sourceId: string, targetId: string): Promise<void>;
@@ -70,6 +91,12 @@ export interface BorrowerRepository {
 
   // ── Core-banking figures ──────────────────────────────────────────────────
   coreBankingProfile(borrowerId: string): Promise<CoreBankingProfileRecord | null>;
+  /**
+   * Claims the fetch of a borrower's figures: false when another one has been
+   * running since after `abandonedBefore`.
+   */
+  claimProfileFetch(borrowerId: string, now: Date, abandonedBefore: Date): Promise<boolean>;
+  releaseProfileFetch(borrowerId: string): Promise<void>;
   saveCoreBankingProfile(
     borrowerId: string,
     values: {

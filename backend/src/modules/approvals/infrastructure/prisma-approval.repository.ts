@@ -3,7 +3,7 @@ import type { ApprovalRequest as ApprovalRow, Prisma } from '#generated/prisma/c
 import { ConcurrencyError } from '#core/domain/errors/app-error.js';
 import { createPage, type Page } from '#core/domain/pagination.js';
 import { PrismaService } from '#core/infrastructure/prisma/prisma.service.js';
-import type { ApprovalQuery, ApprovalRepository } from '../application/approval.repository.js';
+import type { ApprovalQuery, ApprovalRepository, Confinement } from '../application/approval.repository.js';
 import { ApprovalRequest } from '../domain/approval-request.js';
 import {
   fromJsonColumn,
@@ -13,7 +13,12 @@ import {
 
 type Json = Record<string, unknown> | null;
 
-const toDomain = (r: ApprovalRow): ApprovalRequest =>
+const WITH_SCOPES = { scopes: { select: { entry: true } } } as const;
+
+const inside = (confinement: Confinement): Prisma.ApprovalRequestWhereInput[] =>
+  confinement.map((entries) => ({ scopes: { some: { entry: { in: [...entries] } } } }));
+
+const toDomain = (r: ApprovalRow & { scopes: Array<{ entry: string }> }): ApprovalRequest =>
   ApprovalRequest.reconstitute({
     id: r.id,
     createdAt: r.createdAt,
@@ -37,7 +42,7 @@ const toDomain = (r: ApprovalRow): ApprovalRequest =>
     result: fromJsonColumn<Json>(r.result, null),
     errorCode: r.errorCode,
     correlationId: r.correlationId,
-    scope: r.scope,
+    scopes: r.scopes.map((s) => s.entry),
   });
 
 const json = (v: Json) => toNullableJsonColumn(v);
@@ -71,13 +76,13 @@ export class PrismaApprovalRepository implements ApprovalRepository {
         checkerPermissions: toJsonColumn(s.checkerPermissions),
         expiresAt: s.expiresAt,
         correlationId: s.correlationId,
-        scope: s.scope,
+        scopes: { create: s.scopes.map((entry) => ({ entry })) },
       },
     });
   }
 
   async findById(id: string): Promise<ApprovalRequest | null> {
-    const row = await this.db.approvalRequest.findUnique({ where: { id } });
+    const row = await this.db.approvalRequest.findUnique({ where: { id }, include: WITH_SCOPES });
     return row ? toDomain(row) : null;
   }
 
@@ -120,7 +125,7 @@ export class PrismaApprovalRepository implements ApprovalRepository {
       default:
         break;
     }
-    if (q.scope) and.push({ scope: q.scope });
+    and.push(...inside(q.confinement ?? []));
     if (q.status?.length) and.push({ status: { in: q.status } });
     if (q.action) and.push({ action: q.action });
     if (q.resourceType) and.push({ resourceType: q.resourceType });
@@ -138,6 +143,7 @@ export class PrismaApprovalRepository implements ApprovalRepository {
     const [rows, total] = await Promise.all([
       this.db.approvalRequest.findMany({
         where,
+        include: WITH_SCOPES,
         orderBy: q.box === 'inbox' ? { expiresAt: 'asc' } : { createdAt: 'desc' },
         skip: (q.page - 1) * q.pageSize,
         take: q.pageSize,
@@ -147,7 +153,7 @@ export class PrismaApprovalRepository implements ApprovalRepository {
     return createPage(rows.map(toDomain), total, q);
   }
 
-  countInbox(userId: string, eligibleActions: string[], scope?: string | null): Promise<number> {
+  countInbox(userId: string, eligibleActions: string[], confinement: Confinement = []): Promise<number> {
     if (eligibleActions.length === 0) return Promise.resolve(0);
     return this.db.approvalRequest.count({
       where: {
@@ -155,7 +161,7 @@ export class PrismaApprovalRepository implements ApprovalRepository {
         makerId: { not: userId },
         action: { in: eligibleActions },
         expiresAt: { gt: new Date() },
-        ...(scope ? { scope } : {}),
+        AND: inside(confinement),
       },
     });
   }
@@ -167,6 +173,7 @@ export class PrismaApprovalRepository implements ApprovalRepository {
   async findPendingFor(resourceType: string, resourceId: string): Promise<ApprovalRequest | null> {
     const row = await this.db.approvalRequest.findFirst({
       where: { resourceType, resourceId, status: 'PENDING', expiresAt: { gt: new Date() } },
+      include: WITH_SCOPES,
     });
     return row ? toDomain(row) : null;
   }
@@ -191,6 +198,7 @@ export class PrismaApprovalRepository implements ApprovalRepository {
   async findExpired(now: Date, limit: number): Promise<ApprovalRequest[]> {
     const rows = await this.db.approvalRequest.findMany({
       where: { status: 'PENDING', expiresAt: { lte: now } },
+      include: WITH_SCOPES,
       orderBy: { expiresAt: 'asc' },
       take: limit,
     });
@@ -206,6 +214,7 @@ export class PrismaApprovalRepository implements ApprovalRepository {
   async takeDecidedBefore(cutoff: Date, limit: number): Promise<ApprovalRequest[]> {
     const rows = await this.db.approvalRequest.findMany({
       where: { status: { not: 'PENDING' }, createdAt: { lt: cutoff } },
+      include: WITH_SCOPES,
       orderBy: { createdAt: 'asc' },
       take: limit,
     });

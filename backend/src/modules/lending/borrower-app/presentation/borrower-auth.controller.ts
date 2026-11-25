@@ -23,6 +23,10 @@ import { ApiError } from '#modules/lending/domain/errors.js';
 import { parseEthiopianMobile } from '#modules/lending/domain/format.js';
 import { LendingEnvironment } from '#modules/lending/kernel/application/lending-environment.js';
 import {
+  BORROWER_SESSIONS,
+  type BorrowerSessions,
+} from '#modules/lending/kernel/application/ports/borrower-sessions.port.js';
+import {
   LENDING_RATE_LIMITS,
   type LendingRateLimits,
 } from '#modules/lending/kernel/application/ports/lending-rate-limits.port.js';
@@ -35,6 +39,8 @@ import {
   clientAddress,
   clientMeta,
   enforceLimit,
+  presentedSession,
+  reachSessions,
 } from './borrower-session.guard.js';
 
 /**
@@ -53,6 +59,7 @@ export class BorrowerAuthController extends BaseController {
     private readonly app: BorrowerAppUseCases,
     private readonly environment: LendingEnvironment,
     @Inject(LENDING_RATE_LIMITS) private readonly limits: LendingRateLimits,
+    @Inject(BORROWER_SESSIONS) private readonly sessions: BorrowerSessions,
   ) {
     super();
   }
@@ -77,7 +84,7 @@ export class BorrowerAuthController extends BaseController {
   ): Promise<ApiResult<ApiDto<typeof SignInDto>>> {
     await enforceLimit(this.limits, res, 'sessionExchange', clientAddress());
     const token = body.superAppToken || forwarded || '';
-    const result = await this.signIn.connect(token, clientMeta());
+    const result = await reachSessions(this.signIn.connect(token, clientMeta()));
     changeBorrowerSession(req, result.session);
     return this.ok({ isNew: result.isNew, isTest: false, expiresAt: result.session.expiresAt.toISOString() });
   }
@@ -98,16 +105,19 @@ export class BorrowerAuthController extends BaseController {
     await enforceLimit(this.limits, res, 'testLogin', clientAddress());
     const phone = parseEthiopianMobile(body.phone);
     if (!phone) throw new ApiError(400, 'Enter an Ethiopian mobile number, such as 0911223344.', 'phone');
-    const result = await this.signIn.testLogin(phone, body.fullName?.slice(0, 100) || null, clientMeta());
+    const result = await reachSessions(
+      this.signIn.testLogin(phone, body.fullName?.slice(0, 100) || null, clientMeta()),
+    );
     changeBorrowerSession(req, result.session);
     return this.ok({ isNew: result.isNew, isTest: true, expiresAt: result.session.expiresAt.toISOString() });
   }
 
   @Post('auth/logout')
   @HttpCode(200)
-  @ApiOperation({ summary: 'End the borrower session (the BFF drops its cookie)' })
+  @ApiOperation({ summary: 'End the borrower session, at once (the BFF drops its cookie)' })
   @ApiEnvelope(200, 'Signed out')
-  logout(@Req() req: Request): ApiResult<null> {
+  async logout(@Req() req: Request): Promise<ApiResult<null>> {
+    await reachSessions(this.sessions.end(presentedSession(req)));
     changeBorrowerSession(req, null);
     return this.empty('Signed out.');
   }

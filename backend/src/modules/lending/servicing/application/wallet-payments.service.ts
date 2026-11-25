@@ -1,13 +1,17 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
+  RETRY_DEADLOCKS,
   TRANSACTION_MANAGER,
   type TransactionManager,
 } from '#core/application/ports/transaction.port.js';
-import { today } from '#modules/lending/domain/business-date.js';
+import { today, type Day } from '#modules/lending/domain/business-date.js';
 import { accrue, totalOutstanding, type LoanState } from '#modules/lending/domain/engine.js';
-import { ApiError } from '#modules/lending/domain/errors.js';
+import { ApiError, ReferenceTakenError } from '#modules/lending/domain/errors.js';
 import { lockNames } from '#modules/lending/domain/locks.js';
 import { centsToDecimal, formatMoney, toCents, type Cents } from '#modules/lending/domain/money.js';
+import type { StaffScope } from '#modules/lending/kernel/application/staff-access.js';
+import { normalizeReference } from '#modules/lending/domain/payment-reference.js';
+import { PAYMENT_WINDOW_MINUTES } from '#modules/lending/domain/payment-window.js';
 import { unwrapSuperAppToken } from '#modules/lending/domain/super-app-token.js';
 import { compileTerms, parseTerms } from '#modules/lending/domain/terms.js';
 import type { LendingActor } from '#modules/lending/kernel/application/actor.js';
@@ -40,6 +44,7 @@ import { LoanBook } from './loan-book.service.js';
 import { LOANS, type LoanRepository } from './ports/loan.repository.js';
 import {
   PAYMENT_INTENTS,
+  type PaymentIntentRecord,
   type PaymentIntentRepository,
 } from './ports/payment-intent.repository.js';
 
@@ -73,7 +78,9 @@ const textOf = (value: unknown): string =>
  * payment (capped at today's payoff), the gateway calls back, and the callback
  * — authenticated, signature-verified, amount-checked — applies the repayment
  * exactly once. Money for a loan that can no longer take it is held as an
- * overpayment for refund, never dropped.
+ * overpayment for refund, never dropped. A payment whose confirmation never
+ * came, or came with another amount, is settled by staff from the bank's
+ * reference, on the payment itself (maker–checker), so it cannot be booked twice.
  */
 @Injectable()
 export class WalletPayments {
@@ -122,8 +129,8 @@ export class WalletPayments {
     if (input.amount > quote.payoff) {
       throw new ApiError(400, `The most you can pay today is ${formatMoney(quote.payoff)}.`, 'amount');
     }
-    const timeoutMinutes = (await this.settings.pendingPaymentTimeoutMinutes()) || 30;
-    if (await this.intents.inFlight(input.loanId, new Date(Date.now() - timeoutMinutes * 60_000))) {
+    const windowMs = await this.windowMs();
+    if (await this.intents.inFlight(input.loanId, new Date(Date.now() - windowMs))) {
       throw new ApiError(409, 'A payment for this loan is already waiting for confirmation. Please wait a moment.');
     }
 
@@ -153,7 +160,7 @@ export class WalletPayments {
           actor,
         });
         return posted.repayment.receiptNo;
-      });
+      }, RETRY_DEADLOCKS);
       void this.notifyRepayment(input.loanId, input.amount, receiptNo);
       return { transactionId, status: 'COMPLETED', paymentToken: null, receiptNo, expiresAt: null };
     }
@@ -196,7 +203,7 @@ export class WalletPayments {
         status: 'PENDING',
         paymentToken,
         receiptNo: null,
-        expiresAt: new Date(intent.createdAt.getTime() + timeoutMinutes * 60_000),
+        expiresAt: new Date(intent.createdAt.getTime() + windowMs),
       };
     } catch (error) {
       await this.intents.markFailed(intent.id, error instanceof Error ? error.message : 'Initiation failed.');
@@ -210,14 +217,19 @@ export class WalletPayments {
    * refused while this one is open).
    */
   async pendingPayment(loanId: string): Promise<{ transactionId: string; amount: Cents; expiresAt: Date } | null> {
-    const timeoutMinutes = (await this.settings.pendingPaymentTimeoutMinutes()) || 30;
-    const intent = await this.intents.pendingFor(loanId, new Date(Date.now() - timeoutMinutes * 60_000));
+    const windowMs = await this.windowMs();
+    const intent = await this.intents.pendingFor(loanId, new Date(Date.now() - windowMs));
     if (!intent) return null;
     return {
       transactionId: intent.transactionId,
       amount: intent.amount,
-      expiresAt: new Date(intent.createdAt.getTime() + timeoutMinutes * 60_000),
+      expiresAt: new Date(intent.createdAt.getTime() + windowMs),
     };
+  }
+
+  /** How long a payment is in flight: the server's lock and the borrower's wait are the same. */
+  private async windowMs(): Promise<number> {
+    return ((await this.settings.pendingPaymentTimeoutMinutes()) || PAYMENT_WINDOW_MINUTES) * 60_000;
   }
 
   /** The SMS after a repayment: a receipt with the balance, or the paid-off message. */
@@ -372,10 +384,14 @@ export class WalletPayments {
         reportedCents = null;
       }
       if (reportedCents !== expected) {
+        // Not applied, and not lost: it waits in the settlement queue with what was reported.
         await this.intents.claim(intent.id, {
           status: 'FAILED',
           gatewayReference,
+          failureCode: 'AMOUNT_MISMATCH',
+          reportedAmount: reportedCents,
           failureReason: `Gateway reported ${reported}, expected ${centsToDecimal(expected)}.`,
+          callbackPayload: redact(body),
         });
         await this.rejected(
           'PAYMENT_CALLBACK_AMOUNT_MISMATCH',
@@ -393,6 +409,7 @@ export class WalletPayments {
         status: 'FAILED',
         gatewayReference,
         failureReason: `Gateway status ${status}`,
+        failureCode: 'GATEWAY_FAILED',
         callbackPayload: redact(body),
       });
       return { httpStatus: 200, message: 'Failure recorded.' };
@@ -418,13 +435,18 @@ export class WalletPayments {
           });
           return posted.repayment.receiptNo;
         } catch (error) {
+          // The bank's reference is on a receipt already: the same money, recorded by hand first.
+          if (error instanceof ReferenceTakenError) {
+            this.alreadyRecorded(intent, error);
+            return null;
+          }
           if (error instanceof ApiError && error.status === 409) {
             await this.holdAsCredit(intent.loanId, expected, intent.transactionId);
             return null;
           }
           throw error;
         }
-      });
+      }, RETRY_DEADLOCKS);
     } catch (error) {
       // Rolled back: the intent is still claimable, so the gateway's retry applies it.
       this.logger.error({ err: error, txnRef }, 'Payment callback processing failed');
@@ -434,9 +456,115 @@ export class WalletPayments {
     return { httpStatus: 200, message: 'Payment confirmed.' };
   }
 
-  /** Wallet payments nobody confirmed within the timeout. A late callback is still honoured. */
+  private alreadyRecorded(intent: PaymentIntentRecord, error: ReferenceTakenError): void {
+    this.audit.recordOnCommit({
+      actorId: GATEWAY.id,
+      actorType: 'EXTERNAL',
+      action: 'PAYMENT_ALREADY_RECORDED',
+      entity: 'Loan',
+      entityId: intent.loanId,
+      details: {
+        transactionId: intent.transactionId,
+        amount: centsToDecimal(intent.amount),
+        reference: error.reference,
+        receipt: error.receipt,
+      },
+    });
+  }
+
+  // ── Settlement by staff ───────────────────────────────────────────────────
+
+  /** Wallet payments whose money is not on their loan. Those still in their window are left out. */
+  async unbooked(
+    filter: StaffScope & { status?: string; search?: string; loanId?: string },
+    page: number,
+    pageSize: number,
+  ) {
+    const waitingSince = new Date(Date.now() - (await this.windowMs()));
+    return this.intents.unbooked({ ...filter, waitingSince }, page, pageSize);
+  }
+
+  payment(intentId: string): Promise<PaymentIntentRecord | null> {
+    return this.intents.find(intentId);
+  }
+
+  /** A wallet payment staff may settle from the bank's reference, or why they may not. */
+  async settleable(intentId: string): Promise<PaymentIntentRecord> {
+    const intent = await this.intents.find(intentId);
+    if (!intent || intent.channel !== 'SUPERAPP') throw new ApiError(404, 'Payment not found.');
+    if (intent.status === 'COMPLETED') throw new ApiError(409, 'This payment is already on the loan.');
+    if (intent.status === 'PENDING' && intent.createdAt.getTime() > Date.now() - (await this.windowMs())) {
+      throw new ApiError(409, 'This payment is still waiting for its confirmation. Try again in a few minutes.');
+    }
+    return intent;
+  }
+
+  /**
+   * Books a wallet payment from the bank's reference: the payment is claimed in
+   * the transaction that posts it, so a confirmation that arrives afterwards
+   * finds it done. The amount and the day are what the bank's statement shows.
+   */
+  async settle(
+    intentId: string,
+    input: { reference: string; amount: Cents; valueDay: Day; note: string | null },
+    actor: LendingActor,
+  ): Promise<{ receiptNo: string | null; loanId: string }> {
+    const reference = normalizeReference(input.reference);
+    const result = await this.tx.run(async () => {
+      const intent = await this.settleable(intentId);
+      const settled = await this.intents.settle(intent.id, {
+        gatewayReference: reference,
+        settledById: actor.id,
+        note: input.note,
+      });
+      if (!settled) throw new ApiError(409, 'This payment has just been confirmed by the gateway.');
+      this.audit.recordOnCommit({
+        actorId: actor.id,
+        actorName: actor.name,
+        actorType: actor.type,
+        action: 'PAYMENT_SETTLED_BY_REFERENCE',
+        entity: 'Loan',
+        entityId: intent.loanId,
+        details: {
+          transactionId: intent.transactionId,
+          reference,
+          requested: centsToDecimal(intent.amount),
+          settled: centsToDecimal(input.amount),
+          wasStatus: intent.status,
+          failure: intent.failureCode,
+        },
+      });
+      try {
+        const posted = await this.book.repay({
+          loanId: intent.loanId,
+          amount: input.amount,
+          channel: 'SUPERAPP',
+          paymentIntentId: intent.id,
+          externalReference: reference,
+          note: input.note,
+          valueDay: input.valueDay,
+          actor,
+        });
+        return { receiptNo: posted.repayment.receiptNo, loanId: intent.loanId };
+      } catch (error) {
+        // Same money recorded already, or a date the loan cannot take: nothing changes.
+        if (error instanceof ReferenceTakenError || (error instanceof ApiError && error.field === 'paidOn')) throw error;
+        if (error instanceof ApiError && error.status === 409) {
+          await this.holdAsCredit(intent.loanId, input.amount, intent.transactionId);
+          return { receiptNo: null, loanId: intent.loanId };
+        }
+        throw error;
+      }
+    }, RETRY_DEADLOCKS);
+    if (result.receiptNo) void this.notifyRepayment(result.loanId, input.amount, result.receiptNo);
+    return result;
+  }
+
+  /**
+   * Wallet payments nobody confirmed within the window stop blocking the loan.
+   * They are not written off: a confirmation that arrives later is applied.
+   */
   async expireStale(): Promise<number> {
-    const timeoutMinutes = (await this.settings.pendingPaymentTimeoutMinutes()) || 30;
-    return this.intents.expireBefore(new Date(Date.now() - timeoutMinutes * 60_000));
+    return this.intents.expireBefore(new Date(Date.now() - (await this.windowMs())));
   }
 }

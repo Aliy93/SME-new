@@ -95,6 +95,14 @@ export class PrismaRoleRepository
     return this.findOneWhere({ code: code.trim().toUpperCase() });
   }
 
+  async memberIds(roleId: string): Promise<string[]> {
+    const rows = await this.db.userRole.findMany({
+      where: { roleId, user: { deletedAt: null } },
+      select: { userId: true },
+    });
+    return rows.map((r) => r.userId);
+  }
+
   async listPermissions(): Promise<PermissionDefinition[]> {
     const rows = await this.db.permission.findMany({
       where: { deletedAt: null },

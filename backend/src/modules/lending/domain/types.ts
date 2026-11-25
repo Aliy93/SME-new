@@ -7,6 +7,7 @@ export const LOAN_STATUSES = [
   'PAID_OFF',
   'WRITTEN_OFF',
   'DISBURSEMENT_FAILED',
+  'REVERSED',
 ] as const;
 export type LoanStatus = (typeof LOAN_STATUSES)[number];
 
@@ -23,7 +24,7 @@ export const APPLICATION_STATUSES = [
 ] as const;
 export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
 
-export const DISBURSEMENT_STATUSES = ['PENDING', 'SENT', 'SUCCEEDED', 'FAILED', 'UNKNOWN'] as const;
+export const DISBURSEMENT_STATUSES = ['PENDING', 'SENT', 'SUCCEEDED', 'FAILED', 'UNKNOWN', 'REVERSED'] as const;
 export type DisbursementStatus = (typeof DISBURSEMENT_STATUSES)[number];
 
 export const PAYMENT_INTENT_STATUSES = ['PENDING', 'COMPLETED', 'FAILED', 'EXPIRED'] as const;
@@ -45,6 +46,8 @@ export const JOURNAL_TYPES = [
   'REFUND',
   'TAX_REMITTANCE',
   'ADJUSTMENT',
+  'COLLECTION',
+  'COLLECTION_TRANSFER',
 ] as const;
 export type JournalType = (typeof JOURNAL_TYPES)[number];
 

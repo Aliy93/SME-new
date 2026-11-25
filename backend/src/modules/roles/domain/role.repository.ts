@@ -8,6 +8,8 @@ export interface PermissionDefinition {
 
 export interface RoleRepository extends Repository<Role> {
   findByCode(code: string): Promise<Role | null>;
+  /** The users who hold the role (deleted accounts left out). */
+  memberIds(roleId: string): Promise<string[]>;
   /** The permission catalogue (all assignable permission codes). */
   listPermissions(): Promise<PermissionDefinition[]>;
 }

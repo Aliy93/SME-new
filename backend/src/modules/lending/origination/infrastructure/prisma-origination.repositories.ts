@@ -3,6 +3,8 @@ import type { Prisma } from '#generated/prisma/client.js';
 import { PrismaService } from '#core/infrastructure/prisma/prisma.service.js';
 import { normalizePhone } from '#modules/lending/domain/format.js';
 import { centsToDecimal, toCents, type Cents } from '#modules/lending/domain/money.js';
+import type { StaffScope } from '#modules/lending/kernel/application/staff-access.js';
+import { recordsIn } from '#modules/lending/kernel/infrastructure/staff-scope.where.js';
 import type {
   ApplicationRecord,
   ApplicationRepository,
@@ -184,6 +186,30 @@ export class PrismaDisbursementAttemptRepository implements DisbursementAttemptR
     return row ? toAttempt(row) : null;
   }
 
+  async confirmed(loanId: string): Promise<DisbursementAttemptRecord | null> {
+    const row = await this.db.disbursementAttempt.findFirst({
+      where: { loanId, status: 'SUCCEEDED' },
+      orderBy: { attemptNo: 'desc' },
+    });
+    return row ? toAttempt(row) : null;
+  }
+
+  async markReversed(
+    id: string,
+    input: { reference: string; note: string; resolvedById: string | null },
+  ): Promise<void> {
+    await this.db.disbursementAttempt.update({
+      where: { id },
+      data: {
+        status: 'REVERSED',
+        returnReference: input.reference.slice(0, 100),
+        returnedAt: new Date(),
+        resolutionNote: input.note.slice(0, 1000),
+        resolvedById: input.resolvedById,
+      },
+    });
+  }
+
   async claim(id: string): Promise<boolean> {
     const claim = await this.db.disbursementAttempt.updateMany({
       where: { id, status: 'PENDING' },
@@ -242,8 +268,8 @@ export class PrismaDisbursementAttemptRepository implements DisbursementAttemptR
     return rows.map((r) => r.loanId);
   }
 
-  async page(filter: { providerId: string | null; status?: string }, page: number, pageSize: number) {
-    const scope = filter.providerId ? { loan: { providerId: filter.providerId } } : {};
+  async page(filter: StaffScope & { status?: string }, page: number, pageSize: number) {
+    const scope = { loan: recordsIn(filter) };
     const where = { ...scope, ...(filter.status ? { status: filter.status } : {}) };
     const [rows, total, counts] = await Promise.all([
       this.db.disbursementAttempt.findMany({
@@ -340,12 +366,12 @@ export class PrismaOriginationQueries implements OriginationQueries {
   }
 
   async applications(
-    filter: { providerId: string | null; status?: string; search?: string; borrowerId?: string },
+    filter: StaffScope & { status?: string; search?: string; borrowerId?: string },
     page: number,
     pageSize: number,
   ) {
     const where: Prisma.LoanApplicationWhereInput = {
-      ...(filter.providerId ? { providerId: filter.providerId } : {}),
+      ...recordsIn(filter),
       ...(filter.borrowerId ? { borrowerId: filter.borrowerId } : {}),
       ...(filter.status ? { status: filter.status } : {}),
     };

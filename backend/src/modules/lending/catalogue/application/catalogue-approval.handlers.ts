@@ -31,7 +31,7 @@ import {
   LENDING_DIRECTORY,
   type LendingDirectory,
 } from '#modules/lending/kernel/application/ports/lending-directory.port.js';
-import { assertProviderAccess } from '#modules/lending/kernel/application/staff-scope.js';
+import { assertWholeProvider } from '#modules/lending/kernel/application/staff-scope.js';
 import type { DocumentTypeChanges, DocumentTypeDetails } from '../domain/document-type.entity.js';
 import type { ProductDefinition } from '../domain/product.entity.js';
 import type { ProviderDetails } from '../domain/provider.entity.js';
@@ -182,7 +182,7 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
       mandatory: true,
       scope: (p) => Promise.resolve({ providerId: p.id }),
       describe: async ({ id, version, ...p }, maker) => {
-        assertProviderAccess(maker, id, 'Provider');
+        assertWholeProvider(maker, id, 'Provider');
         const provider = await this.providers.find(id);
         const before = asValues(provider.details());
         await this.providers.applyChanges(provider, version, p, maker.userId);
@@ -228,7 +228,7 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
       mandatory: true,
       scope: (p) => Promise.resolve({ providerId: p.providerId }),
       describe: async (p, maker) => {
-        assertProviderAccess(maker, p.providerId, 'Provider');
+        assertWholeProvider(maker, p.providerId, 'Provider');
         const provider = await this.providers.find(p.providerId);
         const content = p.content.trim();
         if (content.length < 20) throw new ApiError(400, 'Terms must be at least a sentence long.', 'content');
@@ -277,7 +277,7 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
   }
 
   private productScope(principal: Principal, providerId: string) {
-    assertProviderAccess(principal, providerId, 'Provider');
+    assertWholeProvider(principal, providerId, 'Provider');
     return Promise.resolve({ providerId });
   }
 
@@ -315,7 +315,7 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
       scope: (p, maker) => this.productScope(maker, p.providerId),
       describe: async ({ id, version, ...p }, maker) => {
         const product = await this.products.find(id);
-        assertProviderAccess(maker, product.providerId, 'Product');
+        assertWholeProvider(maker, product.providerId, 'Product');
         const before = asValues(product.definition());
         await this.products.applyChanges(product, version, p, maker.userId);
         return { resourceId: id, summary: `Update product ${product.name}`, before, after: asValues(product.definition()) };
@@ -362,7 +362,7 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
       scope: async (p, maker) => this.productScope(maker, (await this.products.find(p.id)).providerId),
       describe: async (p, maker) => {
         const product = await this.products.find(p.id);
-        assertProviderAccess(maker, product.providerId, 'Product');
+        assertWholeProvider(maker, product.providerId, 'Product');
         return {
           resourceId: p.id,
           summary: `${p.status === 'ACTIVE' ? 'Activate' : 'Deactivate'} product ${product.name}`,
@@ -411,7 +411,7 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
       scope: async (p, maker) => this.productScope(maker, (await this.products.find(p.id)).providerId),
       describe: async (p, maker) => {
         const product = await this.products.find(p.id);
-        assertProviderAccess(maker, product.providerId, 'Product');
+        assertWholeProvider(maker, product.providerId, 'Product');
         const before = { tiers: product.tiers.map((t) => ({ ...t })) };
         await this.products.checkTiers(p.id, p.tiers);
         return {

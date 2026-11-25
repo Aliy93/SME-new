@@ -3,6 +3,7 @@
 import { FileText, UploadCloud, X } from 'lucide-react';
 import { useId, useRef, useState, type DragEvent } from 'react';
 import { cn } from '@/shared/lib/cn';
+import { hasHiddenExtension } from '@/shared/lib/file-names';
 import { formatBytes } from '@/shared/lib/format';
 import { Button } from './button';
 
@@ -13,12 +14,14 @@ export interface FileUploadLabels {
   remove: string;
   tooLarge: (name: string, max: string) => string;
   badType: (name: string) => string;
+  /** A name hiding a script or executable extension ("invoice.php.jpg"). */
+  badName: (name: string) => string;
   tooMany: (max: number) => string;
 }
 
 /**
  * Drag-and-drop file area (keyboard accessible via the browse button).
- * Validates type, size and count on the client; the server must validate again.
+ * Validates type, name, size and count on the client; the server must validate again.
  */
 export function FileUpload({
   value,
@@ -61,6 +64,7 @@ export function FileUpload({
     const accepted: File[] = [];
     for (const file of Array.from(incoming)) {
       if (!accepts(file)) problems.push(labels.badType(file.name));
+      else if (hasHiddenExtension(file.name)) problems.push(labels.badName(file.name));
       else if (file.size > maxSizeBytes)
         problems.push(labels.tooLarge(file.name, formatBytes(maxSizeBytes)));
       else accepted.push(file);

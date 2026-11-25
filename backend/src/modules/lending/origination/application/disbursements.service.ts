@@ -18,7 +18,8 @@ import {
   LENDING_DIRECTORY,
   type LendingDirectory,
 } from '#modules/lending/kernel/application/ports/lending-directory.port.js';
-import { assertProviderAccess, providerScopeOf } from '#modules/lending/kernel/application/staff-scope.js';
+import { StaffAccess } from '#modules/lending/kernel/application/staff-access.js';
+import { isConfined } from '#modules/lending/kernel/application/staff-scope.js';
 import { LOANS, type LoanRepository } from '#modules/lending/servicing/application/ports/loan.repository.js';
 import {
   DISBURSEMENT_ATTEMPTS,
@@ -57,6 +58,7 @@ export class Disbursements {
     private readonly origination: LoanOrigination,
     private readonly settings: LendingSettings,
     private readonly audit: LendingAuditTrail,
+    private readonly access: StaffAccess,
   ) {}
 
   async execute(loanId: string, actor: LendingActor = SYSTEM_ACTOR): Promise<DisbursementRunStatus> {
@@ -165,7 +167,7 @@ export class Disbursements {
 
   /** Platform staff run the queue by hand (audited). */
   async runQueueAs(principal: Principal): Promise<QueueRunResult> {
-    if (providerScopeOf(principal)) throw new ApiError(403, 'Only platform staff can run the disbursement queue.');
+    if (isConfined(principal)) throw new ApiError(403, 'Only platform staff can run the disbursement queue.');
     const result = await this.processQueue();
     await this.audit.record({
       actorId: principal.userId,
@@ -176,8 +178,8 @@ export class Disbursements {
     return result;
   }
 
-  list(principal: Principal, status: string | undefined, page: number, pageSize: number) {
-    return this.attempts.page({ providerId: providerScopeOf(principal), status }, page, pageSize);
+  async list(principal: Principal, status: string | undefined, page: number, pageSize: number) {
+    return this.attempts.page({ ...(await this.access.scopeOf(principal)), status }, page, pageSize);
   }
 
   /** An attempt whose outcome core banking left in doubt, for a resolution request. */
@@ -185,7 +187,7 @@ export class Disbursements {
     const attempt = await this.attempts.find(attemptId);
     const loan = attempt ? await this.loans.find(attempt.loanId) : null;
     if (!attempt || !loan) throw new ApiError(404, 'Disbursement not found.');
-    assertProviderAccess(principal, loan.providerId, 'Disbursement');
+    await this.access.assertRecord(principal, loan, 'Disbursement');
     if (!['UNKNOWN', 'SENT'].includes(attempt.status)) {
       throw new ApiError(409, 'Only a disbursement with an unknown outcome needs resolving.');
     }
@@ -215,5 +217,41 @@ export class Disbursements {
 
   find(attemptId: string) {
     return this.attempts.find(attemptId);
+  }
+
+  // ── A payout the bank returned ────────────────────────────────────────────
+
+  /** A loan whose confirmed payout may be reversed, for a request; with the attempt that paid it. */
+  async reversible(principal: Principal, loanId: string) {
+    const loan = await this.loans.find(loanId);
+    if (!loan) throw new ApiError(404, 'Loan not found.');
+    await this.access.assertRecord(principal, loan, 'Loan');
+    const problem = await this.origination.payoutReversalProblem(loan);
+    if (problem) throw new ApiError(409, problem);
+    return { loan, attempt: await this.attempts.confirmed(loanId) };
+  }
+
+  confirmedPayout(loanId: string) {
+    return this.attempts.confirmed(loanId);
+  }
+
+  async reversePayout(
+    loanId: string,
+    input: { reference: string; reason: string },
+    actor: LendingActor,
+  ): Promise<string | null> {
+    const { loan, journalNo } = await this.origination.reversePayout(loanId, input, actor);
+    const phone = (await this.directory.loan(loanId))?.borrowerPhone;
+    if (phone) {
+      // The same words as a payout the bank refused: it did not arrive, and nothing is owed.
+      void this.notifier.notify({
+        phone,
+        template: 'DISBURSEMENT_FAILED',
+        vars: { loanNumber: loan.loanNumber, account: loan.disbursementAccount },
+        entity: 'Loan',
+        entityId: loanId,
+      });
+    }
+    return journalNo;
   }
 }

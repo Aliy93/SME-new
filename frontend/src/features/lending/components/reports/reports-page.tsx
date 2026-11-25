@@ -14,6 +14,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/shared/ui/menu';
 import { PageHeader } from '@/shared/ui/page-header';
 import { StatStrip } from '@/shared/ui/stat-strip';
 import { useMoney } from '../../hooks/use-money';
+import { useMyScope } from '../../hooks/use-my-scope';
 import {
   useReportAging,
   useReportBorrowerAging,
@@ -31,7 +32,7 @@ import { useUrlState, type UrlState } from '../../hooks/use-url-state';
 import { isoToday, percentOf } from '../../lib/format';
 import { BorrowerCell } from '../shared/borrower-cell';
 import { DateRangeFilter, rangeOf } from '../shared/date-range-filter';
-import { DownloadButton } from '../shared/download-button';
+import { ExportMenu } from '../shared/export-menu';
 import { FilterSelect } from '../shared/filter-select';
 import { LendingStatus } from '../shared/lending-status';
 import { LendingTable } from '../shared/lending-table';
@@ -40,17 +41,18 @@ import { QueryError } from '../shared/query-error';
 import { Section } from '../shared/section';
 import { NBE_CLASSES, NON_PERFORMING } from './nbe';
 
+/** `fund`: drawn from a provider's accounts, which have no branches. */
 const TABS = [
   { key: 'overview', ranged: true },
   { key: 'portfolio', ranged: false },
   { key: 'aging', ranged: false },
   { key: 'collections', ranged: true },
-  { key: 'income', ranged: true },
+  { key: 'income', ranged: true, fund: true },
   { key: 'disbursements', ranged: true },
-  { key: 'funds', ranged: true },
+  { key: 'funds', ranged: true, fund: true },
   { key: 'products', ranged: false },
   { key: 'regulatory', ranged: true },
-] as const;
+] as const satisfies ReadonlyArray<{ key: string; ranged: boolean; fund?: boolean }>;
 
 type Scope = {
   providerId: string;
@@ -64,7 +66,9 @@ export function ReportsPage() {
   const tf = useTranslations('lending.fields');
   const url = useUrlState();
   const providers = useReportProviders();
-  const tab = TABS.find((x) => x.key === url.get('tab')) ?? TABS[0];
+  const someBranches = !!useMyScope().data?.units.length;
+  const tabs = TABS.filter((x) => !(someBranches && 'fund' in x));
+  const tab = tabs.find((x) => x.key === url.get('tab')) ?? TABS[0];
   const defaults = { from: isoToday(-30), to: isoToday() };
   const scope: Scope = { providerId: url.get('providerId'), ...rangeOf(url, defaults) };
 
@@ -94,7 +98,7 @@ export function ReportsPage() {
         }
       >
         <TabsList className="mb-4 overflow-x-auto">
-          {TABS.map((x) => (
+          {tabs.map((x) => (
             <TabsTrigger key={x.key} value={x.key}>
               {t(`tabs.${x.key}`)}
             </TabsTrigger>
@@ -126,13 +130,13 @@ function Export({
 }: Readonly<{ report: string; scope: Scope; extra?: Record<string, string> }>) {
   const t = useTranslations('lending.reports');
   return (
-    <DownloadButton
+    <ExportMenu
       path="/reports/export"
       query={{ report, ...scope, ...extra }}
-      fallbackName={`${report}.csv`}
+      fallbackName={`${report}`}
     >
       {t(`exports.${report}`)}
-    </DownloadButton>
+    </ExportMenu>
   );
 }
 

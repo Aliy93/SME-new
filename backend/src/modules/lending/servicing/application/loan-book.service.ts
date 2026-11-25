@@ -1,22 +1,36 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  RETRY_DEADLOCKS,
   TRANSACTION_MANAGER,
   type TransactionManager,
 } from '#core/application/ports/transaction.port.js';
-import { today, type Day } from '#modules/lending/domain/business-date.js';
+import {
+  backdatePayment,
+  BackdatingError,
+  chargeAgain,
+  earliestValueDay,
+  isNothing,
+  replayLoan,
+  type GiveBack,
+  type LoanEvent,
+} from '#modules/lending/domain/backdating.js';
+import { setAsideLines } from '#modules/lending/domain/accounting/collections.js';
+import { dayFromInstant, dayToIso, today, type Day } from '#modules/lending/domain/business-date.js';
 import {
   accrue,
   applyPayment,
   repaymentBehavior,
   reversePayment,
+  totalOutstanding,
   writeOff,
   type LoanState,
   type PaymentAllocation,
   type WriteOffAmounts,
 } from '#modules/lending/domain/engine.js';
-import { ApiError } from '#modules/lending/domain/errors.js';
+import { ApiError, ReferenceTakenError } from '#modules/lending/domain/errors.js';
 import { lockNames } from '#modules/lending/domain/locks.js';
 import { centsToDecimal, type Cents } from '#modules/lending/domain/money.js';
+import { normalizeReference } from '#modules/lending/domain/payment-reference.js';
 import { compileTerms, parseTerms } from '#modules/lending/domain/terms.js';
 import { SYSTEM_ACTOR, type LendingActor } from '#modules/lending/kernel/application/actor.js';
 import { LendingAuditTrail } from '#modules/lending/kernel/application/lending-audit-trail.js';
@@ -61,8 +75,36 @@ export interface RepaymentInput {
   channel: 'SUPERAPP' | 'MANUAL' | 'TEST';
   paymentIntentId?: string | null;
   externalReference?: string | null;
+  /** Manual receipts: how the money came in, and the maker's note. */
+  paymentSource?: string | null;
+  note?: string | null;
   actor: LendingActor;
+  /** The day the money was paid (default today). Earlier than today, the charges since are given back. */
   valueDay?: Day;
+}
+
+/** The journal that sets aside the income a receipt collected. */
+const setAsideKey = (receiptNo: string): string => `COLLECTED:${receiptNo}`;
+
+/** A loan's history in the order it happened, for working it out again. */
+export function eventsOf(history: readonly RepaymentRecord[]): LoanEvent[] {
+  const events: Array<{ day: Day; at: number; event: LoanEvent }> = [];
+  for (const r of history) {
+    events.push({
+      day: r.valueDay,
+      at: r.receivedAt.getTime(),
+      event: { kind: 'PAYMENT', day: r.valueDay, amount: r.amount },
+    });
+    if (r.status === 'REVERSED' && r.reversedAt) {
+      const day = dayFromInstant(r.reversedAt);
+      events.push({
+        day,
+        at: r.reversedAt.getTime(),
+        event: { kind: 'REVERSAL', day, allocation: r.allocation, giveBack: r.giveBack },
+      });
+    }
+  }
+  return events.sort((a, b) => a.day - b.day || a.at - b.at).map((e) => e.event);
 }
 
 /**
@@ -157,7 +199,7 @@ export class LoanBook {
       }
       await this.loans.saveState(loan, before, result.state);
       return { loanId, state: result.state, interest: result.interest, penalty: result.penalty, tax, journalNo };
-    });
+    }, RETRY_DEADLOCKS);
   }
 
   /**
@@ -221,35 +263,71 @@ export class LoanBook {
       if (!Number.isSafeInteger(input.amount) || input.amount <= 0) {
         throw new ApiError(400, 'Repayment amount must be positive.');
       }
-      const valueDay = input.valueDay ?? today();
+      const postingDay = today();
+      const valueDay = input.valueDay ?? postingDay;
+      if (valueDay > postingDay) throw new ApiError(400, 'A payment cannot be dated in the future.', 'paidOn');
       await this.locks.acquire(lockNames.loan(input.loanId));
       const header = await this.find(input.loanId);
+      // One reference is one sum of money, whichever channel recorded it first:
+      // asked before anything else, so a late confirmation of money already
+      // recorded by hand is recognised even when it paid the loan off.
+      const reference = normalizeReference(input.externalReference);
+      if (reference) {
+        await this.locks.acquire(lockNames.reference(reference));
+        const clash = await this.repayments.referenceClash(header.providerId, reference, input.paymentIntentId);
+        if (clash) throw new ReferenceTakenError(reference, clash);
+      }
       if (header.status !== 'ACTIVE') {
         throw new ApiError(
           409,
           `Loan ${header.loanNumber} is ${header.status.toLowerCase().replace(/_/g, ' ')} and cannot take a repayment.`,
         );
       }
-      // A teller or bank reference identifies one receipt.
-      if (input.channel === 'MANUAL' && input.externalReference) {
-        const clash = await this.repayments.manualReferenceClash(header.providerId, input.externalReference);
-        if (clash) {
-          throw new ApiError(409, `Reference ${input.externalReference} was already posted as ${clash}.`);
-        }
-      }
-      // Charge everything owed to the value date first.
-      await this.accrue(input.loanId, valueDay, input.actor);
-      const loan = await this.find(input.loanId);
-      const before = stateOf(loan);
-      const { state: after, allocation } = applyPayment(before, input.amount);
-      const receiptNo = await this.numbers.next('receipt');
 
+      let loan = header;
+      let before = stateOf(header);
+      let after: LoanState;
+      let allocation: PaymentAllocation;
+      let giveBack: GiveBack | null = null;
+      if (valueDay < before.accruedThrough) {
+        ({ after, allocation, giveBack } = await this.backdate(loan, before, valueDay, input.amount));
+      } else {
+        // Charge everything owed to the value date first.
+        await this.accrue(input.loanId, valueDay, input.actor);
+        loan = await this.find(input.loanId);
+        before = stateOf(loan);
+        ({ state: after, allocation } = applyPayment(before, input.amount));
+      }
+      const receiptNo = await this.numbers.next('receipt');
+      const dated = valueDay < postingDay ? `, paid on ${dayToIso(valueDay)}` : '';
+
+      // Posted today, whatever the value date: past days stay as they were reported.
+      const giveBackJournal =
+        giveBack && !isNothing(giveBack)
+          ? await this.ledger.post({
+              providerId: loan.providerId,
+              loanId: loan.id,
+              businessDay: postingDay,
+              type: 'ADJUSTMENT',
+              description: `Charges given back on ${loan.loanNumber} for ${receiptNo}${dated}`,
+              idempotencyKey: `GIVE_BACK:${receiptNo}`,
+              createdById: input.actor.id,
+              lines: [
+                { account: 'INTEREST_INCOME', debit: giveBack.interest, memo: 'Charged after the payment date' },
+                { account: 'INTEREST_RECEIVABLE', credit: giveBack.interest },
+                { account: 'PENALTY_INCOME', debit: giveBack.penalty, memo: 'Charged after the payment date' },
+                { account: 'PENALTY_RECEIVABLE', credit: giveBack.penalty },
+                { account: 'TAX_PAYABLE', debit: giveBack.tax, memo: 'Tax on those charges' },
+                { account: 'TAX_RECEIVABLE', credit: giveBack.tax },
+              ],
+            })
+          : null;
       const journal = await this.ledger.post({
         providerId: loan.providerId,
         loanId: loan.id,
-        businessDay: valueDay,
+        businessDay: postingDay,
         type: 'REPAYMENT',
-        description: `Repayment ${receiptNo} on ${loan.loanNumber}`,
+        description: `Repayment ${receiptNo} on ${loan.loanNumber}${dated}`,
         idempotencyKey: input.paymentIntentId ? `REPAYMENT:INTENT:${input.paymentIntentId}` : `REPAYMENT:${receiptNo}`,
         createdById: input.actor.id,
         lines: [
@@ -262,6 +340,19 @@ export class LoanBook {
           { account: 'BORROWER_CREDITS', credit: allocation.excess, memo: 'Overpayment' },
         ],
       });
+      const setAside = setAsideLines(allocation);
+      if (setAside) {
+        await this.ledger.post({
+          providerId: loan.providerId,
+          loanId: loan.id,
+          businessDay: postingDay,
+          type: 'COLLECTION',
+          description: `Income collected by ${receiptNo} on ${loan.loanNumber}`,
+          idempotencyKey: setAsideKey(receiptNo),
+          createdById: input.actor.id,
+          lines: setAside,
+        });
+      }
       const repayment = await this.repayments.create({
         receiptNo,
         loanId: loan.id,
@@ -270,8 +361,12 @@ export class LoanBook {
         channel: input.channel,
         paymentIntentId: input.paymentIntentId ?? null,
         externalReference: input.externalReference ?? null,
+        paymentSource: input.paymentSource ?? null,
+        note: input.note ?? null,
         allocation,
         journalId: journal.id,
+        giveBack: giveBackJournal ? giveBack : null,
+        giveBackJournalId: giveBackJournal?.id ?? null,
         createdById: input.actor.type === 'ADMIN' ? input.actor.id : null,
       });
       await this.loans.saveState(
@@ -288,6 +383,9 @@ export class LoanBook {
         loanNumber: loan.loanNumber,
         amount: centsToDecimal(input.amount),
         channel: input.channel,
+        ...(reference ? { reference } : {}),
+        ...(valueDay < postingDay ? { paidOn: dayToIso(valueDay) } : {}),
+        ...(giveBackJournal ? { giveBack, giveBackJournalNo: giveBackJournal.journalNo } : {}),
         allocation: {
           penalty: allocation.penalty,
           fee: allocation.fee,
@@ -299,7 +397,55 @@ export class LoanBook {
         paidOff: after.status === 'PAID_OFF',
       });
       return { repayment, allocation, state: after, loan };
-    });
+    }, RETRY_DEADLOCKS);
+  }
+
+  /** A payment dated before the loan was last accrued, worked out as if recorded on its own day. */
+  private async backdate(loan: LoanRecord, before: LoanState, valueDay: Day, amount: Cents) {
+    const history = await this.repayments.forLoan(loan.id);
+    try {
+      return backdatePayment(before, compileTerms(parseTerms(loan.terms)), eventsOf(history), valueDay, amount);
+    } catch (error) {
+      if (error instanceof BackdatingError) throw new ApiError(409, error.message, 'paidOn');
+      throw error;
+    }
+  }
+
+  /** Throws when the reference is already on a receipt (asked before a request is sent for approval). */
+  async assertReferenceFree(providerId: string, reference: string): Promise<void> {
+    const key = normalizeReference(reference);
+    const clash = key ? await this.repayments.referenceClash(providerId, key) : null;
+    if (clash) throw new ReferenceTakenError(key, clash);
+  }
+
+  /** What a payment made on an earlier day would give back, for the checker. Null when it cannot be back-dated. */
+  async previewGiveBack(loanId: string, amount: Cents, valueDay: Day): Promise<GiveBack | null> {
+    const loan = await this.find(loanId);
+    if (loan.status !== 'ACTIVE') return null;
+    const before = stateOf(loan);
+    if (valueDay >= before.accruedThrough) return null;
+    try {
+      return (await this.backdate(loan, before, valueDay, amount)).giveBack;
+    } catch {
+      return null;
+    }
+  }
+
+  /** What a loan owed at the start of an earlier day, for the form that records a payment made then. */
+  async owedOn(loanId: string, day: Day): Promise<{ owed: Cents; earliest: Day }> {
+    const loan = await this.find(loanId);
+    const state = stateOf(loan);
+    const terms = compileTerms(parseTerms(loan.terms));
+    const events = eventsOf(await this.repayments.forLoan(loan.id));
+    const earliest = earliestValueDay(state, events);
+    if (day < earliest) {
+      throw new ApiError(409, `The earliest date a payment on this loan can carry is ${dayToIso(earliest)}.`, 'paidOn');
+    }
+    const then =
+      day < state.accruedThrough
+        ? replayLoan(terms, state.disbursementDay, events, day)
+        : accrue(state, terms, day).state;
+    return { owed: totalOutstanding(then), earliest };
   }
 
   async findRepayment(id: string): Promise<RepaymentRecord> {
@@ -323,6 +469,27 @@ export class LoanBook {
       } catch (error) {
         throw new ApiError(409, error instanceof Error ? error.message : 'The repayment cannot be reversed.');
       }
+      // The payment was not one: the charges given back with it are owed again.
+      if (repayment.giveBack && repayment.giveBackJournalId) {
+        after = chargeAgain(after, repayment.giveBack);
+        await this.ledger.reverse(repayment.giveBackJournalId, {
+          businessDay: Math.max(today(), repayment.valueDay),
+          description: `Charges of ${repayment.receiptNo} owed again: ${reason}`.slice(0, 500),
+          createdById: actor.id,
+          idempotencyKey: `REVERSAL:GIVE_BACK:${repayment.id}`,
+        });
+      }
+      // The income it collected was not collected either. Receipts from before
+      // the transfer register have none set aside.
+      const setAside = await this.ledger.find(setAsideKey(repayment.receiptNo));
+      if (setAside) {
+        await this.ledger.reverse(setAside, {
+          businessDay: Math.max(today(), repayment.valueDay),
+          description: `Income of ${repayment.receiptNo} not collected: ${reason}`.slice(0, 500),
+          createdById: actor.id,
+          idempotencyKey: `REVERSAL:${setAsideKey(repayment.receiptNo)}`,
+        });
+      }
       const journal = await this.ledger.reverse(repayment.journalId, {
         businessDay: Math.max(today(), repayment.valueDay),
         description: `Reversal of ${repayment.receiptNo}: ${reason}`.slice(0, 500),
@@ -343,7 +510,7 @@ export class LoanBook {
         reason,
       });
       return { journal };
-    });
+    }, RETRY_DEADLOCKS);
   }
 
   // ── Write-off and refunds ─────────────────────────────────────────────────
@@ -392,7 +559,7 @@ export class LoanBook {
         amounts,
       });
       return { journal, amounts };
-    });
+    }, RETRY_DEADLOCKS);
   }
 
   /** Pays an overpayment back out of the provider's cash. */
@@ -424,6 +591,6 @@ export class LoanBook {
         journalNo: journal.journalNo,
       });
       return journal;
-    });
+    }, RETRY_DEADLOCKS);
   }
 }

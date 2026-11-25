@@ -10,6 +10,8 @@ import {
 } from '#modules/lending/domain/business-date.js';
 import { normalizePhone } from '#modules/lending/domain/format.js';
 import { toCents } from '#modules/lending/domain/money.js';
+import type { StaffScope } from '#modules/lending/kernel/application/staff-access.js';
+import { recordsIn } from '#modules/lending/kernel/infrastructure/staff-scope.where.js';
 import type { RepaymentRecord } from '../application/ports/repayment.repository.js';
 import type {
   LoanContext,
@@ -44,7 +46,7 @@ export class PrismaServicingQueries implements ServicingQueries {
 
   async loans(filter: LoanFilter, page: number, pageSize: number) {
     const where: Prisma.LoanWhereInput = {
-      ...(filter.providerId ? { providerId: filter.providerId } : {}),
+      ...recordsIn(filter),
       ...(filter.borrowerId ? { borrowerId: filter.borrowerId } : {}),
       ...(filter.status ? { status: filter.status } : {}),
       ...(filter.overdue ? { daysPastDue: { gt: 0 }, status: 'ACTIVE' } : {}),
@@ -61,7 +63,7 @@ export class PrismaServicingQueries implements ServicingQueries {
       this.db.loan.findMany({
         where,
         include: {
-          borrower: { select: { id: true, phoneNumber: true, fullName: true } },
+          borrower: { select: { id: true, phoneNumber: true, fullName: true, branchCode: true } },
           product: { select: { name: true } },
           provider: { select: { name: true } },
         },
@@ -103,7 +105,7 @@ export class PrismaServicingQueries implements ServicingQueries {
       include: {
         product: { select: { name: true } },
         provider: { select: { name: true } },
-        borrower: { select: { id: true, phoneNumber: true, fullName: true, isNpl: true } },
+        borrower: { select: { id: true, phoneNumber: true, fullName: true, isNpl: true, branchCode: true } },
         application: { select: { id: true, applicationNo: true } },
         repayments: { orderBy: { receivedAt: 'desc' }, select: { id: true } },
         disbursements: { orderBy: { attemptNo: 'desc' } },
@@ -155,11 +157,11 @@ export class PrismaServicingQueries implements ServicingQueries {
   }
 
   async repayments(
-    filter: { providerId: string | null; from: Day; to: Day; channel?: string; status?: string },
+    filter: StaffScope & { from: Day; to: Day; channel?: string; status?: string },
     page: number,
     pageSize: number,
   ) {
-    const scope = filter.providerId ? { loan: { providerId: filter.providerId } } : {};
+    const scope = { loan: recordsIn(filter) };
     const where: Prisma.RepaymentWhereInput = {
       valueDate: { gte: dateFromDay(filter.from), lte: dateFromDay(filter.to) },
       ...scope,

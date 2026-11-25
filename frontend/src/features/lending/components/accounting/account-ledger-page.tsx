@@ -11,7 +11,7 @@ import { useAccountLedger } from '../../hooks/use-accounting';
 import { useUrlState } from '../../hooks/use-url-state';
 import { isoToday } from '../../lib/format';
 import { DateRangeFilter, rangeOf } from '../shared/date-range-filter';
-import { DownloadButton } from '../shared/download-button';
+import { ExportMenu } from '../shared/export-menu';
 import { Money } from '../shared/money';
 import { QueryError } from '../shared/query-error';
 import { FigureTiles, Section } from '../shared/section';
@@ -47,13 +47,13 @@ export function AccountLedgerPage({ id }: Readonly<{ id: string }>) {
         }
         description={`${account.provider} · ${t(`accountTypes.${account.type}`)}`}
         actions={
-          <DownloadButton
+          <ExportMenu
             path={`/accounting/accounts/${id}/ledger/export`}
             query={range}
-            fallbackName={`ledger-${account.code}.csv`}
+            fallbackName={`ledger-${account.code}`}
           >
             {t('export')}
-          </DownloadButton>
+          </ExportMenu>
         }
       />
       <div className="space-y-4">

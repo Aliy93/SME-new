@@ -7,7 +7,6 @@ import { unique, useApi, type ApiClient } from './support/api.js';
 // customer lists.
 
 const api = useApi();
-const PASSWORD = 'Passw0rd!2026';
 
 let admin: ApiClient;
 let approver: ApiClient;
@@ -20,7 +19,7 @@ interface Ticket {
 
 beforeAll(async () => {
   admin = await api.as('admin');
-  approver = await api.as('approver', PASSWORD);
+  approver = await api.as('approver');
   jdoe = await api.as('jdoe');
 });
 

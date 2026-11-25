@@ -15,6 +15,7 @@ export function useUploadLabels(hint: string): FileUploadLabels {
       remove: t('remove'),
       tooLarge: (name, max) => t('tooLarge', { name, max }),
       badType: (name) => t('badType', { name }),
+      badName: (name) => t('badName', { name }),
       tooMany: (max) => t('tooMany', { max }),
     }),
     [hint, t],

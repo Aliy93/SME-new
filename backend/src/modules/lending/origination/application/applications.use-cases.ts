@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
+  RETRY_DEADLOCKS,
   TRANSACTION_MANAGER,
   type TransactionManager,
 } from '#core/application/ports/transaction.port.js';
@@ -26,8 +27,8 @@ import {
   LENDING_LOCKS,
   type LendingLocks,
 } from '#modules/lending/kernel/application/ports/lending-locks.port.js';
+import { StaffAccess } from '#modules/lending/kernel/application/staff-access.js';
 import { StaffNames } from '#modules/lending/kernel/application/staff-names.js';
-import { assertProviderAccess, providerScopeOf } from '#modules/lending/kernel/application/staff-scope.js';
 import { BorrowerBanking } from '#modules/lending/borrowers/application/bank-accounts.service.js';
 import { BorrowerDocuments } from '#modules/lending/borrowers/application/borrower-documents.service.js';
 import { BorrowerIdentity } from '#modules/lending/borrowers/application/borrower-identity.service.js';
@@ -132,6 +133,7 @@ export class ApplicationsUseCases {
     private readonly settings: LendingSettings,
     private readonly staffNames: StaffNames,
     private readonly audit: LendingAuditTrail,
+    private readonly access: StaffAccess,
   ) {}
 
   private async product(id: string): Promise<LoanProduct> {
@@ -144,7 +146,7 @@ export class ApplicationsUseCases {
 
   /** Eligibility for one product (the bank is asked first if scoring needs it). */
   async check(borrower: EligibilityBorrower, productId: string) {
-    await this.banking.prepareForProduct(borrower.id, productId);
+    await this.banking.prepareForProduct(borrower.id, productId, 'VIEW');
     return this.eligibility.evaluate(borrower, productId);
   }
 
@@ -157,7 +159,7 @@ export class ApplicationsUseCases {
   }): Promise<SubmitApplicationResult> {
     const actor: LendingActor = { id: input.borrower.phoneNumber, type: 'BORROWER' };
     // Outside the transaction: the bank is not called while the borrower lock is held.
-    await this.banking.prepareForProduct(input.borrower.id, input.productId);
+    await this.banking.prepareForProduct(input.borrower.id, input.productId, 'APPLY');
 
     const created = await this.tx.run(async () => {
       await this.locks.acquire(lockNames.borrower(input.borrower.id));
@@ -220,7 +222,7 @@ export class ApplicationsUseCases {
         loanId = loan.id;
       }
       return { application, loanId };
-    });
+    }, RETRY_DEADLOCKS);
 
     if (!created.loanId) {
       void this.notifier.notify({
@@ -263,7 +265,7 @@ export class ApplicationsUseCases {
         entity: 'LoanApplication',
         entityId: applicationId,
       });
-    });
+    }, RETRY_DEADLOCKS);
   }
 
   /**
@@ -277,15 +279,8 @@ export class ApplicationsUseCases {
       this.products.visibleTo(numbers, providerId),
       this.settings.currency(),
     ]);
-    if (
-      products.some((p) => p.requiresScoring) &&
-      (await this.banking.providerScoresOnCoreBanking(providerId))
-    ) {
-      try {
-        await this.banking.refreshProfile(borrower.id);
-      } catch (error) {
-        this.logger.error({ err: error }, 'Core-banking profile refresh failed');
-      }
+    if (products.some((p) => p.requiresScoring)) {
+      await this.banking.prepareForProvider(borrower.id, providerId, 'VIEW');
     }
     const checklists = await this.documents.productChecklists(borrower.id, products.map(documentNeeds));
     const offers = await Promise.all(
@@ -333,14 +328,19 @@ export class ApplicationsUseCases {
 
   // ── Staff review ──────────────────────────────────────────────────────────
 
-  list(principal: Principal, filter: { status?: string; search?: string; borrowerId?: string }, page: number, pageSize: number) {
-    return this.queries.applications({ ...filter, providerId: providerScopeOf(principal) }, page, pageSize);
+  async list(
+    principal: Principal,
+    filter: { status?: string; search?: string; borrowerId?: string },
+    page: number,
+    pageSize: number,
+  ) {
+    return this.queries.applications({ ...filter, ...(await this.access.scopeOf(principal)) }, page, pageSize);
   }
 
   private async findFor(principal: Principal, id: string): Promise<ApplicationRecord> {
     const application = await this.applications.find(id);
     if (!application) throw new ApiError(404, 'Application not found.');
-    assertProviderAccess(principal, application.providerId, 'Application');
+    await this.access.assertRecord(principal, application, 'Application');
     return application;
   }
 
@@ -354,7 +354,7 @@ export class ApplicationsUseCases {
     if (open) {
       const product = await this.product(application.productId);
       checklist = await this.documents.productChecklist(application.borrowerId, documentNeeds(product));
-      await this.banking.prepareForProduct(application.borrowerId, application.productId);
+      await this.banking.prepareForProduct(application.borrowerId, application.productId, 'VIEW');
       now = await this.eligibility.evaluate(context.borrower, application.productId, {
         excludeApplicationId: application.id,
       });
@@ -375,7 +375,7 @@ export class ApplicationsUseCases {
    */
   async approve(principal: Principal, id: string, input: { amount: Cents | null; note: string | null }) {
     const header = await this.findFor(principal, id);
-    await this.banking.prepareForProduct(header.borrowerId, header.productId);
+    await this.banking.prepareForProduct(header.borrowerId, header.productId, 'APPLY');
     const reviewerName = await this.staffNames.of(principal);
     const actor: LendingActor = { ...staffActorOf(principal), name: reviewerName };
 
@@ -419,7 +419,7 @@ export class ApplicationsUseCases {
         details: { applicationNo: application.applicationNo, amount: centsToDecimal(amount), note: input.note },
       });
       return loan.id;
-    });
+    }, RETRY_DEADLOCKS);
     const disbursement = await this.disbursements.execute(loanId, actor);
     return { loanId, disbursement };
   }
@@ -442,7 +442,7 @@ export class ApplicationsUseCases {
         entityId: id,
         details: { applicationNo: application.applicationNo, reason },
       });
-    });
+    }, RETRY_DEADLOCKS);
     const borrower = await this.identity.find(application.borrowerId);
     void this.notifier.notify({
       phone: borrower.phoneNumber,

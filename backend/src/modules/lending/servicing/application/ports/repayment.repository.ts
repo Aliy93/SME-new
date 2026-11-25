@@ -1,4 +1,5 @@
 import type { Day } from '#modules/lending/domain/business-date.js';
+import type { GiveBack } from '#modules/lending/domain/backdating.js';
 import type { PaymentAllocation } from '#modules/lending/domain/engine.js';
 import type { Cents } from '#modules/lending/domain/money.js';
 
@@ -12,16 +13,26 @@ export interface RepaymentRecord {
   channel: string;
   paymentIntentId: string | null;
   externalReference: string | null;
+  /** Manual receipts: how the money came in. */
+  paymentSource: string | null;
+  note: string | null;
   allocation: PaymentAllocation;
   journalId: string;
+  giveBack: GiveBack | null;
+  giveBackJournalId: string | null;
   status: string;
   reversedAt: Date | null;
   reversalReason: string | null;
 }
 
 export interface RepaymentRepository {
-  /** A posted manual repayment with this reference at the provider, if any. */
-  manualReferenceClash(providerId: string, reference: string): Promise<string | null>;
+  /**
+   * Where this reference has already been recorded, if anywhere: the receipt of
+   * a posted repayment (any channel), or the loan a wallet payment's money is
+   * held on. A bank reference is looked for everywhere, any other at the provider.
+   * `ownIntentId` is the wallet payment being booked, which carries it already.
+   */
+  referenceClash(providerId: string, reference: string, ownIntentId?: string | null): Promise<string | null>;
   create(repayment: {
     receiptNo: string;
     loanId: string;
@@ -30,8 +41,12 @@ export interface RepaymentRepository {
     channel: string;
     paymentIntentId: string | null;
     externalReference: string | null;
+    paymentSource?: string | null;
+    note?: string | null;
     allocation: PaymentAllocation;
     journalId: string;
+    giveBack?: GiveBack | null;
+    giveBackJournalId?: string | null;
     createdById: string | null;
   }): Promise<RepaymentRecord>;
   find(id: string): Promise<RepaymentRecord | null>;

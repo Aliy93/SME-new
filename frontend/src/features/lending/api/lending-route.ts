@@ -70,12 +70,18 @@ function fill(template: string, params: Params): string {
   );
 }
 
+/**
+ * Longest query value passed on: a page of ids fits. The backend decides what
+ * each parameter may hold; cutting one short would change what is asked for.
+ */
+const MAX_QUERY_VALUE = 8_000;
+
 function queryOf(req: Request, names: readonly string[] = []): Record<string, string> {
   const search = new URL(req.url).searchParams;
   const query: Record<string, string> = {};
   for (const name of names) {
     const value = search.get(name);
-    if (value) query[name] = value.slice(0, 200);
+    if (value) query[name] = value.slice(0, MAX_QUERY_VALUE);
   }
   return query;
 }

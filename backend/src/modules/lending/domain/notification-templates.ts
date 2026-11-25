@@ -80,7 +80,7 @@ export const TEMPLATE_DEFINITIONS = [
   {
     code: 'DISBURSEMENT_FAILED',
     name: 'Disbursement failed',
-    trigger: 'Core banking refuses the disbursement. The loan is cancelled and nothing is owed.',
+    trigger: 'Core banking refuses the disbursement, or returns it later. The loan is cancelled and nothing is owed.',
     placeholders: ['loanNumber', 'account'],
     bodyEn:
       '{platform}: we could not send loan {loanNumber} to account {account}. Nothing is owed on it. Please try again later.',

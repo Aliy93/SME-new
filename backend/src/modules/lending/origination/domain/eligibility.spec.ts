@@ -34,6 +34,7 @@ const facts = (extra: Partial<EligibilityFacts> = {}): EligibilityFacts => ({
   pendingApplications: [],
   features: buildFeatures([], {}, []),
   scoringModel: [],
+  bankChecking: false,
   ...extra,
 });
 

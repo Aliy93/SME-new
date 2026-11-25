@@ -5,6 +5,7 @@ import { CreateUserUseCase } from './application/create-user.use-case.js';
 import { DeleteUserUseCase } from './application/delete-user.use-case.js';
 import { GetCurrentUserUseCase } from './application/get-current-user.use-case.js';
 import { GetUserUseCase } from './application/get-user.use-case.js';
+import { PASSWORD_BREACH_CHECK } from './application/password-breach.port.js';
 import { PasswordExpiryReminder } from './application/password-expiry.reminder.js';
 import { PasswordPolicyService, SECURITY_POLICY } from './application/password-policy.service.js';
 import { ListUsersUseCase } from './application/list-users.use-case.js';
@@ -24,6 +25,7 @@ import {
   PrismaPasswordHistoryRepository,
   PrismaUserRepository,
 } from './infrastructure/prisma-user.repository.js';
+import { RangePasswordBreachCheck } from './infrastructure/range-password-breach.check.js';
 import { UsersController } from './presentation/users.controller.js';
 
 @Module({
@@ -36,6 +38,7 @@ import { UsersController } from './presentation/users.controller.js';
       inject: [APP_CONFIG],
       useFactory: (c: AppConfig): SecurityPolicy => c.securityPolicy,
     },
+    { provide: PASSWORD_BREACH_CHECK, useClass: RangePasswordBreachCheck },
     PasswordPolicyService,
     PasswordExpiryReminder,
     GetCurrentUserUseCase,

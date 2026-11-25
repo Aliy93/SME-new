@@ -11,10 +11,16 @@ export function buildCsp(nonce: string, isDev: boolean): string {
       "'strict-dynamic'",
       ...(isDev ? ["'unsafe-eval'"] : []),
     ],
-    // Radix/Next inject inline style attributes; styles cannot execute code.
-    'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+    // <style> elements need the request's nonce: Next.js adds it to its own,
+    // the root layout to ours and to those libraries create at run time. The
+    // dev server hot-reloads styles without one, so development allows inline.
+    'style-src': isDev ? ["'self'", "'unsafe-inline'"] : ["'self'", `'nonce-${nonce}'`],
+    // style="" attributes cannot carry a nonce, and React renders them on the
+    // server (next/image, Radix positioning, charts). They set presentation
+    // only and cannot run code; scripts stay nonce-only above.
+    ...(isDev ? {} : { 'style-src-attr': ["'unsafe-inline'"] }),
     'img-src': ["'self'", 'data:', 'blob:'],
-    'font-src': ["'self'", 'data:', 'https://fonts.gstatic.com'],
+    'font-src': ["'self'", 'data:'],
     'connect-src': ["'self'", ...(isDev ? ['ws:', 'wss:'] : [])],
     'frame-ancestors': ["'none'"],
     'form-action': ["'self'"],

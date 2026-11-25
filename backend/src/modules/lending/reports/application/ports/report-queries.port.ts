@@ -1,5 +1,6 @@
 import type { Day } from '#modules/lending/domain/business-date.js';
 import type { Cents } from '#modules/lending/domain/money.js';
+import type { StaffScope } from '#modules/lending/kernel/application/staff-access.js';
 import type {
   ActiveLoanRow,
   Allocation,
@@ -9,8 +10,8 @@ import type {
   ReportProvider,
 } from '#modules/lending/reports/domain/report-figures.js';
 
-/** `null` = every provider (platform staff); otherwise one provider. */
-export type ProviderScope = string | null;
+/** One provider, or every one; the borrowers of some branches, or of every one. */
+export type ReportScope = StaffScope;
 
 export interface DisbursementReportRow {
   id: string;
@@ -81,37 +82,37 @@ export interface DashboardCounts {
   ledgerBalanced: boolean;
 }
 
-/** The read side of the reports: rows straight from the book, scoped to a provider or all. */
+/** The read side of the reports: rows straight from the book, scoped to a provider and to branches, or to all. */
 export interface ReportQueries {
   /** Providers in display order. */
-  providers(scope: ProviderScope): Promise<ReportProvider[]>;
-  activeLoans(scope: ProviderScope): Promise<ActiveLoanRow[]>;
+  providers(scope: ReportScope): Promise<ReportProvider[]>;
+  activeLoans(scope: ReportScope): Promise<ActiveLoanRow[]>;
   /** Balances of the given system accounts. */
   accountBalances(
-    scope: ProviderScope,
+    scope: ReportScope,
     systemKeys: readonly string[],
   ): Promise<Array<{ providerId: string; systemKey: string; balance: Cents }>>;
   /** Posted receipts per value date. */
-  collectedByDay(from: Day, to: Day, scope: ProviderScope): Promise<CollectedDay[]>;
+  collectedByDay(from: Day, to: Day, scope: ReportScope): Promise<CollectedDay[]>;
   /** Posted receipts per channel. */
-  collectedByChannel(from: Day, to: Day, scope: ProviderScope): Promise<Record<string, { receipts: number; amount: Cents }>>;
+  collectedByChannel(from: Day, to: Day, scope: ReportScope): Promise<Record<string, { receipts: number; amount: Cents }>>;
   /** Principal paid out per disbursement date. */
-  disbursedByDay(from: Day, to: Day, scope: ProviderScope): Promise<DisbursedDay[]>;
+  disbursedByDay(from: Day, to: Day, scope: ReportScope): Promise<DisbursedDay[]>;
   /** Distinct borrowers with a loan disbursed in the period (or ever, without one). */
-  borrowersDisbursed(period: { from: Day; to: Day } | null, scope: ProviderScope): Promise<number>;
+  borrowersDisbursed(period: { from: Day; to: Day } | null, scope: ReportScope): Promise<number>;
   /** Accrual-basis income for one provider: net movement on its income accounts, and tax charged. */
   earned(
     from: Day,
     to: Day,
     providerId: string,
   ): Promise<{ interest: Cents; fee: Cents; penalty: Cents; writeOffs: Cents; taxCharged: Cents }>;
-  disbursementAttempts(from: Day, to: Day, scope: ProviderScope): Promise<DisbursementReportRow[]>;
+  disbursementAttempts(from: Day, to: Day, scope: ReportScope): Promise<DisbursementReportRow[]>;
   /** Every receipt in the period, posted or reversed. */
-  receipts(from: Day, to: Day, scope: ProviderScope): Promise<ReceiptReportRow[]>;
+  receipts(from: Day, to: Day, scope: ReportScope): Promise<ReceiptReportRow[]>;
   regulatoryLoans(
     from: Day,
     to: Day,
-    scope: ProviderScope,
+    scope: ReportScope,
     search: { q: string | null; phone: string | null },
     page: { skip?: number; take?: number },
   ): Promise<{ loans: RegulatoryLoan[]; total: number }>;
@@ -125,14 +126,14 @@ export interface ReportQueries {
   disbursedHistory(
     borrowerIds: readonly string[],
   ): Promise<Array<{ id: string; borrowerId: string; providerId: string }>>;
-  products(scope: ProviderScope): Promise<Array<{ id: string; name: string; status: string; providerName: string }>>;
+  products(scope: ReportScope): Promise<Array<{ id: string; name: string; status: string; providerName: string }>>;
   /** Disbursed loans per product and status. */
   disbursedGroups(
-    scope: ProviderScope,
+    scope: ReportScope,
   ): Promise<Array<{ productId: string; status: string; loans: number; amount: Cents }>>;
-  loanStatusCounts(scope: ProviderScope): Promise<Map<string, number>>;
-  loanBook(scope: ProviderScope): Promise<LoanBookRow[]>;
-  dashboardCounts(scope: ProviderScope, documentReviewer: string | null): Promise<DashboardCounts>;
+  loanStatusCounts(scope: ReportScope): Promise<Map<string, number>>;
+  loanBook(scope: ReportScope): Promise<LoanBookRow[]>;
+  dashboardCounts(scope: ReportScope, documentReviewer: string | null): Promise<DashboardCounts>;
 }
 
 export const REPORT_QUERIES = Symbol('ReportQueries');

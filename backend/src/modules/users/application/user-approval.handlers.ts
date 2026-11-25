@@ -10,6 +10,7 @@ import { AuthorizationService } from '#modules/authorization/application/authori
 import type { User } from '../domain/user.entity.js';
 import { USER_REPOSITORY, type UserRepository } from '../domain/user.repository.js';
 import { DeleteUserUseCase } from './delete-user.use-case.js';
+import { assertManageable, assertRestrictable } from './staff-account.rules.js';
 import { UpdateUserUseCase, type UpdateUserInput } from './update-user.use-case.js';
 import { UserPermissions, userResource } from './user-resource.js';
 
@@ -49,6 +50,7 @@ export class UserApprovalHandlers implements OnModuleInit {
       describe: async (p, maker) => {
         const user = await this.users.getById(p.id);
         this.authz.assert(maker, UserPermissions.update, userResource(user));
+        assertManageable(this.authz, maker, user, UserPermissions.update);
         if (!user.assertVersion(p.version)) throw new ConcurrencyError('User', user.id, p.version);
         const before = userView(user);
         const after = {
@@ -77,6 +79,7 @@ export class UserApprovalHandlers implements OnModuleInit {
       describe: async (p, maker) => {
         const user = await this.users.getById(p.id);
         this.authz.assert(maker, UserPermissions.delete, userResource(user));
+        assertRestrictable(this.authz, maker, user, UserPermissions.delete);
         if (!user.assertVersion(p.version)) {
           throw new ConcurrencyError('User', user.id, p.version ?? -1);
         }

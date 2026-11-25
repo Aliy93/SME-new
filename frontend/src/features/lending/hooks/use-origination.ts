@@ -37,6 +37,15 @@ export const useProcessDisbursementQueue = () =>
     path: '/disbursements/process-queue',
   }));
 
+export const useRequestPayoutReversal = () =>
+  useLendingAction<
+    'POST /lending/loans/{id}/reverse-payout',
+    { id: string; reference: string; reason: string }
+  >(({ id, reference, reason }) => ({
+    path: `/loans/${seg(id)}/reverse-payout`,
+    body: { reference, reason },
+  }));
+
 export const useResolveDisbursement = () =>
   useLendingAction<
     'POST /lending/disbursements/{id}/resolve',

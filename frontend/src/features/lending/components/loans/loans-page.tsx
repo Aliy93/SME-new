@@ -25,6 +25,7 @@ export const LOAN_STATUSES = [
   'PAID_OFF',
   'WRITTEN_OFF',
   'DISBURSEMENT_FAILED',
+  'REVERSED',
 ] as const;
 
 /** Every loan the member may see: filter by status and arrears, search by number, borrower or account. */
@@ -68,6 +69,12 @@ export function LoansPage() {
       ),
     },
     { id: 'provider', header: tf('provider'), hideOnMobile: true, cell: (l) => l.providerName },
+    {
+      id: 'branch',
+      header: tf('branch'),
+      hideOnMobile: true,
+      cell: (l) => <span className="font-mono text-xs">{l.borrower.branchCode ?? '—'}</span>,
+    },
     {
       id: 'principal',
       header: tf('principal'),

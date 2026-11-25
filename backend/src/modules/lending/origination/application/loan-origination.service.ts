@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  RETRY_DEADLOCKS,
   TRANSACTION_MANAGER,
   type TransactionManager,
 } from '#core/application/ports/transaction.port.js';
@@ -30,7 +31,11 @@ import {
 } from '#modules/lending/catalogue/domain/catalogue.repositories.js';
 import { LedgerPosting } from '#modules/lending/ledger/application/ledger-posting.service.js';
 import { LOANS, type LoanRepository } from '#modules/lending/servicing/application/ports/loan.repository.js';
-import type { LoanRecord } from '#modules/lending/servicing/domain/loan.js';
+import {
+  REPAYMENTS,
+  type RepaymentRepository,
+} from '#modules/lending/servicing/application/ports/repayment.repository.js';
+import { stateOf, type LoanRecord } from '#modules/lending/servicing/domain/loan.js';
 import { APPLICATIONS, type ApplicationRepository } from './ports/application.repository.js';
 import {
   DISBURSEMENT_ATTEMPTS,
@@ -51,6 +56,7 @@ export class LoanOrigination {
     @Inject(APPLICATIONS) private readonly applications: ApplicationRepository,
     @Inject(DISBURSEMENT_ATTEMPTS) private readonly attempts: DisbursementAttemptRepository,
     @Inject(LOANS) private readonly loans: LoanRepository,
+    @Inject(REPAYMENTS) private readonly repayments: RepaymentRepository,
     @Inject(PRODUCTS) private readonly products: ProductRepository,
     @Inject(PROVIDERS) private readonly providers: ProviderRepository,
     @Inject(TAX_RULES) private readonly taxes: TaxRuleRepository,
@@ -135,7 +141,7 @@ export class LoanOrigination {
         product: definition.code,
       });
       return { loan, attempt };
-    });
+    }, RETRY_DEADLOCKS);
   }
 
   private async lockAttempt(attemptId: string) {
@@ -200,7 +206,82 @@ export class LoanOrigination {
         taxOnFee: centsToDecimal(charges.taxOnFee),
       });
       return (await this.loans.find(loan.id))!;
-    });
+    }, RETRY_DEADLOCKS);
+  }
+
+  /**
+   * Why a confirmed payout cannot be taken back, or null when it can: only
+   * while nothing is repaid on the loan (repayments are reversed first, a
+   * credit is refunded first) and the loan is still running.
+   */
+  async payoutReversalProblem(loan: LoanRecord): Promise<string | null> {
+    if (loan.status !== 'ACTIVE') return 'Only an active loan’s payout can be reversed.';
+    if (loan.creditBalance > 0) return 'Refund the overpayment held on this loan first.';
+    const posted = (await this.repayments.forLoan(loan.id)).filter((r) => r.status === 'POSTED');
+    if (posted.length) return 'Reverse the repayments of this loan first.';
+    if (!(await this.attempts.confirmed(loan.id))) return 'This loan has no payout the bank confirmed.';
+    return null;
+  }
+
+  /**
+   * The bank returned a payout it had confirmed: the loan leaves the books as
+   * if it had not been paid out. One journal mirrors what all of the loan's
+   * journals add up to (principal, fee, tax and the charges accrued since), so
+   * every balance it touched is back where it was.
+   */
+  reversePayout(
+    loanId: string,
+    input: { reference: string; reason: string },
+    actor: LendingActor,
+  ): Promise<{ loan: LoanRecord; journalNo: string | null }> {
+    return this.tx.run(async () => {
+      const header = await this.loans.find(loanId);
+      if (!header) throw new ApiError(404, 'Loan not found.');
+      await this.locks.acquire(lockNames.providerFunds(header.providerId));
+      await this.locks.acquire(lockNames.loan(loanId));
+      const loan = (await this.loans.find(loanId))!;
+      const problem = await this.payoutReversalProblem(loan);
+      if (problem) throw new ApiError(409, problem);
+      const attempt = (await this.attempts.confirmed(loan.id))!;
+
+      const journal = await this.ledger.reverseLoan(loan, {
+        businessDay: today(),
+        description: `Payout of ${loan.loanNumber} returned by the bank (${input.reference}): ${input.reason}`.slice(0, 500),
+        createdById: actor.id,
+        idempotencyKey: `REVERSAL:PAYOUT:${loan.id}`,
+      });
+      const before = stateOf(loan);
+      await this.loans.saveState(loan, before, {
+        ...before,
+        principal: 0,
+        interest: 0,
+        fee: 0,
+        penalty: 0,
+        tax: 0,
+        interestAccrued: 0,
+        feeCharged: 0,
+        penaltyAccrued: 0,
+        taxAccrued: 0,
+        maxDaysPastDue: 0,
+        installments: before.installments.map((i) => ({ ...i, principalDue: i.principalDue, penaltyAccrued: 0 })),
+      });
+      await this.loans.setStatus(loan.id, 'REVERSED', new Date());
+      await this.loans.refreshNplFlags(loan.borrowerId);
+      await this.attempts.markReversed(attempt.id, {
+        reference: input.reference,
+        note: input.reason,
+        resolvedById: actor.type === 'ADMIN' ? actor.id : null,
+      });
+      await this.applications.setStatus(loan.applicationId, 'FAILED');
+      this.record(actor, 'LOAN_PAYOUT_REVERSED', loan.id, {
+        loanNumber: loan.loanNumber,
+        journalNo: journal?.journalNo ?? null,
+        returnReference: input.reference,
+        payoutReference: attempt.cbsReference,
+        reason: input.reason,
+      });
+      return { loan: (await this.loans.find(loan.id))!, journalNo: journal?.journalNo ?? null };
+    }, RETRY_DEADLOCKS);
   }
 
   /** Core banking refused the transfer: release the funds; nothing is owed. */
@@ -223,6 +304,6 @@ export class LoanOrigination {
         error: outcome.errorMessage,
       });
       return loan;
-    });
+    }, RETRY_DEADLOCKS);
   }
 }

@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Res, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Res, UseGuards, UseInterceptors } from '@nestjs/common';
 import { ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -36,6 +36,7 @@ import {
   DocumentUploadSchema,
   HomeDto,
   MeDto,
+  OffersChoiceSchema,
   Money,
   PaymentStatusDto,
   ProfileDto,
@@ -129,6 +130,18 @@ export class BorrowerAppController extends BaseController {
       ...profile,
       accounts: profile.accounts.map((a) => ({ ...a, verifiedAt: a.verifiedAt.toISOString() })),
     });
+  }
+
+  @Put('offers')
+  @ApiOperation({ summary: 'Whether the borrower wants offers by SMS' })
+  @ApiZodBody(OffersChoiceSchema)
+  @ApiEnvelope(200, 'Recorded')
+  async offers(
+    @CurrentBorrower() ctx: BorrowerContext,
+    @Body(zod(OffersChoiceSchema)) body: z.infer<typeof OffersChoiceSchema>,
+  ): Promise<ApiResult<null>> {
+    await this.app.setOffers(session(ctx), body.accepts);
+    return this.empty('Saved.');
   }
 
   @Get('products')

@@ -40,6 +40,8 @@ const maintenance: CliCommand = {
           ['Accrual failures', summary.accrual?.failed ?? 0],
           ['Due reminders', summary.reminders ?? 'not due'],
           ['Document reminders', summary.documentReminders ?? 'not due'],
+          ['Old receipts removed', summary.receiptsRemoved ?? 'not due'],
+          ['Branches asked of core banking', summary.branchesAsked ?? 'not due'],
           ['Duration', `${Date.now() - startedAt} ms`],
         ]);
       });

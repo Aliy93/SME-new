@@ -14,7 +14,7 @@ import {
   LENDING_DIRECTORY,
   type LendingDirectory,
 } from '#modules/lending/kernel/application/ports/lending-directory.port.js';
-import { SMS_GATEWAY, type SmsGateway } from '#modules/lending/kernel/application/ports/sms-gateway.port.js';
+import { SMS_GATEWAY, type SmsGateway } from '#core/application/ports/sms.port.js';
 import {
   NOTIFICATION_LOG,
   NOTIFICATION_TEMPLATES,

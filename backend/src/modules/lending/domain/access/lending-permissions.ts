@@ -16,6 +16,7 @@ export const LENDING_AREAS = [
   { key: 'notifications', label: 'Notifications' },
   { key: 'notifications.templates', label: 'Notifications › Templates' },
   { key: 'notifications.logs', label: 'Notifications › Delivery log' },
+  { key: 'notifications.campaigns', label: 'Notifications › Campaigns' },
   { key: 'providers', label: 'Providers' },
   { key: 'products', label: 'Products' },
   { key: 'credit-scoring', label: 'Credit Scoring' },

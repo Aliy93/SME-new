@@ -29,6 +29,7 @@ import { EntityFormDialog } from '../shared/entity-form-dialog';
 import { FilterSelect } from '../shared/filter-select';
 import { LendingStatus, useStatusLabel } from '../shared/lending-status';
 import { LendingTable } from '../shared/lending-table';
+import { Campaigns } from './campaigns';
 
 type Template = ApiSchemas['LendingNotificationTemplate'];
 type Log = ApiSchemas['LendingNotificationLog'];
@@ -45,10 +46,15 @@ export function NotificationsPage() {
   const t = useTranslations('lending.sms');
   const { can } = usePermissions();
   const url = useUrlState();
-  const summary = useSmsSummary();
+  const summary = useSmsSummary(can(lp('notifications', 'read')));
   const showTemplates = can(lp('notifications.templates', 'read'));
   const showLogs = can(lp('notifications.logs', 'read'));
-  const tab = url.get('tab') === 'log' || !showTemplates ? 'log' : 'templates';
+  const tabs = [
+    ...(showTemplates ? (['templates'] as const) : []),
+    ...(showLogs ? (['log'] as const) : []),
+    ...(can(lp('notifications.campaigns', 'read')) ? (['campaigns'] as const) : []),
+  ];
+  const tab = tabs.find((key) => key === url.get('tab')) ?? tabs[0] ?? 'log';
   const counts = summary.data?.counts;
 
   return (
@@ -89,18 +95,31 @@ export function NotificationsPage() {
           },
         ]}
       />
-      {showTemplates && showLogs ? (
+      {tabs.length > 1 ? (
         <Tabs
           value={tab}
-          onValueChange={(next) => url.set({ tab: next === 'templates' ? null : next, page: null })}
+          onValueChange={(next) =>
+            url.set({
+              tab: next === tabs[0] ? null : next,
+              page: null,
+              status: null,
+              campaign: null,
+              person: null,
+            })
+          }
         >
           <TabsList className="mb-4">
-            <TabsTrigger value="templates">{t('tabs.templates')}</TabsTrigger>
-            <TabsTrigger value="log">{t('tabs.log')}</TabsTrigger>
+            {tabs.map((key) => (
+              <TabsTrigger key={key} value={key}>
+                {t(`tabs.${key}`)}
+              </TabsTrigger>
+            ))}
           </TabsList>
         </Tabs>
       ) : null}
-      {tab === 'templates' ? <Templates /> : <Logs />}
+      {tab === 'templates' ? <Templates /> : null}
+      {tab === 'log' ? <Logs /> : null}
+      {tab === 'campaigns' ? <Campaigns /> : null}
     </>
   );
 }

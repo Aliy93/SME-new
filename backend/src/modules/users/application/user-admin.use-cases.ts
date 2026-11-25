@@ -15,6 +15,7 @@ import { AuthorizationService } from '#modules/authorization/application/authori
 import type { User } from '../domain/user.entity.js';
 import { USER_REPOSITORY, type UserRepository } from '../domain/user.repository.js';
 import { PasswordPolicyService } from './password-policy.service.js';
+import { assertManageable } from './staff-account.rules.js';
 import { UserPermissions, userResource } from './user-resource.js';
 
 /** Administrator actions on another user's account. */
@@ -58,6 +59,8 @@ export class ResetUserPasswordUseCase {
     if (user.id === principal.userId) {
       throw new BusinessRuleError('Use "Change password" for your own account.', 'SELF_RESET');
     }
+    // Whoever sets a password can sign in with it.
+    assertManageable(this.authz, principal, user, 'users:reset-password');
     await this.passwords.assertAcceptable(newPassword, 'newPassword', user);
     const outgoing = user.passwordHash;
     user.replacePasswordHash(await this.hasher.hash(newPassword), principal.userId, {

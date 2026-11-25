@@ -27,6 +27,7 @@ const REASON_CODES: Record<ReasonCode, true> = {
   EXCLUSIVE_OPEN: true,
   PROFILE_MISMATCH: true,
   LENDER_NOT_READY: true,
+  BANK_CHECKING: true,
   BANK_UNAVAILABLE: true,
   SCORE_TOO_LOW: true,
   PRODUCT_UNAVAILABLE_NOW: true,

@@ -17,6 +17,9 @@ export const setLocale = publicApiRoute<{ locale: string }>(async ({ req }) => {
     path: '/',
     maxAge: 60 * 60 * 24 * 365,
     sameSite: 'lax',
+    // Read by the server only (infrastructure/i18n/request.ts).
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
   });
   return { data: { locale } };
 });

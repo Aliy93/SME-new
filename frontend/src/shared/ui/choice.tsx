@@ -9,6 +9,7 @@ import {
 } from 'radix-ui';
 import type { ComponentProps } from 'react';
 import { cn } from '@/shared/lib/cn';
+import { useCspNonce } from './csp-nonce';
 import { fieldVariants, useFieldAppearance, type FieldAppearance } from './input';
 
 /** Checkbox, switch, radio group and select — the choice inputs of the form kit. */
@@ -103,6 +104,8 @@ export function Select({
   ...props
 }: Readonly<SelectProps>) {
   const appearance = useFieldAppearance(appearanceProp);
+  // The viewport renders a <style>; the CSP wants the nonce on it.
+  const nonce = useCspNonce();
   return (
     <SelectPrimitive.Root {...props}>
       <SelectPrimitive.Trigger
@@ -126,7 +129,7 @@ export function Select({
           sideOffset={4}
           className="z-50 max-h-72 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-control border border-border bg-surface shadow-overlay data-[state=open]:animate-in data-[state=open]:fade-in-0"
         >
-          <SelectPrimitive.Viewport className="p-1">
+          <SelectPrimitive.Viewport className="p-1" nonce={nonce}>
             {options.map((o) => (
               <SelectPrimitive.Item
                 key={o.value}

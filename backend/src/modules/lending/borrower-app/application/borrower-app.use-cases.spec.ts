@@ -26,6 +26,7 @@ function setup(quote: (productId: string, amount: number) => Promise<{ totalRepa
     { phoneNumbers: () => Promise.resolve(['251911223344']) } as never,
     unused,
     unused,
+    unused,
     { quote: quotes } as never,
     {
       providerCredit: () =>

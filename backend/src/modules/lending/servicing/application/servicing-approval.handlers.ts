@@ -5,21 +5,36 @@ import {
   type ApprovalHandler,
   type ApprovalPresentation,
 } from '#core/application/ports/approval.port.js';
+import {
+  RETRY_DEADLOCKS,
+  TRANSACTION_MANAGER,
+  type TransactionManager,
+} from '#core/application/ports/transaction.port.js';
 import type { Principal } from '#core/application/security/principal.js';
 import { lendingCheckers } from '#modules/lending/domain/access/lending-permissions.js';
+import { dayToIso, formatDay, isoToDay, today, type Day } from '#modules/lending/domain/business-date.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
-import { formatMoney, parseUserAmount } from '#modules/lending/domain/money.js';
+import { formatMoney, parseUserAmount, type Cents } from '#modules/lending/domain/money.js';
+import {
+  BANK_REFERENCE_HINT,
+  isBankReference,
+  PAYMENT_SOURCE_LABELS,
+  referenceProblem,
+  type PaymentSource,
+} from '#modules/lending/domain/payment-reference.js';
 import { applyingActor } from '#modules/lending/kernel/application/actor.js';
 import { displayContext, oneOff, text } from '#modules/lending/kernel/application/approval-display.js';
 import { LendingSettings } from '#modules/lending/kernel/application/lending-settings.js';
-import { assertProviderAccess } from '#modules/lending/kernel/application/staff-scope.js';
+import { StaffAccess } from '#modules/lending/kernel/application/staff-access.js';
 import { formatDateTime } from '#modules/lending/domain/format.js';
 import { owedOf, type LoanRecord } from '../domain/loan.js';
 import { LoanBook } from './loan-book.service.js';
+import { RepaymentEvidence } from './repayment-evidence.service.js';
 import { WalletPayments } from './wallet-payments.service.js';
 
 export const SERVICING_ACTIONS = {
   manualRepayment: 'lending.repayments.manual',
+  settlePayment: 'lending.payments.settle',
   reverseRepayment: 'lending.repayments.reverse',
   writeOff: 'lending.loans.write-off',
   refund: 'lending.loans.refund',
@@ -29,6 +44,18 @@ interface ManualRepaymentPayload {
   loanId: string;
   amount: string;
   reference: string;
+  /** Requests made before these were recorded have none. */
+  source?: PaymentSource;
+  /** YYYY-MM-DD */
+  paidOn?: string;
+  evidenceId?: string | null;
+  note?: string | null;
+}
+interface SettlePaymentPayload {
+  paymentId: string;
+  amount: string;
+  reference: string;
+  paidOn: string;
   note?: string | null;
 }
 interface ReversePayload {
@@ -52,22 +79,67 @@ function amountOf(value: string) {
 }
 
 /**
- * Maker–checker for money movements on loans: a manual repayment, reversing a
- * repayment, writing a loan off, refunding an overpayment. None is applied by
- * the person requesting it; each is confined to the loan's provider.
+ * Maker–checker for money movements on loans: a manual repayment, settling a
+ * wallet payment that was never confirmed, reversing a repayment, writing a
+ * loan off, refunding an overpayment. None is applied by the person requesting
+ * it; each is confined to the loan's provider and its borrower's branch.
  */
 @Injectable()
 export class ServicingApprovalHandlers implements OnModuleInit {
   constructor(
     @Inject(APPROVAL_GATE) private readonly gate: ApprovalGate,
+    @Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManager,
     private readonly book: LoanBook,
     private readonly payments: WalletPayments,
+    private readonly evidence: RepaymentEvidence,
     private readonly settings: LendingSettings,
+    private readonly access: StaffAccess,
   ) {}
+
+  /** The day a payment was made: today, or as far back as the settings allow and the loan can take. */
+  private async assertPaidOn(loan: LoanRecord, paidOn: string | undefined): Promise<Day> {
+    const now = today();
+    if (!paidOn) return now;
+    const day = isoToDay(paidOn);
+    if (day > now) throw new ApiError(400, 'A payment cannot be dated in the future.', 'paidOn');
+    const furthest = now - (await this.settings.maxBackdateDays());
+    if (day < furthest) {
+      throw new ApiError(400, `A payment can be dated ${dayToIso(furthest)} at the earliest.`, 'paidOn');
+    }
+    if (day < now) await this.book.owedOn(loan.id, day);
+    return day;
+  }
+
+  private async assertWithinLimit(amount: Cents): Promise<void> {
+    const limit = (await this.settings.manualRepaymentLimit()) * 100;
+    if (limit > 0 && amount > limit) {
+      throw new ApiError(
+        400,
+        `One request may record at most ${formatMoney(limit, await this.settings.currency())}.`,
+        'amount',
+      );
+    }
+  }
+
+  /** What the checker should know about the day the money was paid. */
+  private async datingFacts(
+    loan: LoanRecord | null,
+    amount: Cents | null,
+    paidOn: string | undefined,
+    currency: string,
+  ): Promise<string[]> {
+    if (!loan || amount === null || !paidOn || isoToDay(paidOn) >= today()) return [];
+    const giveBack = await this.book.previewGiveBack(loan.id, amount, isoToDay(paidOn));
+    if (!giveBack) return ['Posted as of the payment date, when the loan’s history allows it.'];
+    const total = giveBack.interest + giveBack.penalty + giveBack.tax;
+    return total > 0
+      ? [`Posted as of ${formatDay(isoToDay(paidOn))}: ${formatMoney(total, currency)} charged since then is given back.`]
+      : [`Posted as of ${formatDay(isoToDay(paidOn))}.`];
+  }
 
   private async loanFor(maker: Principal, loanId: string): Promise<LoanRecord> {
     const loan = await this.book.find(loanId);
-    assertProviderAccess(maker, loan.providerId, 'Loan');
+    await this.access.assertRecord(maker, loan, 'Loan');
     return loan;
   }
 
@@ -88,7 +160,7 @@ export class ServicingApprovalHandlers implements OnModuleInit {
   }
 
   onModuleInit(): void {
-    const loanScope = async (loanId: string) => ({ providerId: (await this.book.find(loanId)).providerId });
+    const loanScope = async (loanId: string) => this.access.requestScope(await this.book.find(loanId));
 
     this.register<ManualRepaymentPayload>({
       action: SERVICING_ACTIONS.manualRepayment,
@@ -99,7 +171,15 @@ export class ServicingApprovalHandlers implements OnModuleInit {
       describe: async (p, maker) => {
         const loan = await this.loanFor(maker, p.loanId);
         if (loan.status !== 'ACTIVE') throw new ApiError(409, 'Only an active loan can take a repayment.');
-        amountOf(p.amount);
+        await this.assertWithinLimit(amountOf(p.amount));
+        const problem = referenceProblem(p.source ?? 'OTHER', p.reference);
+        if (problem) throw new ApiError(400, problem, 'reference');
+        await this.book.assertReferenceFree(loan.providerId, p.reference);
+        await this.assertPaidOn(loan, p.paidOn);
+        if (p.evidenceId) await this.evidence.unused(p.evidenceId, loan.id);
+        else if (await this.settings.receiptRequired()) {
+          throw new ApiError(400, 'Attach the receipt or bank slip.', 'evidenceId');
+        }
         return {
           resourceId: loan.id,
           summary: `Manual repayment of ${p.amount} on ${loan.loanNumber} (${p.reference})`,
@@ -109,28 +189,121 @@ export class ServicingApprovalHandlers implements OnModuleInit {
       },
       execute: async (p, maker, context) => {
         const amount = amountOf(p.amount);
-        const posted = await this.book.repay({
-          loanId: p.loanId,
-          amount,
-          channel: 'MANUAL',
-          externalReference: p.reference,
-          actor: applyingActor(maker, context),
-        });
-        this.payments.notifyAfterRepayment(p.loanId, amount, posted.repayment.receiptNo);
-        return posted.repayment.receiptNo;
+        const receiptNo = await this.tx.run(async () => {
+          const posted = await this.book.repay({
+            loanId: p.loanId,
+            amount,
+            channel: 'MANUAL',
+            externalReference: p.reference,
+            paymentSource: p.source ?? null,
+            note: p.note ?? null,
+            valueDay: p.paidOn ? isoToDay(p.paidOn) : undefined,
+            actor: applyingActor(maker, context),
+          });
+          if (p.evidenceId) await this.evidence.link(p.evidenceId, posted.repayment.id);
+          return posted.repayment.receiptNo;
+        }, RETRY_DEADLOCKS);
+        this.payments.notifyAfterRepayment(p.loanId, amount, receiptNo);
+        return receiptNo;
       },
       present: async (p) => {
         const ctx = displayContext(await this.settings.currency());
         const loan = await this.book.find(p.loanId).catch(() => null);
+        const receipt = p.evidenceId ? await this.evidence.find(p.evidenceId) : null;
+        const amount = parseUserAmount(p.amount);
+        const waiting = loan ? await this.payments.unbooked({ providerId: null, branches: null, loanId: loan.id }, 1, 5) : null;
         return this.presentation(loan, `record a repayment on loan “${loan?.loanNumber ?? ''}”`, {
           rows: [
             oneOff('Amount received', text(ctx.money(p.amount))),
+            ...(p.source ? [oneOff('How it was paid', text(PAYMENT_SOURCE_LABELS[p.source]))] : []),
+            ...(p.paidOn ? [oneOff('Paid on', text(formatDay(isoToDay(p.paidOn))))] : []),
             oneOff('Reference', text(p.reference, { mono: true })),
+            oneOff(
+              'Receipt',
+              receipt
+                ? { type: 'file', text: receipt.fileName, href: `/api/lending/repayment-evidence/${receipt.id}` }
+                : text(null, { empty: 'Not attached' }),
+            ),
             oneOff('Note', text(p.note)),
           ],
           impact: [
             ...this.loanFacts(loan, ctx.currency),
+            ...(waiting?.total
+              ? [
+                  `This loan has a wallet payment that was never booked (${waiting.rows
+                    .map((r) => formatMoney(r.amount, ctx.currency))
+                    .join(', ')}). If this is the same money, reject this request and settle that payment instead.`,
+                ]
+              : []),
+            ...(await this.datingFacts(loan, amount, p.paidOn, ctx.currency)),
             'Applied as if the borrower paid it: penalties first, then fees, interest, tax and principal. Posts a journal and issues a receipt.',
+          ],
+        });
+      },
+    });
+
+    this.register<SettlePaymentPayload>({
+      action: SERVICING_ACTIONS.settlePayment,
+      resourceType: 'PaymentIntent',
+      checkerPermissions: lendingCheckers('repayments'),
+      mandatory: true,
+      scope: async (p) => loanScope((await this.payments.settleable(p.paymentId)).loanId),
+      describe: async (p, maker) => {
+        const payment = await this.payments.settleable(p.paymentId);
+        const loan = await this.loanFor(maker, payment.loanId);
+        amountOf(p.amount);
+        if (!isBankReference(p.reference)) throw new ApiError(400, BANK_REFERENCE_HINT, 'reference');
+        await this.book.assertReferenceFree(loan.providerId, p.reference);
+        if (loan.status === 'ACTIVE') await this.assertPaidOn(loan, p.paidOn);
+        return {
+          resourceId: payment.id,
+          summary: `Settle a wallet payment of ${p.amount} on ${loan.loanNumber} (${p.reference})`,
+          before: null,
+          after: { ...p },
+        };
+      },
+      execute: async (p, maker, context) => {
+        const settled = await this.payments.settle(
+          p.paymentId,
+          {
+            reference: p.reference,
+            amount: amountOf(p.amount),
+            valueDay: isoToDay(p.paidOn),
+            note: p.note ?? null,
+          },
+          applyingActor(maker, context),
+        );
+        return settled.receiptNo ?? 'HELD';
+      },
+      present: async (p) => {
+        const ctx = displayContext(await this.settings.currency());
+        const payment = await this.payments.payment(p.paymentId);
+        const loan = payment ? await this.book.find(payment.loanId).catch(() => null) : null;
+        const amount = parseUserAmount(p.amount);
+        return this.presentation(loan, `book a wallet payment on loan “${loan?.loanNumber ?? ''}”`, {
+          rows: [
+            oneOff('Amount to book', text(ctx.money(p.amount))),
+            ...(payment
+              ? [
+                  oneOff('Asked for', text(formatMoney(payment.amount, ctx.currency))),
+                  ...(payment.reportedAmount === null
+                    ? []
+                    : [oneOff('Reported by the gateway', text(formatMoney(payment.reportedAmount, ctx.currency)))]),
+                  oneOff('Started', text(formatDateTime(payment.createdAt))),
+                  oneOff('Why it was not booked', text(payment.failureReason, { empty: 'No confirmation came' })),
+                ]
+              : []),
+            oneOff('Bank reference', text(p.reference, { mono: true })),
+            oneOff('Paid on', text(formatDay(isoToDay(p.paidOn)))),
+            oneOff('Note', text(p.note)),
+          ],
+          impact: [
+            ...this.loanFacts(loan, ctx.currency),
+            ...(await this.datingFacts(loan, amount, p.paidOn, ctx.currency)),
+            loan && loan.status !== 'ACTIVE'
+              ? 'The loan cannot take a payment any more: the money is held on it as the borrower’s, to be refunded.'
+              : 'Books the payment once: a confirmation that arrives later changes nothing.',
+            'Check the amount, the reference and the day against the bank statement first.',
           ],
         });
       },

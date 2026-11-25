@@ -28,6 +28,12 @@ class Browser {
   cookieHeader() {
     return [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ');
   }
+
+  /** A cookie by its development name (production adds a __Host- prefix). */
+  cookie(name) {
+    return this.jar.get(`__Host-${name}`) ?? this.jar.get(name);
+  }
+
   store(res) {
     for (const c of res.headers.getSetCookie?.() ?? []) {
       const [pair, ...attrs] = c.split(';');
@@ -41,7 +47,7 @@ class Browser {
   }
   async request(method, path, { json, headers = {} } = {}) {
     const h = { cookie: this.cookieHeader(), origin: base, 'x-requested-with': 'appcore', ...headers };
-    if (method !== 'GET') h['x-csrf-token'] = decodeURIComponent(this.jar.get('appcore.csrf') ?? '');
+    if (method !== 'GET') h['x-csrf-token'] = decodeURIComponent(this.cookie('appcore.csrf') ?? '');
     let body;
     if (json !== undefined) {
       body = JSON.stringify(json);
@@ -74,7 +80,14 @@ const brokenPage = (html) =>
   /Application error|Internal Server Error|Unhandled Runtime Error|__next_error__/i.test(html);
 const unique = (prefix) => `${prefix}${Date.now().toString(36).toUpperCase()}`;
 
-async function signIn(username, password) {
+/** The password the demo users were seeded with (SEED_PASSWORD, see backend/prisma/seed.ts). */
+const PASSWORD = process.env.SEED_PASSWORD;
+if (!PASSWORD) {
+  console.error('Set SEED_PASSWORD to the password the demo users were seeded with.');
+  process.exit(2);
+}
+
+async function signIn(username, password = PASSWORD) {
   const b = new Browser();
   await b.page('/login');
   const r = await b.api('POST', '/api/auth/login', { json: { username, password } });
@@ -88,8 +101,8 @@ async function approveAs(checker, approvalId, label) {
 }
 
 // ── Staff console pages ─────────────────────────────────────────────────────
-const admin = await signIn('admin', 'Admin@12345');
-const approver = await signIn('approver', 'Passw0rd!2026');
+const admin = await signIn('admin');
+const approver = await signIn('approver');
 const pages = [
   '/admin', '/admin/applications', '/admin/loans', '/admin/disbursements', '/admin/repayments',
   '/admin/borrowers', '/admin/documents', '/admin/notifications', '/admin/notifications?tab=log',
@@ -167,7 +180,7 @@ const connectPage = await borrower.page('/connect?test=1');
 ok(connectPage.status === 200 && !brokenPage(connectPage.html), 'connect page renders');
 await borrower.page('/connect?test=1');
 const login = await borrower.api('POST', '/api/app/auth/test-login', { json: { phone: localPhone, fullName: 'Smoke Borrower' } });
-ok(login.status === 200 && borrower.jar.has('sme.borrower'), 'test sign-in sets the sealed session cookie', `${login.status} ${short(login.error)}`);
+ok(login.status === 200 && borrower.cookie('sme.borrower') !== undefined, 'test sign-in sets the sealed session cookie', `${login.status} ${short(login.error)}`);
 ok(!login.body?.meta?.borrowerSession, 'the session token never reaches the browser');
 for (const path of ['/home', '/loans', '/applications', '/me', `/products/${productId}`]) {
   const p = await borrower.page(path);
@@ -226,12 +239,12 @@ const csvText = await csv.text();
 ok(csv.status === 200 && /text\/csv/.test(csv.headers.get('content-type') ?? '') && csvText.includes('Provider'), 'portfolio CSV export', `${csv.status} ${csv.headers.get('content-type')}`);
 
 const logout = await borrower.api('POST', '/api/app/auth/logout');
-ok(logout.status === 200 && !borrower.jar.has('sme.borrower'), 'borrower sign-out clears the cookie', `${logout.status}`);
+ok(logout.status === 200 && borrower.cookie('sme.borrower') === undefined, 'borrower sign-out clears the cookie', `${logout.status}`);
 const afterLogout = await borrower.page('/home');
 ok(afterLogout.status === 307, 'and the app sends them to /connect again');
 
 // ── Access ──────────────────────────────────────────────────────────────────
-const jdoe = await signIn('jdoe', 'Passw0rd!2026');
+const jdoe = await signIn('jdoe');
 const denied = await jdoe.page('/admin/loans');
 ok(denied.status === 307 && /forbidden/.test(denied.location ?? ''), 'user without lending rights is sent to /forbidden', `${denied.status} → ${denied.location}`);
 const deniedApi = await jdoe.api('GET', '/api/lending/loans');

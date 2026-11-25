@@ -7,12 +7,7 @@ import {
   themeToCss,
   themeToDarkCssVariables,
 } from '@/infrastructure/config/theme';
-import {
-  colorModeCookie,
-  effectiveColorMode,
-  parseColorMode,
-  resolveColorMode,
-} from './color-mode';
+import { effectiveColorMode, parseColorMode, resolveColorMode } from './color-mode';
 
 describe('colour modes', () => {
   it('honours the user choice only when switching is allowed', () => {
@@ -26,12 +21,6 @@ describe('colour modes', () => {
     expect(resolveColorMode('system', true)).toBe('dark');
     expect(resolveColorMode('system', false)).toBe('light');
     expect(resolveColorMode('light', true)).toBe('light');
-  });
-
-  it('writes a year-long, lax cookie (secure over https)', () => {
-    expect(colorModeCookie('dark', true)).toBe(
-      'appcore.color-mode=dark; Path=/; Max-Age=31536000; SameSite=Lax; Secure',
-    );
   });
 });
 

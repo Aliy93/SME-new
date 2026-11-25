@@ -44,6 +44,17 @@ export class ApiError extends AppError {
   }
 }
 
+/** The bank or teller reference is already on another receipt: the same money, recorded before. */
+export class ReferenceTakenError extends ApiError {
+  constructor(
+    readonly reference: string,
+    readonly receipt: string,
+  ) {
+    super(409, `Reference ${reference} was already posted as ${receipt}.`, 'reference');
+    this.name = 'ReferenceTakenError';
+  }
+}
+
 /** Core banking could not answer (not configured, unreachable, or refused). */
 export class CoreBankingError extends ApiError {
   constructor(message: string) {

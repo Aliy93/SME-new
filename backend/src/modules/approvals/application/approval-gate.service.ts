@@ -23,7 +23,11 @@ import { ErrorCode } from '#core/domain/errors/error-codes.js';
 import { grantsUnscoped } from '#modules/authorization/domain/permission.js';
 import { USER_REPOSITORY, type UserRepository } from '#modules/users/domain/user.repository.js';
 import { ApprovalRequest } from '../domain/approval-request.js';
-import { APPROVAL_REPOSITORY, type ApprovalRepository } from './approval.repository.js';
+import {
+  APPROVAL_REPOSITORY,
+  type ApprovalRepository,
+  type Confinement,
+} from './approval.repository.js';
 
 export interface ApprovalPolicy {
   enabled: boolean;
@@ -101,21 +105,19 @@ export class ApprovalGateService implements ApprovalGate, OnApplicationBootstrap
   }
 
   /**
-   * The slice a principal is confined to, as "key:value" (null: not confined).
-   * Comes from the scoping attributes feature modules contribute.
+   * What a principal is confined to (empty: not confined), from the scoping
+   * attributes feature modules contribute.
    */
-  scopeOf(principal: Principal): string | null {
-    for (const key of this.attributes.scopingKeys()) {
+  confinementOf(principal: Pick<Principal, 'attributes'>): Confinement {
+    return this.attributes.scopingKeys().flatMap((key) => {
       const value = principal.attributes[key];
-      if (value) return `${key}:${value}`;
-    }
-    return null;
+      return value ? [value.split(',').map((v) => `${key}:${v}`)] : [];
+    });
   }
 
-  /** May this principal see a request of this scope? */
-  inScope(principal: Principal, requestScope: string | null): boolean {
-    const own = this.scopeOf(principal);
-    return own === null || own === requestScope;
+  /** May this principal see a request of these slices? */
+  inScope(principal: Pick<Principal, 'attributes'>, requestScopes: readonly string[]): boolean {
+    return this.confinementOf(principal).every((own) => own.some((s) => requestScopes.includes(s)));
   }
 
   /** Actions the principal may decide (holds approvals:approve and each handler permission). */
@@ -134,7 +136,7 @@ export class ApprovalGateService implements ApprovalGate, OnApplicationBootstrap
     const handler = this.handlers.get(request.action)!;
     // Fail fast: the maker learns about invalid input now, not after review.
     const description = await handler.describe(request.payload, request.principal);
-    const scope = await this.requestScope(handler, request);
+    const scopes = await this.requestScopes(handler, request);
     if (description.resourceId) {
       const pending = await this.repo.findPendingFor(handler.resourceType, description.resourceId);
       if (pending) {
@@ -159,7 +161,7 @@ export class ApprovalGateService implements ApprovalGate, OnApplicationBootstrap
       checkerPermissions: [...handler.checkerPermissions],
       expiresAt: new Date(Date.now() + this.policy.expiryHours * 3_600_000),
       correlationId: this.context.current()?.correlationId ?? null,
-      scope,
+      scopes,
     });
     await this.repo.create(approval);
     // The *_REQUESTED audit record shows the proposed values next to the current ones.
@@ -171,10 +173,7 @@ export class ApprovalGateService implements ApprovalGate, OnApplicationBootstrap
       proposed: true,
     });
 
-    const checkerIds = await this.users.findActiveUserIds({
-      allPermissions: [APPROVE_PERMISSION, ...handler.checkerPermissions],
-      excludeIds: [request.principal.userId],
-    });
+    const checkerIds = await this.entitledCheckers(handler, request.principal.userId, scopes);
     await this.events.publish<ApprovalSubmittedEvent>({
       name: AppEvents.ApprovalSubmitted,
       payload: {
@@ -206,18 +205,35 @@ export class ApprovalGateService implements ApprovalGate, OnApplicationBootstrap
     return { status: 'PENDING', ticket };
   }
 
-  /** The canonical scope of a submission ("providerId:p1"), from the handler. */
-  private async requestScope(
+  /** The slices a submission belongs to ("providerId:p1"), from the handler. */
+  private async requestScopes(
     handler: ApprovalHandler,
     request: GateRequest<unknown>,
-  ): Promise<string | null> {
-    if (!handler.scope) return null;
+  ): Promise<string[]> {
+    if (!handler.scope) return [];
     const values = (await handler.scope(request.payload, request.principal)) ?? {};
-    for (const key of this.attributes.scopingKeys()) {
-      const value = values[key];
-      if (value) return `${key}:${value}`;
+    return this.attributes.scopingKeys().flatMap((key) => {
+      const value = values[key] ?? [];
+      return [value].flat().filter(Boolean).map((v) => `${key}:${v}`);
+    });
+  }
+
+  /** Who is told: people who may decide the action and see a request of these slices. */
+  private async entitledCheckers(
+    handler: ApprovalHandler,
+    makerId: string,
+    scopes: readonly string[],
+  ): Promise<string[]> {
+    const ids = await this.users.findActiveUserIds({
+      allPermissions: [APPROVE_PERMISSION, ...handler.checkerPermissions],
+      excludeIds: [makerId],
+    });
+    if (this.attributes.scopingKeys().length === 0) return ids;
+    const seeing: string[] = [];
+    for (const id of ids) {
+      if (this.inScope({ attributes: await this.attributes.resolve(id) }, scopes)) seeing.push(id);
     }
-    return null;
+    return seeing;
   }
 
   /** Misconfiguration check: an action under approval without a handler is ignored. */

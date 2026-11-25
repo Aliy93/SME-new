@@ -12,16 +12,36 @@ import {
   AuthenticatedOnly,
   RequirePermissions,
 } from '#modules/authorization/presentation/authorization.decorators.js';
-import { LendingId } from '#modules/lending/kernel/presentation/lending-dto.js';
+import { branchCode, LendingId } from '#modules/lending/kernel/presentation/lending-dto.js';
 import { StaffScopesUseCases } from '../application/staff-scopes.use-cases.js';
 
 const StaffScopeDto = apiSchema(
   'LendingStaffScope',
-  z.object({ userId: z.string(), providerId: z.string().nullable(), providerName: z.string().nullable() }),
+  z.object({
+    userId: z.string(),
+    providerId: z.string().nullable(),
+    providerName: z.string().nullable(),
+    /** Branches and districts; none: every branch. */
+    units: z.array(
+      z.object({ kind: z.enum(['BRANCH', 'DISTRICT']), code: z.string(), name: z.string().nullable() }),
+    ),
+  }),
+);
+const StaffUnitsDto = apiSchema(
+  'LendingStaffUnits',
+  z.object({
+    branches: z.array(
+      z.object({ code: z.string(), name: z.string(), district: z.string().nullable(), active: z.boolean() }),
+    ),
+    districts: z.array(z.object({ code: z.string(), name: z.string() })),
+  }),
 );
 
 const UserId = z.string().trim().min(1).max(64);
+const Locale = z.string().trim().max(10).optional();
+const LocaleQuery = z.object({ locale: Locale });
 const ListQuery = z.object({
+  locale: Locale,
   userIds: z
     .string()
     .max(8000)
@@ -29,10 +49,16 @@ const ListQuery = z.object({
     .transform((v) => [...new Set(v.split(',').map((s) => s.trim()).filter(Boolean))].slice(0, 200)),
 });
 const AssignSchema = z.strictObject({ providerId: LendingId.nullable() });
+const UnitsSchema = z.strictObject({
+  units: z
+    .array(z.strictObject({ kind: z.enum(['BRANCH', 'DISTRICT']), code: branchCode }))
+    .max(500),
+});
 
 /**
- * The lending provider a staff account is confined to (none: platform staff).
- * Part of managing users, so it takes AppCore's user permissions.
+ * The lending provider, branches and districts a staff account is confined to
+ * (none: platform staff). Part of managing users, so it takes AppCore's user
+ * permissions.
  */
 @ApiTags('Lending — Staff')
 @ApiStandardErrors()
@@ -44,28 +70,44 @@ export class StaffScopesController extends BaseController {
 
   @Get()
   @RequirePermissions('users:read')
-  @ApiOperation({ summary: 'Provider scopes of the given users (comma-separated ids)' })
+  @ApiOperation({ summary: 'Scopes of the given users (comma-separated ids)' })
   @ApiEnvelope(200, 'Scopes', { type: 'array', items: StaffScopeDto.ref })
   async list(
     @Query(zod(ListQuery)) query: z.infer<typeof ListQuery>,
   ): Promise<ApiResult<Array<ApiDto<typeof StaffScopeDto>>>> {
-    return this.ok(await this.scopes.list(query.userIds));
+    return this.ok(await this.scopes.list(query.userIds, query.locale));
   }
 
   @Get('me')
   @AuthenticatedOnly()
-  @ApiOperation({ summary: 'The provider the signed-in member works for (none: platform staff)' })
+  @ApiOperation({ summary: 'The provider and branches the signed-in member works for (none: platform staff)' })
   @ApiEnvelope(200, 'Scope', StaffScopeDto)
-  async mine(@CurrentPrincipal() principal: Principal): Promise<ApiResult<ApiDto<typeof StaffScopeDto>>> {
-    return this.ok(await this.scopes.mine(principal));
+  async mine(
+    @CurrentPrincipal() principal: Principal,
+    @Query(zod(LocaleQuery)) query: z.infer<typeof LocaleQuery>,
+  ): Promise<ApiResult<ApiDto<typeof StaffScopeDto>>> {
+    return this.ok(await this.scopes.mine(principal, query.locale));
+  }
+
+  @Get('units')
+  @RequirePermissions('users:read')
+  @ApiOperation({ summary: 'The branches and districts a user may be confined to' })
+  @ApiEnvelope(200, 'Branches and districts', StaffUnitsDto)
+  async units(
+    @Query(zod(LocaleQuery)) query: z.infer<typeof LocaleQuery>,
+  ): Promise<ApiResult<ApiDto<typeof StaffUnitsDto>>> {
+    return this.ok(await this.scopes.units(query.locale));
   }
 
   @Get(':userId')
   @RequirePermissions('users:read')
-  @ApiOperation({ summary: "A user's provider scope" })
+  @ApiOperation({ summary: "A user's provider, branches and districts" })
   @ApiEnvelope(200, 'Scope', StaffScopeDto)
-  async get(@Param('userId', zod(UserId)) userId: string): Promise<ApiResult<ApiDto<typeof StaffScopeDto>>> {
-    return this.ok(await this.scopes.get(userId));
+  async get(
+    @Param('userId', zod(UserId)) userId: string,
+    @Query(zod(LocaleQuery)) query: z.infer<typeof LocaleQuery>,
+  ): Promise<ApiResult<ApiDto<typeof StaffScopeDto>>> {
+    return this.ok(await this.scopes.get(userId, query.locale));
   }
 
   @Put(':userId')
@@ -79,5 +121,18 @@ export class StaffScopesController extends BaseController {
     @Body(zod(AssignSchema)) body: z.infer<typeof AssignSchema>,
   ): Promise<ApiResult<ApiDto<typeof StaffScopeDto>>> {
     return this.ok(await this.scopes.assign(principal, userId, body.providerId));
+  }
+
+  @Put(':userId/units')
+  @RequirePermissions('users:update')
+  @ApiOperation({ summary: 'Confine a user to branches and districts, or clear them (their sessions end)' })
+  @ApiZodBody(UnitsSchema)
+  @ApiEnvelope(200, 'Scope', StaffScopeDto)
+  async assignUnits(
+    @CurrentPrincipal() principal: Principal,
+    @Param('userId', zod(UserId)) userId: string,
+    @Body(zod(UnitsSchema)) body: z.infer<typeof UnitsSchema>,
+  ): Promise<ApiResult<ApiDto<typeof StaffScopeDto>>> {
+    return this.ok(await this.scopes.assignUnits(principal, userId, body.units));
   }
 }

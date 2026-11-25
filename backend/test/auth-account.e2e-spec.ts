@@ -1,5 +1,5 @@
 import { currentStep, totpAt } from '#modules/auth/infrastructure/mfa/totp.js';
-import { freshIp, unique, useApi, type ApiClient } from './support/api.js';
+import { SEED_PASSWORD, SEED_TOTP_SECRET, freshIp, unique, useApi, type ApiClient } from './support/api.js';
 
 // Sign-in in all its shapes (password change, MFA, refresh, logout) and the
 // self-service account API, on accounts the tests create for themselves.
@@ -113,7 +113,7 @@ describe('sign-in', () => {
 
   it('verifies the MFA demo account with a time-based code, and refuses a wrong one', async () => {
     const ip = freshIp();
-    const first = await login('mfa.demo', 'Passw0rd!2026', ip);
+    const first = await login('mfa.demo', SEED_PASSWORD, ip);
     expect(first.body.data.status).toBe('MFA_REQUIRED');
     const challengeId = first.body.data.mfa!.challengeId;
 
@@ -124,7 +124,7 @@ describe('sign-in', () => {
     expect(wrong.status).toBe(401);
 
     const verified = await api.call<Outcome>('POST', '/api/v1/auth/mfa/verify', {
-      body: { challengeId, code: totpAt('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', currentStep()) },
+      body: { challengeId, code: totpAt(SEED_TOTP_SECRET, currentStep()) },
       clientIp: ip,
     });
     expect(verified.status).toBe(200);

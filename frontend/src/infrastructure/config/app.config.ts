@@ -198,7 +198,7 @@ export const appConfig = defineAppConfig({
           labelKey: 'lending.nav.notifications',
           href: '/admin/notifications',
           icon: 'BellRing',
-          permissions: ['lending.notifications:read'],
+          permissions: ['lending.notifications:read', 'lending.notifications.campaigns:read'],
         },
       ],
     },

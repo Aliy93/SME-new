@@ -56,6 +56,6 @@ export const reportProducts = staffRoute('GET /lending/reports/products', lp('re
   timeoutMs: 60_000,
 });
 export const exportReport = staffFileRoute('GET /lending/reports/export', lp('reports', 'read'), {
-  query: ['report', 'providerId', 'from', 'to', 'class', 'q'],
+  query: ['report', 'format', 'providerId', 'from', 'to', 'class', 'q'],
   timeoutMs: 120_000,
 });

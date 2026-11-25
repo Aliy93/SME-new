@@ -313,7 +313,7 @@ const usersRoles: CliCommand = {
   summary: 'Add or remove roles of a user',
   description:
     'For restoring access when no administrator is left who can do it in the\n' +
-    'application. Role changes reach the user at their next sign-in or token refresh.',
+    'application. A role change ends the sessions of the user, who signs in again with the new rights.',
   args: [USERNAME],
   options: [
     { name: 'add', type: 'list', valueName: 'code', description: 'Role(s) to add' },
@@ -344,6 +344,7 @@ const usersRoles: CliCommand = {
     ctx.out.emit({ user: summary(saved) }, () => {
       ctx.out.success(`"${saved.username}" now has role(s) ${saved.roleCodes.join(', ')}.`);
     });
+    warnIfSessionsAreLocal(ctx);
     return ExitCode.OK;
   },
 };

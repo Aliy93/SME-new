@@ -82,8 +82,11 @@ export const ProfileDto = apiSchema(
     borrowed: Money,
     documents: z.array(DocumentItemSchema),
     supportPhone: z.string().nullable(),
+    offersBySms: z.boolean(),
   }),
 );
+
+export const OffersChoiceSchema = z.strictObject({ accepts: z.boolean() });
 
 export const BorrowerProductDto = apiSchema(
   'LendingBorrowerProduct',

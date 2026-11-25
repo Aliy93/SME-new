@@ -4,6 +4,7 @@ import { PrismaService } from '#core/infrastructure/prisma/prisma.service.js';
 import { isDebitNormal } from '#modules/lending/domain/accounting/chart.js';
 import { dateFromDay, dayFromDate, type Day } from '#modules/lending/domain/business-date.js';
 import { toCents } from '#modules/lending/domain/money.js';
+import { borrowersIn, recordsIn } from '#modules/lending/kernel/infrastructure/staff-scope.where.js';
 import type {
   ActiveLoanRow,
   CollectedDay,
@@ -15,7 +16,7 @@ import type {
   DashboardCounts,
   DisbursementReportRow,
   LoanBookRow,
-  ProviderScope,
+  ReportScope,
   ReceiptReportRow,
   ReportQueries,
 } from '../application/ports/report-queries.port.js';
@@ -29,8 +30,13 @@ function chunks<T>(items: readonly T[], size = IN_CHUNK): T[][] {
   return out;
 }
 
-const scoped = (scope: ProviderScope) => (scope ? { providerId: scope } : {});
-const loanScoped = (scope: ProviderScope) => (scope ? { loan: { providerId: scope } } : {});
+/** Paid out, and not returned by the bank since. */
+const DISBURSED = { disbursementDate: { not: null }, status: { not: 'REVERSED' } } as const;
+/** What is kept per provider (accounts, products), whatever the branch. */
+const ofProvider = (scope: ReportScope) => (scope.providerId ? { providerId: scope.providerId } : {});
+/** Loans and applications. */
+const scoped = (scope: ReportScope) => recordsIn(scope);
+const loanScoped = (scope: ReportScope) => ({ loan: recordsIn(scope) });
 const period = (from: Day, to: Day) => ({ gte: dateFromDay(from), lte: dateFromDay(to) });
 const dayOrNull = (d: Date | null) => (d ? dayFromDate(d) : null);
 
@@ -42,16 +48,16 @@ export class PrismaReportQueries implements ReportQueries {
     return this.prisma.db;
   }
 
-  async providers(scope: ProviderScope): Promise<ReportProvider[]> {
+  async providers(scope: ReportScope): Promise<ReportProvider[]> {
     const rows = await this.db.loanProvider.findMany({
-      where: scope ? { id: scope } : {},
+      where: scope.providerId ? { id: scope.providerId } : {},
       orderBy: { displayOrder: 'asc' },
       select: { id: true, name: true, reservedFunds: true, nplThresholdDays: true },
     });
     return rows.map((p) => ({ ...p, reservedFunds: toCents(p.reservedFunds) }));
   }
 
-  async activeLoans(scope: ProviderScope): Promise<ActiveLoanRow[]> {
+  async activeLoans(scope: ReportScope): Promise<ActiveLoanRow[]> {
     const loans = await this.db.loan.findMany({
       where: { status: 'ACTIVE', ...scoped(scope) },
       select: {
@@ -94,15 +100,15 @@ export class PrismaReportQueries implements ReportQueries {
     }));
   }
 
-  async accountBalances(scope: ProviderScope, systemKeys: readonly string[]) {
+  async accountBalances(scope: ReportScope, systemKeys: readonly string[]) {
     const rows = await this.db.ledgerAccount.findMany({
-      where: { systemKey: { in: [...systemKeys] }, ...scoped(scope) },
+      where: { systemKey: { in: [...systemKeys] }, ...ofProvider(scope) },
       select: { providerId: true, systemKey: true, balance: true },
     });
     return rows.map((r) => ({ providerId: r.providerId, systemKey: r.systemKey ?? '', balance: toCents(r.balance) }));
   }
 
-  async collectedByDay(from: Day, to: Day, scope: ProviderScope): Promise<CollectedDay[]> {
+  async collectedByDay(from: Day, to: Day, scope: ReportScope): Promise<CollectedDay[]> {
     const groups = await this.db.repayment.groupBy({
       by: ['valueDate'],
       where: { status: 'POSTED', valueDate: period(from, to), ...loanScoped(scope) },
@@ -130,7 +136,7 @@ export class PrismaReportQueries implements ReportQueries {
     }));
   }
 
-  async collectedByChannel(from: Day, to: Day, scope: ProviderScope) {
+  async collectedByChannel(from: Day, to: Day, scope: ReportScope) {
     const groups = await this.db.repayment.groupBy({
       by: ['channel'],
       where: { status: 'POSTED', valueDate: period(from, to), ...loanScoped(scope) },
@@ -142,10 +148,10 @@ export class PrismaReportQueries implements ReportQueries {
     );
   }
 
-  async disbursedByDay(from: Day, to: Day, scope: ProviderScope): Promise<DisbursedDay[]> {
+  async disbursedByDay(from: Day, to: Day, scope: ReportScope): Promise<DisbursedDay[]> {
     const groups = await this.db.loan.groupBy({
       by: ['disbursementDate'],
-      where: { disbursementDate: period(from, to), ...scoped(scope) },
+      where: { ...DISBURSED, disbursementDate: period(from, to), ...scoped(scope) },
       _sum: { principalAmount: true },
       _count: { _all: true },
     });
@@ -156,13 +162,14 @@ export class PrismaReportQueries implements ReportQueries {
     );
   }
 
-  async borrowersDisbursed(range: { from: Day; to: Day } | null, scope: ProviderScope): Promise<number> {
+  async borrowersDisbursed(range: { from: Day; to: Day } | null, scope: ReportScope): Promise<number> {
     return this.db.borrower.count({
       where: {
         loans: {
           some: {
             ...scoped(scope),
-            disbursementDate: range ? period(range.from, range.to) : { not: null },
+            ...DISBURSED,
+            ...(range ? { disbursementDate: period(range.from, range.to) } : {}),
           },
         },
       },
@@ -204,7 +211,7 @@ export class PrismaReportQueries implements ReportQueries {
     };
   }
 
-  async disbursementAttempts(from: Day, to: Day, scope: ProviderScope): Promise<DisbursementReportRow[]> {
+  async disbursementAttempts(from: Day, to: Day, scope: ReportScope): Promise<DisbursementReportRow[]> {
     const attempts = await this.db.disbursementAttempt.findMany({
       where: { createdAt: { gte: dateFromDay(from), lt: dateFromDay(to + 1) }, ...loanScoped(scope) },
       include: {
@@ -241,7 +248,7 @@ export class PrismaReportQueries implements ReportQueries {
     }));
   }
 
-  async receipts(from: Day, to: Day, scope: ProviderScope): Promise<ReceiptReportRow[]> {
+  async receipts(from: Day, to: Day, scope: ReportScope): Promise<ReceiptReportRow[]> {
     const rows = await this.db.repayment.findMany({
       where: { valueDate: period(from, to), ...loanScoped(scope) },
       include: {
@@ -282,11 +289,11 @@ export class PrismaReportQueries implements ReportQueries {
   async regulatoryLoans(
     from: Day,
     to: Day,
-    scope: ProviderScope,
+    scope: ReportScope,
     search: { q: string | null; phone: string | null },
     page: { skip?: number; take?: number },
   ): Promise<{ loans: RegulatoryLoan[]; total: number }> {
-    const where: Prisma.LoanWhereInput = { disbursementDate: period(from, to), ...scoped(scope) };
+    const where: Prisma.LoanWhereInput = { ...DISBURSED, disbursementDate: period(from, to), ...scoped(scope) };
     if (search.q) {
       where.OR = [
         { loanNumber: { contains: search.q } },
@@ -385,7 +392,7 @@ export class PrismaReportQueries implements ReportQueries {
     for (const ids of chunks(borrowerIds)) {
       out.push(
         ...(await this.db.loan.findMany({
-          where: { borrowerId: { in: ids }, disbursementDate: { not: null } },
+          where: { borrowerId: { in: ids }, ...DISBURSED },
           select: { id: true, borrowerId: true, providerId: true },
           orderBy: [{ disbursementDate: 'asc' }, { createdAt: 'asc' }],
         })),
@@ -394,19 +401,19 @@ export class PrismaReportQueries implements ReportQueries {
     return out;
   }
 
-  async products(scope: ProviderScope) {
+  async products(scope: ReportScope) {
     const rows = await this.db.loanProduct.findMany({
-      where: { deletedAt: null, ...scoped(scope) },
+      where: { deletedAt: null, ...ofProvider(scope) },
       select: { id: true, name: true, status: true, provider: { select: { name: true } } },
       orderBy: [{ provider: { displayOrder: 'asc' } }, { name: 'asc' }],
     });
     return rows.map((p) => ({ id: p.id, name: p.name, status: p.status, providerName: p.provider.name }));
   }
 
-  async disbursedGroups(scope: ProviderScope) {
+  async disbursedGroups(scope: ReportScope) {
     const groups = await this.db.loan.groupBy({
       by: ['productId', 'status'],
-      where: { ...scoped(scope), disbursementDate: { not: null } },
+      where: { ...scoped(scope), ...DISBURSED },
       _count: { _all: true },
       _sum: { principalAmount: true },
     });
@@ -418,12 +425,12 @@ export class PrismaReportQueries implements ReportQueries {
     }));
   }
 
-  async loanStatusCounts(scope: ProviderScope) {
+  async loanStatusCounts(scope: ReportScope) {
     const groups = await this.db.loan.groupBy({ by: ['status'], where: scoped(scope), _count: { _all: true } });
     return new Map(groups.map((g) => [g.status, g._count._all]));
   }
 
-  async loanBook(scope: ProviderScope): Promise<LoanBookRow[]> {
+  async loanBook(scope: ReportScope): Promise<LoanBookRow[]> {
     const loans = await this.db.loan.findMany({
       where: scoped(scope),
       include: {
@@ -458,22 +465,24 @@ export class PrismaReportQueries implements ReportQueries {
     }));
   }
 
-  async dashboardCounts(scope: ProviderScope, documentReviewer: string | null): Promise<DashboardCounts> {
+  async dashboardCounts(scope: ReportScope, documentReviewer: string | null): Promise<DashboardCounts> {
     const [submitted, unknown, queued, documents, lent, served, ledger] = await Promise.all([
       this.db.loanApplication.count({ where: { status: 'SUBMITTED', ...scoped(scope) } }),
       this.db.disbursementAttempt.count({ where: { status: 'UNKNOWN', ...loanScoped(scope) } }),
       this.db.disbursementAttempt.count({
         where: { status: 'PENDING', loan: { status: 'PENDING_DISBURSEMENT', ...scoped(scope) } },
       }),
-      this.db.borrowerDocument.count({ where: { status: 'PENDING', providerId: documentReviewer } }),
+      this.db.borrowerDocument.count({
+        where: { status: 'PENDING', providerId: documentReviewer, borrower: borrowersIn(scope) },
+      }),
       this.db.loan.aggregate({
-        where: { ...scoped(scope), disbursementDate: { not: null } },
+        where: { ...scoped(scope), ...DISBURSED },
         _sum: { principalAmount: true },
         _count: { _all: true },
       }),
       this.borrowersDisbursed(null, scope),
       this.db.ledgerLine.aggregate({
-        where: scope ? { account: { providerId: scope } } : {},
+        where: { account: ofProvider(scope) },
         _sum: { debit: true, credit: true },
       }),
     ]);

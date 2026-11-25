@@ -20,7 +20,13 @@ import { lp } from '#modules/lending/domain/access/lending-permissions.js';
 import { LIST_TEMPLATE_HEADER, LIST_TEMPLATE_ROWS } from '#modules/lending/domain/eligibility-list.js';
 import { toLocalPhone } from '#modules/lending/domain/format.js';
 import { LendingEnvironment } from '#modules/lending/kernel/application/lending-environment.js';
-import { csvFile, LendingFileDto, type LendingFile } from '#modules/lending/kernel/presentation/lending-file.dto.js';
+import {
+  csvFile,
+  exportFormat,
+  LendingFileDto,
+  tableFile,
+  type LendingFile,
+} from '#modules/lending/kernel/presentation/lending-file.dto.js';
 import { LendingId } from '#modules/lending/kernel/presentation/lending-dto.js';
 import { CATALOGUE_ACTIONS } from '../application/catalogue-approval.handlers.js';
 import { EligibilityListsUseCases } from '../application/eligibility-lists.use-cases.js';
@@ -40,6 +46,7 @@ import {
 import { dataSetDto, listDto } from './catalogue.mappers.js';
 
 const ProviderQuery = z.object({ providerId: LendingId });
+const ExportListQuery = z.object({ format: exportFormat });
 
 /**
  * Saved customer lists (who may take a product). Uploads are audit-logged
@@ -121,16 +128,18 @@ export class EligibilityListsController extends BaseController {
 
   @Get(':id/export')
   @RequirePermissions(lp('products', 'read'))
-  @ApiOperation({ summary: 'The customers on a list, as a CSV that uploads straight back in' })
-  @ApiEnvelope(200, 'CSV file', LendingFileDto)
+  @ApiOperation({ summary: 'The customers on a list, as a CSV or Excel file that uploads straight back in' })
+  @ApiEnvelope(200, 'File', LendingFileDto)
   async export(
     @CurrentPrincipal() principal: Principal,
     @Param('id', zod(LendingId)) id: string,
+    @Query(zod(ExportListQuery)) query: z.infer<typeof ExportListQuery>,
   ): Promise<ApiResult<LendingFile>> {
     const { list, entries } = await this.lists.entries(principal, id);
     return this.ok(
-      csvFile(
-        `${list.name}.csv`,
+      tableFile(
+        query.format,
+        list.name,
         ['phone', 'name'],
         entries.map((e) => [toLocalPhone(e.phoneNumber), e.fullName ?? '']),
       ),

@@ -13,6 +13,7 @@ export type LendingArea =
   | 'notifications'
   | 'notifications.templates'
   | 'notifications.logs'
+  | 'notifications.campaigns'
   | 'providers'
   | 'products'
   | 'credit-scoring'

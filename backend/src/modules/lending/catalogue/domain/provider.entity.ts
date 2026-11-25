@@ -3,9 +3,7 @@ import type { FieldIssue } from '#core/domain/errors/app-error.js';
 import type { Cents } from '#modules/lending/domain/money.js';
 import {
   DEFAULT_PROVIDER_ICON,
-  isValidProviderIcon,
-  MAX_PROVIDER_ICON_URI_LENGTH,
-  PROVIDER_ICON_ERROR,
+  providerIconIssue,
 } from '#modules/lending/domain/provider-icon.js';
 import { checkInt, Issues } from '#modules/lending/domain/validation.js';
 
@@ -47,9 +45,8 @@ export function providerIssues(d: ProviderDetails): FieldIssue[] {
   if (name.length < 2) issues.add('name', 'Enter the provider name.');
   else if (name.length > 100) issues.add('name', 'Use at most 100 characters.');
   if (!COLOR.test(d.colorHex)) issues.add('colorHex', 'Use a hex colour such as #E0A70B.');
-  if (d.icon.length > MAX_PROVIDER_ICON_URI_LENGTH || !isValidProviderIcon(d.icon)) {
-    issues.add('icon', PROVIDER_ICON_ERROR);
-  }
+  const icon = providerIconIssue(d.icon);
+  if (icon) issues.add('icon', icon);
   checkInt(issues, 'displayOrder', d.displayOrder, 0, 999);
   for (const key of ['fundingAccountNo', 'collectionAccountNo'] as const) {
     const value = d[key];

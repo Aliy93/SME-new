@@ -4,8 +4,8 @@ import { APP_CONFIG } from '#config/config.module.js';
 import type { ExternalApiClient } from '#core/application/ports/external-api.port.js';
 import { ExternalApiClientFactory } from '#core/infrastructure/external-api/external-api.factory.js';
 import { describeExternalFailure } from '#core/infrastructure/external-api/http-external-api.client.js';
-import { toLocalPhone } from '#modules/lending/domain/format.js';
-import type { SmsGateway, SmsResult } from '../application/ports/sms-gateway.port.js';
+import { toLocalPhone } from '#core/domain/phone.js';
+import type { SmsGateway, SmsResult } from '#core/application/ports/sms.port.js';
 
 /**
  * The gateway answers 200 even when it has failed, so the status alone cannot
@@ -20,6 +20,13 @@ const flatten = (html: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+/** A provider's answer, without the message it may repeat back (a code must not reach a log). */
+function withoutText(body: unknown, text: string): string {
+  const answer = typeof body === 'string' ? body : JSON.stringify(body ?? '');
+  const quoted = JSON.stringify(text).slice(1, -1);
+  return [text, quoted, encodeURIComponent(text)].reduce((a, t) => a.replaceAll(t, '[message]'), answer);
+}
+
 /**
  * The SMS provider (SMS_API_URL, or SMS_URL as the previous deployment named
  * it): a form post of `to` and `text`, with an optional bearer key. It does not
@@ -33,7 +40,7 @@ export class HttpSmsGateway implements SmsGateway {
   private readonly client: ExternalApiClient | null;
 
   constructor(@Inject(APP_CONFIG) config: AppConfig, factory: ExternalApiClientFactory) {
-    const { url, apiKey } = config.lending.sms;
+    const { url, apiKey } = config.sms;
     this.client = url
       ? factory.create({
           name: 'sms',
@@ -65,7 +72,7 @@ export class HttpSmsGateway implements SmsGateway {
         path: '',
         form: { to, text },
       });
-      const answer = typeof response.data === 'string' ? response.data : JSON.stringify(response.data ?? '');
+      const answer = withoutText(response.data, text);
       this.logger.log(
         { to, textChars: text.length, status: response.status, answer: answer.slice(0, 500) },
         'SMS provider answered',
@@ -80,8 +87,7 @@ export class HttpSmsGateway implements SmsGateway {
     } catch (error) {
       const failure = describeExternalFailure(error);
       if (failure.status !== null) {
-        const answer =
-          typeof failure.body === 'string' ? failure.body : JSON.stringify(failure.body ?? '');
+        const answer = withoutText(failure.body, text);
         return { ok: false, error: `Provider responded ${failure.status}: ${answer.slice(0, 500)}` };
       }
       this.logger.error({ to, code: failure.code }, 'SMS transport error');

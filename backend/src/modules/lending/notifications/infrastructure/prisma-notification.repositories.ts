@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '#generated/prisma/client.js';
 import { PrismaService } from '#core/infrastructure/prisma/prisma.service.js';
 import type {
   LogFilter,
@@ -44,6 +45,7 @@ export class PrismaNotificationLogRepository implements NotificationLogRepositor
   }
 
   async page(filter: LogFilter, page: number, pageSize: number) {
+    if (filter.branches) return this.pageOfBranches(filter, filter.branches, page, pageSize);
     const where = {
       ...(filter.providerId ? { providerId: filter.providerId } : {}),
       ...(filter.status ? { status: filter.status } : {}),
@@ -70,7 +72,62 @@ export class PrismaNotificationLogRepository implements NotificationLogRepositor
     return { rows: rows as NotificationLogEntry[], total };
   }
 
-  async statusCounts(since: Date, providerId: string | null): Promise<Record<string, number>> {
+  /**
+   * The log keeps the number a message went to, not a borrower: the numbers of
+   * a branch's borrowers decide.
+   */
+  private conditions(filter: LogFilter, branches: readonly string[]): Prisma.Sql {
+    const all: Prisma.Sql[] = [
+      branches.length
+        ? Prisma.sql`EXISTS (
+            SELECT 1 FROM [dbo].[BorrowerPhone] p
+            JOIN [dbo].[Borrower] b ON b.[id] = p.[borrowerId]
+            WHERE p.[phoneNumber] = l.[recipient] AND b.[branchCode] IN (${Prisma.join([...branches])})
+          )`
+        : Prisma.sql`1 = 0`,
+    ];
+    if (filter.providerId) all.push(Prisma.sql`l.[providerId] = ${filter.providerId}`);
+    if (filter.status) all.push(Prisma.sql`l.[status] = ${filter.status}`);
+    if (filter.template) all.push(Prisma.sql`l.[template] = ${filter.template}`);
+    if (filter.recipient) all.push(Prisma.sql`CHARINDEX(${filter.recipient}, l.[recipient]) > 0`);
+    if (filter.from) all.push(Prisma.sql`l.[createdAt] >= ${filter.from}`);
+    if (filter.to) all.push(Prisma.sql`l.[createdAt] <= ${filter.to}`);
+    return Prisma.join(all, ' AND ');
+  }
+
+  private async pageOfBranches(
+    filter: LogFilter,
+    branches: readonly string[],
+    page: number,
+    pageSize: number,
+  ) {
+    const where = this.conditions(filter, branches);
+    const [ids, counted] = await Promise.all([
+      this.prisma.db.$queryRaw<Array<{ id: string }>>`
+        SELECT l.[id] FROM [dbo].[NotificationLog] l WHERE ${where}
+        ORDER BY l.[createdAt] DESC, l.[id]
+        OFFSET ${(page - 1) * pageSize} ROWS FETCH NEXT ${pageSize} ROWS ONLY`,
+      this.prisma.db.$queryRaw<Array<{ total: number }>>`
+        SELECT COUNT(*) AS [total] FROM [dbo].[NotificationLog] l WHERE ${where}`,
+    ]);
+    const rows = await this.prisma.db.notificationLog.findMany({
+      where: { id: { in: ids.map((r) => r.id) } },
+      orderBy: { createdAt: 'desc' },
+    });
+    return { rows: rows as NotificationLogEntry[], total: Number(counted[0]?.total ?? 0) };
+  }
+
+  async statusCounts(
+    since: Date,
+    { providerId, branches }: Pick<LogFilter, 'providerId' | 'branches'>,
+  ): Promise<Record<string, number>> {
+    if (branches) {
+      const where = this.conditions({ providerId, from: since }, branches);
+      const rows = await this.prisma.db.$queryRaw<Array<{ status: string; total: number }>>`
+        SELECT l.[status], COUNT(*) AS [total] FROM [dbo].[NotificationLog] l WHERE ${where}
+        GROUP BY l.[status]`;
+      return Object.fromEntries(rows.map((r) => [r.status, Number(r.total)]));
+    }
     const rows = await this.prisma.db.notificationLog.groupBy({
       by: ['status'],
       where: { createdAt: { gte: since }, ...(providerId ? { providerId } : {}) },

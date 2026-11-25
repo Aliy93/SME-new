@@ -33,8 +33,8 @@ export interface ApprovalRequestProps {
   result: Record<string, unknown> | null;
   errorCode: string | null;
   correlationId: string | null;
-  /** Scoping attribute the request belongs to, as "key:value" (null: unscoped). */
-  scope: string | null;
+  /** The slices the request belongs to, as "key:value" (none: unscoped). */
+  scopes: readonly string[];
 }
 
 export interface FieldChange {
@@ -69,12 +69,12 @@ export class ApprovalRequest {
     checkerPermissions: string[];
     expiresAt: Date;
     correlationId: string | null;
-    scope?: string | null;
+    scopes?: readonly string[];
   }): ApprovalRequest {
     const now = new Date();
     return new ApprovalRequest({
       ...input,
-      scope: input.scope ?? null,
+      scopes: input.scopes ?? [],
       id: globalThis.crypto.randomUUID(),
       createdAt: now,
       updatedAt: now,
@@ -123,8 +123,8 @@ export class ApprovalRequest {
   get expiresAt(): Date {
     return this.props.expiresAt;
   }
-  get scope(): string | null {
-    return this.props.scope;
+  get scopes(): readonly string[] {
+    return this.props.scopes;
   }
 
   get checkerPermissions(): readonly string[] {

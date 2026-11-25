@@ -14,6 +14,7 @@ import {
 import type { Principal } from '#core/application/security/principal.js';
 import { ForbiddenError, isAppError, NotFoundError } from '#core/domain/errors/app-error.js';
 import type { Page } from '#core/domain/pagination.js';
+import { AuthorizationService } from '#modules/authorization/application/authorization.service.js';
 import { grantsUnscoped } from '#modules/authorization/domain/permission.js';
 import { USER_REPOSITORY, type UserRepository } from '#modules/users/domain/user.repository.js';
 import type { ApprovalActor, ApprovalRequest, ApprovalStatus } from '../domain/approval-request.js';
@@ -25,6 +26,22 @@ import {
 } from './approval.repository.js';
 
 export const READ_ALL_PERMISSION = 'approvals:read';
+
+/**
+ * Who sees that a record of a type has a change waiting: the people whose list
+ * shows the badge. Any other record type takes the right to read every request.
+ */
+const PENDING_BADGES: Readonly<Record<string, readonly string[]>> = {
+  User: ['users:update', 'users:delete'],
+  Role: ['roles:read'],
+  ReferenceDataItem: ['reference-data:read', 'reference-data:manage'],
+};
+
+/** Holding any of these lets a request for badges through to the check of its own type. */
+export const PENDING_BADGE_READERS: readonly string[] = [
+  READ_ALL_PERMISSION,
+  ...Object.values(PENDING_BADGES).flat(),
+];
 
 export interface ApprovalListInput {
   box: ApprovalBox;
@@ -57,6 +74,7 @@ export class ApprovalUseCases {
     @Inject(EVENT_BUS) private readonly events: EventBus,
     @Inject(AUDIT_LOGGER) private readonly audit: AuditLogger,
     private readonly gate: ApprovalGateService,
+    private readonly authz: AuthorizationService,
     @Inject(PRINCIPAL_ATTRIBUTES) private readonly attributes: PrincipalAttributes,
   ) {}
 
@@ -71,7 +89,7 @@ export class ApprovalUseCases {
       userId: principal.userId,
       eligibleActions: this.gate.eligibleActions(principal),
       // A confined checker sees only requests of their slice (their own as maker, always).
-      scope: input.box === 'mine' ? null : this.gate.scopeOf(principal),
+      confinement: input.box === 'mine' ? [] : this.gate.confinementOf(principal),
     });
   }
 
@@ -81,7 +99,7 @@ export class ApprovalUseCases {
     const involved =
       request.maker.id === principal.userId ||
       request.checker?.id === principal.userId ||
-      (this.gate.inScope(principal, request.scope) &&
+      (this.gate.inScope(principal, request.scopes) &&
         (this.gate.eligibleActions(principal).includes(request.action) ||
           this.canReadAll(principal)));
     if (!involved) throw new NotFoundError('ApprovalRequest', id); // no existence leak
@@ -94,7 +112,7 @@ export class ApprovalUseCases {
       canDecide:
         pending &&
         request.maker.id !== principal.userId &&
-        this.gate.inScope(principal, request.scope) &&
+        this.gate.inScope(principal, request.scopes) &&
         this.gate.eligibleActions(principal).includes(request.action),
       canCancel: pending && request.maker.id === principal.userId,
     };
@@ -105,15 +123,32 @@ export class ApprovalUseCases {
       this.repo.countInbox(
         principal.userId,
         this.gate.eligibleActions(principal),
-        this.gate.scopeOf(principal),
+        this.gate.confinementOf(principal),
       ),
       this.repo.countPendingByMaker(principal.userId),
     ]);
     return { inbox, mine };
   }
 
-  /** Resource id → pending approval id (drives "pending change" badges in lists). */
-  pendingFor(resourceType: string, resourceIds: string[]): Promise<Map<string, string>> {
+  /** The same for a feature that has already checked what its caller may see. */
+  pendingOf(resourceType: string, resourceIds: string[]): Promise<Map<string, string>> {
+    return this.repo.pendingResourceIds(resourceType, resourceIds);
+  }
+
+  /**
+   * Resource id → pending approval id (drives "pending change" badges in
+   * lists), for callers whose screens list records of that type.
+   */
+  async pendingFor(
+    principal: Principal,
+    resourceType: string,
+    resourceIds: string[],
+  ): Promise<Map<string, string>> {
+    const readers = [READ_ALL_PERMISSION, ...(PENDING_BADGES[resourceType] ?? [])];
+    if (!readers.some((permission) => this.authz.hasPermission(principal, permission))) {
+      this.authz.recordDenial(principal, readers.at(-1)!);
+      throw new ForbiddenError();
+    }
     return this.repo.pendingResourceIds(resourceType, resourceIds);
   }
 
@@ -217,7 +252,7 @@ export class ApprovalUseCases {
   }
 
   private assertEntitled(principal: Principal, request: ApprovalRequest): void {
-    if (!this.gate.inScope(principal, request.scope)) {
+    if (!this.gate.inScope(principal, request.scopes)) {
       throw new ForbiddenError('You are not entitled to decide this request.');
     }
     const holds = (p: string) => principal.permissions.some((g) => grantsUnscoped(g, p));

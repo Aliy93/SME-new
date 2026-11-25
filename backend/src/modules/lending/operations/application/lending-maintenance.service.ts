@@ -5,10 +5,13 @@ import { ApiError } from '#modules/lending/domain/errors.js';
 import { LendingAuditTrail } from '#modules/lending/kernel/application/lending-audit-trail.js';
 import { LendingSettings } from '#modules/lending/kernel/application/lending-settings.js';
 import { DAILY_CLAIMS, type DailyClaims } from '#modules/lending/kernel/application/ports/daily-claims.port.js';
-import { providerScopeOf } from '#modules/lending/kernel/application/staff-scope.js';
+import { isConfined } from '#modules/lending/kernel/application/staff-scope.js';
+import { SmsCampaignSender, type SenderOutcome } from '#modules/lending/campaigns/application/sms-campaign-sender.service.js';
+import { BorrowerBanking } from '#modules/lending/borrowers/application/bank-accounts.service.js';
 import { BorrowerDocuments } from '#modules/lending/borrowers/application/borrower-documents.service.js';
 import { Disbursements, type QueueRunResult } from '#modules/lending/origination/application/disbursements.service.js';
 import { LoanBook, type AccrualBatchResult } from '#modules/lending/servicing/application/loan-book.service.js';
+import { RepaymentEvidence } from '#modules/lending/servicing/application/repayment-evidence.service.js';
 import { ServicingUseCases } from '#modules/lending/servicing/application/servicing.use-cases.js';
 import { WalletPayments } from '#modules/lending/servicing/application/wallet-payments.service.js';
 
@@ -19,8 +22,17 @@ export interface MaintenanceSummary {
   accrual: { processed: number; posted: number; failed: number; nplFlagged: number } | null;
   reminders: number | null;
   documentReminders: number | null;
+  /** Receipts removed because the request they belonged to was never approved. */
+  receiptsRemoved: number | null;
+  /** Borrowers core banking was asked the branch of. */
+  branchesAsked: number | null;
+  /** Campaign messages of this pass; null when there was nothing to send. */
+  campaigns: SenderOutcome | null;
   skipped?: string;
 }
+
+/** Borrowers whose branch core banking is asked for in a day. */
+const BRANCHES_PER_DAY = 500;
 
 /**
  * One maintenance pass. Every step is idempotent, so a missed run is caught
@@ -29,7 +41,10 @@ export interface MaintenanceSummary {
  *  - wallet payments nobody confirmed are marked expired;
  *  - queued disbursements are sent, and interrupted ones flagged for review;
  *  - every active loan is accrued to today (a no-op after the first run of the day);
- *  - due-date and document-expiry reminders go out once per business day, from the configured hour.
+ *  - due-date and document-expiry reminders go out once per business day, from the configured hour;
+ *  - receipts of repayment requests that were never approved are removed, once per business day;
+ *  - core banking is asked for the branch of borrowers who have none, once per business day;
+ *  - approved SMS campaigns go on sending, within their daily limit and hours.
  *
  * Driven by AppCore's job scheduler (LENDING_MAINTENANCE_JOB), the cron
  * endpoint, or the `lending:worker` CLI command.
@@ -46,6 +61,9 @@ export class LendingMaintenance {
     private readonly book: LoanBook,
     private readonly servicing: ServicingUseCases,
     private readonly documents: BorrowerDocuments,
+    private readonly evidence: RepaymentEvidence,
+    private readonly campaigns: SmsCampaignSender,
+    private readonly banking: BorrowerBanking,
     private readonly settings: LendingSettings,
     private readonly audit: LendingAuditTrail,
   ) {}
@@ -59,6 +77,9 @@ export class LendingMaintenance {
       accrual: null,
       reminders: null,
       documentReminders: null,
+      receiptsRemoved: null,
+      branchesAsked: null,
+      campaigns: null,
     };
     if (this.running) return { ...summary, skipped: 'A maintenance pass is already running in this process.' };
     this.running = true;
@@ -87,6 +108,14 @@ export class LendingMaintenance {
       if (businessHour() >= reminderHour && (await this.claims.claim('documentReminders', day))) {
         summary.documentReminders = await this.documents.sendExpiryReminders(day);
       }
+      if (await this.claims.claim('receiptCleanup', day)) {
+        summary.receiptsRemoved = await this.evidence.purgeUnlinked();
+      }
+      if (await this.claims.claim('borrowerBranches', day)) {
+        summary.branchesAsked = await this.banking.learnMissingBranches(BRANCHES_PER_DAY);
+      }
+      const sent = await this.campaigns.run();
+      if (sent.sent + sent.failed + sent.skipped > 0) summary.campaigns = sent;
 
       const changed =
         summary.expiredPayments > 0 ||
@@ -94,7 +123,10 @@ export class LendingMaintenance {
         (summary.disbursements?.markedUnknown ?? 0) > 0 ||
         (summary.accrual?.processed ?? 0) > 0 ||
         (summary.reminders ?? 0) > 0 ||
-        (summary.documentReminders ?? 0) > 0;
+        (summary.documentReminders ?? 0) > 0 ||
+        (summary.receiptsRemoved ?? 0) > 0 ||
+        (summary.branchesAsked ?? 0) > 0 ||
+        summary.campaigns !== null;
       if (changed) {
         await this.audit.record({
           actorId: 'SYSTEM',
@@ -111,7 +143,7 @@ export class LendingMaintenance {
 
   /** Platform finance staff accrue the whole book by hand (audited). */
   async accrueAs(principal: Principal): Promise<AccrualBatchResult> {
-    if (providerScopeOf(principal)) {
+    if (isConfined(principal)) {
       throw new ApiError(403, 'Only platform finance staff can run the accrual batch.');
     }
     const result = await this.book.accrueAll();

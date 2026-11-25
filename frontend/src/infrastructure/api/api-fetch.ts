@@ -1,7 +1,7 @@
 import { isApiErrorResponse, type ApiSuccessResponse, type ResponseMeta } from '@/shared/types';
+import { CSRF_FAILED, csrfToken, forgetCsrfToken } from '@/infrastructure/api/csrf-token';
 import { ApiClientError } from '@/shared/errors/api-client-error';
 
-export const CSRF_COOKIE = 'appcore.csrf';
 export const CSRF_HEADER = 'x-csrf-token';
 export const SESSION_EXPIRED_EVENT = 'appcore:session-expired';
 
@@ -25,12 +25,6 @@ export interface ApiResult<T> {
   status: number;
 }
 
-function readCookie(name: string): string | undefined {
-  if (typeof document === 'undefined') return undefined;
-  const match = document.cookie.split('; ').find((c) => c.startsWith(`${name}=`));
-  return match ? decodeURIComponent(match.slice(name.length + 1)) : undefined;
-}
-
 /** "?a=1&b=2" for a request's query, or "" when it has none. */
 function querySuffix(query: ApiRequestInit['query']): string {
   const params =
@@ -46,9 +40,9 @@ function querySuffix(query: ApiRequestInit['query']): string {
 }
 
 function requestHeaders(
-  method: string,
   init: ApiRequestInit,
   correlationId: string,
+  csrf: string | undefined,
 ): Record<string, string> {
   const headers: Record<string, string> = {
     accept: 'application/json',
@@ -58,10 +52,7 @@ function requestHeaders(
   };
   if (init.background) headers['x-appcore-background'] = '1';
   if (init.body !== undefined) headers['content-type'] = 'application/json';
-  if (method !== 'GET') {
-    const csrf = readCookie(CSRF_COOKIE);
-    if (csrf) headers[CSRF_HEADER] = csrf;
-  }
+  if (csrf) headers[CSRF_HEADER] = csrf;
   return headers;
 }
 
@@ -79,14 +70,31 @@ function transportFailure(aborted: boolean, timedOut: boolean): keyof typeof TRA
 
 /**
  * Browser → BFF request helper used by feature hooks (never by components
- * directly). Same-origin only; sends the CSRF token for state-changing calls;
- * normalises every failure into ApiClientError and broadcasts session expiry.
+ * directly). Same-origin only; sends the CSRF token for state-changing calls
+ * (once more with a fresh token when the BFF no longer knows it); normalises
+ * every failure into ApiClientError and broadcasts session expiry.
  */
 export async function apiFetch<T>(path: string, init: ApiRequestInit = {}): Promise<ApiResult<T>> {
+  if ((init.method ?? 'GET') === 'GET') return send<T>(path, init, undefined);
+  try {
+    return await send<T>(path, init, await csrfToken());
+  } catch (error) {
+    // Refused before anything happened, so sending it again is safe.
+    if (!(error instanceof ApiClientError) || error.code !== CSRF_FAILED) throw error;
+    forgetCsrfToken();
+    return send<T>(path, init, await csrfToken());
+  }
+}
+
+async function send<T>(
+  path: string,
+  init: ApiRequestInit,
+  csrf: string | undefined,
+): Promise<ApiResult<T>> {
   const method = init.method ?? 'GET';
   const correlationId = globalThis.crypto.randomUUID();
   const url = `${path}${querySuffix(init.query)}`;
-  const headers = requestHeaders(method, init, correlationId);
+  const headers = requestHeaders(init, correlationId, csrf);
 
   const timeout = AbortSignal.timeout(init.timeoutMs ?? 30_000);
   const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;

@@ -6,6 +6,7 @@ import type { Cents } from '#modules/lending/domain/money.js';
 import { LendingEnvironment } from '#modules/lending/kernel/application/lending-environment.js';
 import { LendingSettings } from '#modules/lending/kernel/application/lending-settings.js';
 import { BorrowerBanking } from '#modules/lending/borrowers/application/bank-accounts.service.js';
+import { SmsCampaigns } from '#modules/lending/campaigns/application/sms-campaigns.use-cases.js';
 import {
   BorrowerDocuments,
   type DocumentSubmission,
@@ -61,6 +62,7 @@ export class BorrowerAppUseCases {
     @Inject(REPAYMENTS) private readonly repayments: RepaymentRepository,
     private readonly identity: BorrowerIdentity,
     private readonly banking: BorrowerBanking,
+    private readonly campaigns: SmsCampaigns,
     private readonly documents: BorrowerDocuments,
     private readonly catalogue: ProductsUseCases,
     private readonly applications: ApplicationsUseCases,
@@ -120,11 +122,12 @@ export class BorrowerAppUseCases {
   }
 
   async profile(s: BorrowerSession) {
-    const [accounts, summary, documents, supportPhone] = await Promise.all([
+    const [accounts, summary, documents, supportPhone, offersBySms] = await Promise.all([
       this.banking.accounts(s.borrower.id),
       this.queries.loanSummary(s.borrower.id),
       this.documents.profileChecklist(s.borrower.id),
       this.settings.supportPhone(),
+      this.campaigns.acceptsOffers(s.borrower.id),
     ]);
     return {
       accounts: accounts.map((a) => ({
@@ -137,7 +140,13 @@ export class BorrowerAppUseCases {
       borrowed: summary.borrowed,
       documents: documents.map(borrowerView),
       supportPhone: supportPhone || null,
+      offersBySms,
     };
+  }
+
+  /** The borrower's own choice about offers by SMS. */
+  setOffers(s: BorrowerSession, accepts: boolean): Promise<void> {
+    return this.campaigns.setOffers(s.borrower.id, accepts, { id: s.borrower.phoneNumber, type: 'BORROWER' });
   }
 
   async productList(s: BorrowerSession) {

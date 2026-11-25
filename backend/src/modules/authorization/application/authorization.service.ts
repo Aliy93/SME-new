@@ -1,5 +1,9 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AUDIT_LOGGER, type AuditLogger } from '#core/application/ports/audit-logger.port.js';
+import {
+  PRINCIPAL_ATTRIBUTES,
+  type PrincipalAttributes,
+} from '#core/application/ports/principal-attributes.port.js';
 import type { Principal, ResourceContext } from '#core/application/security/principal.js';
 import { ForbiddenError } from '#core/domain/errors/app-error.js';
 import { grantedScope, grantsUnscoped } from '../domain/permission.js';
@@ -19,6 +23,8 @@ export type ListConstraint =
  *   2. An UNSCOPED grant (users:read, users:*, *) allows any resource.
  *   3. SCOPED grants (users:read:branch, users:read:own) are evaluated by the
  *      ScopePolicy registered for that scope against resource attributes.
+ *   4. A person confined to a slice of the data (scoping attributes) never has
+ *      the permissions their confinement withholds.
  *
  * Denials are audited here so every feature is covered consistently.
  */
@@ -26,7 +32,10 @@ export type ListConstraint =
 export class AuthorizationService {
   private readonly policies = new Map<string, ScopePolicy>();
 
-  constructor(@Inject(AUDIT_LOGGER) private readonly audit: AuditLogger) {
+  constructor(
+    @Inject(AUDIT_LOGGER) private readonly audit: AuditLogger,
+    @Optional() @Inject(PRINCIPAL_ATTRIBUTES) private readonly attributes?: PrincipalAttributes,
+  ) {
     this.registerPolicy(OwnScopePolicy);
     this.registerPolicy(BranchScopePolicy);
   }
@@ -37,6 +46,7 @@ export class AuthorizationService {
   }
 
   grantFor(principal: Principal, permission: string): AccessGrant {
+    if (this.attributes?.withheld(principal.attributes, permission)) return { kind: 'none' };
     if (principal.permissions.some((g) => grantsUnscoped(g, permission)))
       return { kind: 'unscoped' };
     const scopes = principal.permissions

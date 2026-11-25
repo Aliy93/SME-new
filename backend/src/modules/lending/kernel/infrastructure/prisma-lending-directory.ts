@@ -31,6 +31,7 @@ export class PrismaLendingDirectory implements LendingDirectory {
         id: true,
         loanNumber: true,
         providerId: true,
+        borrowerId: true,
         borrower: { select: { fullName: true, phoneNumber: true } },
       },
     });
@@ -39,6 +40,7 @@ export class PrismaLendingDirectory implements LendingDirectory {
           id: loan.id,
           loanNumber: loan.loanNumber,
           providerId: loan.providerId,
+          borrowerId: loan.borrowerId,
           borrowerName: loan.borrower.fullName ?? loan.borrower.phoneNumber,
           borrowerPhone: loan.borrower.phoneNumber,
         }
@@ -51,6 +53,14 @@ export class PrismaLendingDirectory implements LendingDirectory {
       select: { providerId: true },
     });
     return row?.providerId ?? null;
+  }
+
+  async borrowerBranch(borrowerId: string): Promise<string | null> {
+    const row = await this.prisma.db.borrower.findUnique({
+      where: { id: borrowerId },
+      select: { branchCode: true },
+    });
+    return row?.branchCode ?? null;
   }
 
   async borrower(borrowerId: string | null | undefined) {

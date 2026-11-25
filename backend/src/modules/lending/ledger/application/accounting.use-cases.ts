@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  RETRY_DEADLOCKS,
   TRANSACTION_MANAGER,
   type TransactionManager,
 } from '#core/application/ports/transaction.port.js';
@@ -12,15 +13,22 @@ import { dayToIso, today, type Day } from '#modules/lending/domain/business-date
 import { ApiError } from '#modules/lending/domain/errors.js';
 import { lockNames } from '#modules/lending/domain/locks.js';
 import { centsToDecimal, type Cents } from '#modules/lending/domain/money.js';
+import { normalizeReference } from '#modules/lending/domain/payment-reference.js';
 import type { LendingActor } from '#modules/lending/kernel/application/actor.js';
 import { LendingAuditTrail } from '#modules/lending/kernel/application/lending-audit-trail.js';
 import {
   LENDING_LOCKS,
   type LendingLocks,
 } from '#modules/lending/kernel/application/ports/lending-locks.port.js';
-import { assertProviderAccess, providerScopeOf } from '#modules/lending/kernel/application/staff-scope.js';
+import {
+  assertEveryBranch,
+  assertProviderAccess,
+  assertWholeProvider,
+  providerScopeOf,
+} from '#modules/lending/kernel/application/staff-scope.js';
 import type { FundPosition, PostedJournal } from '../domain/journal.js';
 import { LedgerPosting } from './ledger-posting.service.js';
+import { COLLECTION_TRANSFERS, type CollectionTransferRepository } from './ports/collection-transfer.repository.js';
 import {
   LEDGER_QUERIES,
   type AccountRow,
@@ -82,10 +90,12 @@ export class AccountingUseCases {
     @Inject(LENDING_LOCKS) private readonly locks: LendingLocks,
     @Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManager,
     private readonly audit: LendingAuditTrail,
+    @Inject(COLLECTION_TRANSFERS) private readonly transfers: CollectionTransferRepository,
   ) {}
 
   /** Providers the caller may see the books of. */
   providers(principal: Principal) {
+    assertEveryBranch(principal);
     return this.queries.providers(providerScopeOf(principal));
   }
 
@@ -93,7 +103,7 @@ export class AccountingUseCases {
     principal: Principal,
     providerId: string,
   ): Promise<{ funds: FundPosition; taxPayable: Cents }> {
-    assertProviderAccess(principal, providerId, 'Provider');
+    assertWholeProvider(principal, providerId, 'Provider');
     const [funds, taxPayable] = await Promise.all([
       this.posting.fundPosition(providerId),
       this.posting.taxPayable(providerId),
@@ -102,7 +112,7 @@ export class AccountingUseCases {
   }
 
   accounts(principal: Principal, providerId: string): Promise<AccountRow[]> {
-    assertProviderAccess(principal, providerId, 'Provider');
+    assertWholeProvider(principal, providerId, 'Provider');
     return this.queries.accounts(providerId);
   }
 
@@ -110,13 +120,13 @@ export class AccountingUseCases {
     principal: Principal,
     query: { providerId: string; from: Day; to: Day; type?: string; page: number; pageSize: number },
   ): Promise<{ rows: JournalRow[]; total: number }> {
-    assertProviderAccess(principal, query.providerId, 'Provider');
+    assertWholeProvider(principal, query.providerId, 'Provider');
     return this.queries.journals(query);
   }
 
   /** Account balances as of the end of `asOfDay`, as debit and credit columns. */
   async trialBalance(principal: Principal, providerId: string, asOfDay: Day): Promise<TrialBalanceRow[]> {
-    assertProviderAccess(principal, providerId, 'Provider');
+    assertWholeProvider(principal, providerId, 'Provider');
     const accounts = await this.queries.accountSums(providerId, asOfDay);
     return accounts.map((account) => {
       const net = account.debit - account.credit;
@@ -138,6 +148,8 @@ export class AccountingUseCases {
    * `ok: false` is a defect, not a rounding difference.
    */
   async verify(principal: Principal | null, providerId?: string): Promise<LedgerCheck[]> {
+    if (principal) assertEveryBranch(principal);
+    if (principal) assertEveryBranch(principal);
     if (principal && providerId) assertProviderAccess(principal, providerId, 'Provider');
     const scope = principal ? providerScopeOf(principal) : null;
     const providers = await this.queries.providers(scope ?? providerId ?? null);
@@ -183,6 +195,16 @@ export class AccountingUseCases {
         ['PENALTY_RECEIVABLE', 'Penalty receivable equals outstanding penalties', loans.penalty],
         ['TAX_RECEIVABLE', 'Tax receivable equals outstanding tax', loans.tax],
         ['BORROWER_CREDITS', 'Overpayments equal borrower credit balances', loans.credit],
+        [
+          'COLLECTED_INCOME',
+          'Income set aside equals what is left to transfer and what was transferred',
+          -(
+            (balanceByKey.get('COLLECTED_INTEREST') ?? 0) +
+            (balanceByKey.get('COLLECTED_FEE') ?? 0) +
+            (balanceByKey.get('COLLECTED_PENALTY') ?? 0) +
+            (await this.transferredIncome(provider.id))
+          ),
+        ],
       ];
       for (const [key, check, expected] of subledger) {
         const actual = balanceByKey.get(key) ?? 0;
@@ -199,10 +221,16 @@ export class AccountingUseCases {
     return results;
   }
 
+  /** Collected income the register says has been transferred (tax is a liability of its own). */
+  private async transferredIncome(providerId: string): Promise<Cents> {
+    const standing = await this.transfers.standing(providerId);
+    return (['INTEREST', 'FEE', 'PENALTY'] as const).reduce((sum, c) => sum + (standing.get(c) ?? 0), 0);
+  }
+
   async generalLedger(principal: Principal, accountId: string, from: Day, to: Day): Promise<GeneralLedger> {
     const account = await this.queries.account(accountId);
     if (!account) throw new ApiError(404, 'Account not found.');
-    assertProviderAccess(principal, account.providerId, 'Account');
+    assertWholeProvider(principal, account.providerId, 'Account');
     const debitNormal = isDebitNormal(account.type);
     const signed = (debit: Cents, credit: Cents) => (debitNormal ? debit - credit : credit - debit);
     const opening = await this.queries.sumsBefore(accountId, from);
@@ -298,7 +326,7 @@ export class AccountingUseCases {
         details: { amount: centsToDecimal(input.amount), reference: input.reference, journalNo: journal.journalNo },
       });
       return journal;
-    });
+    }, RETRY_DEADLOCKS);
   }
 
   async checkTaxRemittance(input: { providerId: string; amount: Cents }): Promise<void> {
@@ -309,7 +337,7 @@ export class AccountingUseCases {
   }
 
   remitTax(
-    input: { providerId: string; amount: Cents; reference: string },
+    input: { providerId: string; amount: Cents; reference: string; requestedBy: string },
     actor: LendingActor,
   ): Promise<PostedJournal> {
     return this.tx.run(async () => {
@@ -335,6 +363,24 @@ export class AccountingUseCases {
         ],
       });
       if (journal.duplicate) throw new ApiError(409, `Reference ${input.reference} has already been remitted.`);
+      const referenceKey = normalizeReference(input.reference);
+      if (await this.transfers.findByReference(referenceKey)) {
+        throw new ApiError(409, `Reference ${input.reference} is already on a transfer.`, 'reference');
+      }
+      await this.transfers.create({
+        providerId: input.providerId,
+        component: 'TAX',
+        amount: input.amount,
+        reference: input.reference,
+        referenceKey,
+        fromAccount: null,
+        toAccount: null,
+        transferDay: today(),
+        note: null,
+        journalId: journal.id,
+        requestedBy: input.requestedBy,
+        approvedBy: actor.name ?? actor.id,
+      });
       this.audit.recordOnCommit({
         actorId: actor.id,
         actorName: actor.name,
@@ -345,6 +391,6 @@ export class AccountingUseCases {
         details: { amount: centsToDecimal(input.amount), reference: input.reference, journalNo: journal.journalNo },
       });
       return journal;
-    });
+    }, RETRY_DEADLOCKS);
   }
 }

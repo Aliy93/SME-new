@@ -187,7 +187,8 @@ export class UsersController extends BaseController {
     }),
   })
   @ApiOperation({
-    summary: 'Update a user (requires the current `version`, optimistic concurrency)',
+    summary:
+      'Update a user (requires the current `version`); 202 when it needs approval. Locking or disabling takes effect at once.',
   })
   @ApiZodBody(UpdateUserSchema)
   @ApiChangeReason()
@@ -198,12 +199,17 @@ export class UsersController extends BaseController {
     @Body(zod(UpdateUserSchema)) body: UpdateUserBody,
     @ChangeReason() reason: string | null,
   ): Promise<ApiResult<UserDto | ApprovalTicket>> {
+    const execute = () => this.updateUser.execute({ principal, id, ...body });
+    // Locking or disabling an account cannot wait for a second person.
+    if (await this.updateUser.onlyTakesAccessAway({ principal, id, ...body })) {
+      return this.ok(userResponseMapper.toDto(await execute()), 'User updated.');
+    }
     const outcome = await this.approvals.submit({
       action: 'users.update',
       principal,
       payload: { id, ...body },
       comment: reason,
-      execute: () => this.updateUser.execute({ principal, id, ...body }),
+      execute,
     });
     return this.gated(outcome, (u) => userResponseMapper.toDto(u), 'User updated.');
   }

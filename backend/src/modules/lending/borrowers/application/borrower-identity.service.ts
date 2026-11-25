@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  RETRY_DEADLOCKS,
   TRANSACTION_MANAGER,
   type TransactionManager,
 } from '#core/application/ports/transaction.port.js';
@@ -11,7 +12,12 @@ import {
   LENDING_LOCKS,
   type LendingLocks,
 } from '#modules/lending/kernel/application/ports/lending-locks.port.js';
-import type { BorrowerRecord, MergeResult, PhoneLinkSource } from '../domain/borrower.js';
+import {
+  homeAfterMerge,
+  type BorrowerRecord,
+  type MergeResult,
+  type PhoneLinkSource,
+} from '../domain/borrower.js';
 import { BORROWERS, type BorrowerRepository } from './ports/borrower.repository.js';
 
 /**
@@ -77,7 +83,7 @@ export class BorrowerIdentity {
       const created = await this.borrowers.create(phoneNumber, fullName);
       await this.ensureCurrentPhoneRecorded(created.id, phoneNumber, 'REGISTRATION');
       return created;
-    });
+    }, RETRY_DEADLOCKS);
   }
 
   /** Ensures a borrower's current number is in their phone history. */
@@ -136,6 +142,7 @@ export class BorrowerIdentity {
       status: blocked ? 'BLOCKED' : target.status,
       fullName: target.fullName ?? source.fullName,
       firstSeenAt: source.firstSeenAt < target.firstSeenAt ? source.firstSeenAt : target.firstSeenAt,
+      ...homeAfterMerge(target, source),
     });
     await this.borrowers.markMerged(sourceId, targetId);
 
@@ -189,11 +196,15 @@ export class BorrowerIdentity {
       }
       await this.adoptPhoneNumber(borrowerId, newPhoneNumber, linkedBy);
       return { merge };
-    });
+    }, RETRY_DEADLOCKS);
   }
 
   setStatus(borrowerId: string, status: 'ACTIVE' | 'BLOCKED'): Promise<void> {
     return this.borrowers.setStatus(borrowerId, status);
+  }
+
+  setBranch(borrowerId: string, branchCode: string | null): Promise<void> {
+    return this.borrowers.setBranch(borrowerId, branchCode);
   }
 
   touch(borrowerId: string): Promise<BorrowerRecord> {

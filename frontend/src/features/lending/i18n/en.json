@@ -101,7 +101,8 @@
       "total": "Total",
       "created": "Created",
       "score": "Score",
-      "allProviders": "All providers"
+      "allProviders": "All providers",
+      "branch": "Branch"
     },
     "form": {
       "required": "This is required.",
@@ -177,10 +178,26 @@
       "repay": {
         "action": "Record repayment",
         "title": "Record a manual repayment",
-        "help": "For money received outside the wallet (branch cash, bank transfer). It posts only after a second person approves it, and is applied to penalties, fees, interest, tax, then principal.",
+        "help": "For money received outside the wallet (branch cash, bank transfer, cheque). It posts only after a second person approves it, and is applied to penalties, fees, interest, tax, then principal.",
         "owedToday": "Owed today: {amount}",
         "reference": "Bank or teller reference",
-        "done": "Repayment recorded."
+        "done": "Repayment recorded.",
+        "source": "How it was paid",
+        "sourcePlaceholder": "Choose…",
+        "paidOn": "Paid on",
+        "owedOn": "Owed on that day: {amount}",
+        "earliest": "This loan takes payments dated from {date}.",
+        "future": "A payment cannot be dated in the future.",
+        "backdated": "Charges since that day are given back when it is approved.",
+        "bankReference": "For a bank transfer: the FT reference, such as FT26330ABCDE.",
+        "receipt": "Receipt or bank slip",
+        "receiptHint": "PDF, JPEG or PNG, up to 5 MB. The checker sees it.",
+        "sources": {
+          "CASH": "Cash at a branch",
+          "BANK_TRANSFER": "Bank transfer",
+          "CHEQUE": "Cheque",
+          "OTHER": "Another channel"
+        }
       },
       "refund": {
         "action": "Refund overpayment",
@@ -204,7 +221,17 @@
         "done": "Repayment reversed."
       },
       "receiptPdf": "Receipt",
-      "receiptPdfFor": "Download receipt {receipt} as PDF"
+      "receiptPdfFor": "Download receipt {receipt} as PDF",
+      "reversePayout": {
+        "action": "Payout returned",
+        "title": "Reverse the payout of {loan}",
+        "help": "For a payout the bank confirmed and later returned. The loan leaves the books with every charge since, the money is back in the provider’s fund, and the borrower owes nothing. Check the return in core banking first.",
+        "reference": "Bank reference of the return",
+        "submit": "Request reversal",
+        "done": "Payout reversed."
+      },
+      "givenBack": "{amount} charges given back",
+      "openReceipt": "Open {name}"
     },
     "applications": {
       "title": "Applications",
@@ -308,6 +335,27 @@
         "posted": "Received",
         "count": "Receipts",
         "failed": "Failed wallet payments"
+      },
+      "tabs": {
+        "received": "Received",
+        "unbooked": "Not booked"
+      },
+      "unbooked": {
+        "title": "Wallet payments not booked",
+        "help": "Wallet payments without a confirmation, refused by the gateway, or confirmed with another amount. If the bank statement shows the money, settle the payment from its FT reference.",
+        "empty": "No wallet payment is waiting.",
+        "search": "Transaction, reference, loan or borrower",
+        "started": "Started",
+        "asked": "Asked for",
+        "reported": "Gateway says {amount}",
+        "why": "Why",
+        "noConfirmation": "No confirmation came.",
+        "settle": "Settle",
+        "settleTitle": "Settle a wallet payment on {loan}",
+        "settleHelp": "Enter what the bank statement shows. It is booked once: a confirmation that arrives later changes nothing.",
+        "reference": "Bank reference (FT)",
+        "paidOn": "Paid on",
+        "done": "Payment booked."
       }
     },
     "borrowers": {
@@ -359,6 +407,22 @@
         "title": "Unblock this borrower",
         "help": "They can sign in and apply again.",
         "done": "Borrower unblocked."
+      },
+      "offers": {
+        "on": "Offers by SMS: on",
+        "off": "Offers by SMS: off",
+        "saved": "Saved."
+      },
+      "branch": {
+        "label": "Branch",
+        "unknown": "Not known yet",
+        "byStaff": "set by staff",
+        "byBank": "from core banking",
+        "action": "Change branch",
+        "title": "Branch of this borrower",
+        "help": "Everything they borrow belongs to it: staff of that branch see it, staff of other branches do not. A branch set here stays until it is handed back to core banking.",
+        "giveBack": "Use the one from core banking",
+        "saved": "Branch saved."
       }
     },
     "documents": {
@@ -404,7 +468,8 @@
         "help": "The borrower is sent the reason and can provide it again.",
         "reason": "Reason shown to the borrower",
         "done": "Document rejected."
-      }
+      },
+      "duplicatesElsewhere": "{count, plural, one {# borrower of another branch} other {# borrowers of other branches}}"
     },
     "providers": {
       "title": "Providers",
@@ -813,7 +878,7 @@
       "date": "Date",
       "journal": "Journal",
       "asOf": "As of",
-      "export": "Export CSV",
+      "export": "Export",
       "opening": "Opening balance",
       "closing": "Closing balance",
       "lines": "Lines",
@@ -832,7 +897,8 @@
         "accounts": "Chart of accounts",
         "journals": "Journals",
         "trial-balance": "Trial balance",
-        "verification": "Verification"
+        "verification": "Verification",
+        "transfers": "Transfers"
       },
       "accountTypes": {
         "ASSET": "Asset",
@@ -850,7 +916,9 @@
         "WRITE_OFF": "Write-off",
         "REFUND": "Refund",
         "TAX_REMITTANCE": "Tax remittance",
-        "ADJUSTMENT": "Adjustment"
+        "ADJUSTMENT": "Adjustment",
+        "COLLECTION": "Income collected",
+        "COLLECTION_TRANSFER": "Income transferred"
       },
       "capital": {
         "action": "Capital",
@@ -868,6 +936,43 @@
         "help": "Tax payable is {amount}.",
         "reference": "Payment reference",
         "done": "Tax remittance posted."
+      },
+      "transfers": {
+        "title": "Transfers of collected income",
+        "help": "Interest, fees, penalties and tax collected from borrowers, and the transfers that moved them out of the loan fund. Make the transfer at the bank first, then record it here: a second person checks it before it is posted.",
+        "components": {
+          "INTEREST": "Interest",
+          "FEE": "Service fees",
+          "PENALTY": "Penalties",
+          "TAX": "Tax"
+        },
+        "available": "Collected, not transferred yet",
+        "owedBack": "Transferred, but its payment was reversed",
+        "transferred": "Transferred so far: {amount}",
+        "waiting": "A transfer is waiting for approval",
+        "record": "Record a transfer",
+        "recordTitle": "Record a transfer: {what}",
+        "recordHelp": "Up to {amount} can be transferred. Enter what the bank transferred, with its reference.",
+        "done": "The transfer was recorded.",
+        "what": "What",
+        "transferredOn": "Transferred on",
+        "reference": "Bank reference",
+        "accounts": "Accounts",
+        "fromAccount": "From account",
+        "toAccount": "To account or GL",
+        "people": "Requested and approved",
+        "by": "{maker} · {checker}",
+        "status": "Status",
+        "statuses": {
+          "POSTED": "Posted",
+          "REVERSED": "Reversed"
+        },
+        "reverse": "Reverse",
+        "reverseTitle": "Reverse transfer {reference}",
+        "reverseHelp": "For a transfer recorded by mistake. The money is in the fund again and can be transferred again. It moves nothing at the bank.",
+        "reversed": "The transfer was reversed.",
+        "reason": "Reason",
+        "empty": "No transfers in this period."
       }
     },
     "sms": {
@@ -882,7 +987,8 @@
       },
       "tabs": {
         "templates": "Messages",
-        "log": "Delivery log"
+        "log": "Delivery log",
+        "campaigns": "Campaigns"
       },
       "message": "Message",
       "english": "English",
@@ -901,7 +1007,85 @@
       "text": "Text",
       "status": "Status",
       "searchPhone": "Phone number",
-      "noLogs": "Nothing sent in this period."
+      "noLogs": "Nothing sent in this period.",
+      "campaigns": {
+        "title": "SMS campaigns",
+        "help": "A message in both languages to a group of borrowers. Save a draft, look at who would get it, then send it for approval: nothing goes out before a second person approves, and nobody gets it twice.",
+        "name": "Name",
+        "platform": "The whole platform",
+        "lender": "Lender",
+        "purpose": "Kind",
+        "purposeHelp": "An offer never goes to borrowers who asked for none, or who are seriously overdue.",
+        "purposes": {
+          "NOTICE": "Service information",
+          "OFFER": "Offer"
+        },
+        "to": "To",
+        "groups": {
+          "ALL": "Every borrower",
+          "NEVER_BORROWED": "Has not taken a loan yet",
+          "OPEN_LOAN": "Has an open loan",
+          "DUE_SOON": "{days, plural, =0 {Has an installment due soon} other {Due within # days}}",
+          "OVERDUE": "{days, plural, =0 {Is late} other {At least # days late}}",
+          "PAID_OFF": "Repaid, no open loan"
+        },
+        "product": "Product",
+        "anyProduct": "Any product",
+        "daysDue": "Due within (days)",
+        "daysLate": "Late by at least (days)",
+        "startOn": "Starts on",
+        "english": "English",
+        "amharic": "Amharic",
+        "placeholders": "You can use {names}.",
+        "progress": "Progress",
+        "sentOf": "{sent} of {total} sent",
+        "status": "Status",
+        "statuses": {
+          "DRAFT": "Draft",
+          "SENDING": "Sending",
+          "PAUSED": "Paused",
+          "COMPLETED": "Completed",
+          "CANCELLED": "Cancelled"
+        },
+        "waiting": "Waiting for approval",
+        "empty": "No campaigns yet.",
+        "new": "New campaign",
+        "newTitle": "New campaign",
+        "editTitle": "Change the draft",
+        "saveDraft": "Save draft",
+        "saved": "Draft saved.",
+        "open": "Open {name}",
+        "edit": "Change {name}",
+        "submit": "Send {name} for approval",
+        "submitted": "Sent for approval.",
+        "pause": "Pause {name}",
+        "resume": "Go on with {name}",
+        "cancel": "Cancel {name}",
+        "cancelTitle": "Cancel “{name}”?",
+        "cancelHelp": "Nobody else gets the message. Those who have it keep it.",
+        "cancelConfirm": "Cancel the campaign",
+        "preview": "Show who would get it",
+        "previewCount": "{count, plural, =0 {Nobody is in this group.} one {# borrower gets it.} other {# borrowers get it.}}",
+        "previewOptedOut": "{count, plural, one {# asked for no offers and is left out.} other {# asked for no offers and are left out.}}",
+        "previewDays": "{days, plural, one {Goes out in one day} other {Takes about # days}} at {limit} messages a day.",
+        "previewParts": "Each is {en} SMS in English, {am} in Amharic.",
+        "notConfigured": "No SMS provider is configured: nothing can be sent.",
+        "borrower": "Borrower",
+        "sentAt": "Sent",
+        "people": {
+          "QUEUED": "Waiting",
+          "SENDING": "Being sent",
+          "SENT": "Sent",
+          "FAILED": "Failed",
+          "SKIPPED": "Left out",
+          "UNKNOWN": "Not known"
+        },
+        "peopleBehind": "Written and approved by",
+        "by": "{maker} · {checker}",
+        "nobodyYet": "The group is fixed when the campaign is approved.",
+        "recipients": "Who gets it",
+        "noRecipients": "Nobody."
+      }
     },
     "reports": {
       "title": "Reports",
@@ -927,15 +1111,15 @@
         "regulatory": "NBE loan register"
       },
       "exports": {
-        "portfolio": "Export CSV",
+        "portfolio": "Export",
         "classification": "Export classification",
         "aging": "Export DPD buckets",
         "borrower-aging": "Export borrowers",
         "collections": "Export daily totals",
         "receipts": "Export receipts",
-        "income": "Export CSV",
-        "disbursements": "Export CSV",
-        "fund-utilization": "Export CSV",
+        "income": "Export",
+        "disbursements": "Export",
+        "fund-utilization": "Export",
         "regulatory": "Export register"
       },
       "cols": {
@@ -1075,17 +1259,40 @@
     },
     "staff": {
       "title": "Lending staff",
-      "description": "Which lending provider each staff account works for.",
-      "help": "A provider's staff only see that provider's applications, loans, borrowers and change requests. Roles are managed under Roles & permissions.",
+      "description": "Which lending provider, branches and districts each staff account works for.",
+      "help": "A provider's staff only see that provider's applications, loans, borrowers and change requests; branch staff those of their branches' borrowers. Roles are managed under Roles & permissions.",
       "search": "Name or username",
       "person": "Staff member",
       "roles": "Roles",
       "provider": "Works for",
       "platform": "Platform (every provider)",
-      "change": "Change",
+      "change": "Provider",
       "dialogTitle": "Provider of {name}",
       "dialogHelp": "Their sessions end, so the change applies at once. A super administrator cannot be limited to one provider.",
-      "saved": "Provider updated."
+      "saved": "Provider updated.",
+      "branches": "Branches",
+      "everyBranch": "Every branch",
+      "district": "{name} (district)",
+      "andMore": "{names} and {count} more",
+      "changeFor": "Change the provider of {name}",
+      "changeBranches": "Branches",
+      "changeBranchesFor": "Change the branches of {name}",
+      "units": {
+        "title": "Branches of {name}",
+        "help": "Their sessions end, so the change applies at once. They see the borrowers, loans and requests of these branches only, and nothing that covers a provider as a whole.",
+        "worksFor": "Works for",
+        "every": "Every branch",
+        "some": "Some branches or districts only",
+        "search": "Branch or district",
+        "wholeDistrict": "All of {name}",
+        "closed": "closed",
+        "noDistrict": "No district",
+        "noBranches": "There are no branches yet. Add them under Reference data.",
+        "noMatch": "Nothing matches.",
+        "chosen": "{count, plural, one {# chosen} other {# chosen}}",
+        "chooseOne": "Choose at least one branch or district.",
+        "saved": "Branches saved."
+      }
     },
     "app": {
       "testSession": "Test session — repayments are simulated and recorded as TEST",
@@ -1157,7 +1364,9 @@
         "payToday": "Pay today and it is {amount}",
         "payNow": "Pay now",
         "viewLoan": "View the loan",
-        "borrowFrom": "Borrow from {lender}"
+        "borrowFrom": "Borrow from {lender}",
+        "checking": "Checking your bank records",
+        "checkingHelp": "This can take a few minutes the first time. What you can borrow appears as soon as the bank answers."
       },
       "apply": {
         "back": "Back",
@@ -1245,7 +1454,9 @@
           "account": "Paid to",
           "submit": "Apply now",
           "change": "Change"
-        }
+        },
+        "checking": "Checking your bank records",
+        "checkingHelp": "This can take a few minutes the first time. You can wait here or come back later: your limit appears as soon as the bank answers."
       },
       "loans": {
         "title": "My loans",
@@ -1386,7 +1597,8 @@
         "PRODUCT_UNAVAILABLE_NOW": "This loan product is not available right now.",
         "CYCLE_LOCKED": "This loan opens up as you repay loans with this lender. Repay on time to unlock it.",
         "LIMIT_REACHED": "You have reached your limit with this lender. Repay your open loans to borrow again.",
-        "BELOW_MINIMUM": "Your current limit is below the minimum amount for this product."
+        "BELOW_MINIMUM": "Your current limit is below the minimum amount for this product.",
+        "BANK_CHECKING": "We are checking your bank records. This can take a few minutes the first time."
       },
       "rules": {
         "feeNone": "No service fee",
@@ -1396,7 +1608,17 @@
         "interestFixedDaily": "{amount} a day",
         "interestPercentDaily": "{value}% a day",
         "interestPercentDailyCompound": "{value}% a day, compounding"
+      },
+      "profile": {
+        "offers": "Offers by SMS",
+        "offersHelp": "Messages about new loans and campaigns. Messages about your own loans always come.",
+        "offersOn": "You will get offers by SMS.",
+        "offersOff": "You will get no more offers by SMS."
       }
+    },
+    "export": {
+      "xlsx": "Excel (.xlsx)",
+      "csv": "CSV (.csv)"
     }
   }
 }

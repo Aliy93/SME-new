@@ -131,13 +131,18 @@ describe('backend CLI', () => {
     expect((await run('users:show', 'no.such.user')).code).not.toBe(ExitCode.OK);
 
     const yes = ['--yes', '--reason', 'API tests change'];
+    // Account changes are under maker–checker control: only an emergency goes around it, on record.
+    const held = await run('users:roles', username, '--add', 'AUDITOR', ...yes);
+    expect(held.code).not.toBe(ExitCode.OK);
+    expect(held.stderr).toContain('users.update');
+    const urgent = [...yes, '--break-glass'];
     expect(
-      (await run('users:roles', username, '--add', 'AUDITOR', '--remove', 'USER', ...yes)).code,
+      (await run('users:roles', username, '--add', 'AUDITOR', '--remove', 'USER', ...urgent)).code,
     ).toBe(ExitCode.OK);
-    expect((await run('users:roles', username, ...yes)).code).toBe(ExitCode.USAGE);
-    expect((await run('users:set-status', username, 'DISABLED', ...yes)).code).toBe(ExitCode.OK);
-    expect((await run('users:set-status', username, 'ACTIVE', ...yes)).code).toBe(ExitCode.OK);
-    expect((await run('users:set-status', username, 'SLEEPING', ...yes)).code).not.toBe(
+    expect((await run('users:roles', username, ...urgent)).code).toBe(ExitCode.USAGE);
+    expect((await run('users:set-status', username, 'DISABLED', ...urgent)).code).toBe(ExitCode.OK);
+    expect((await run('users:set-status', username, 'ACTIVE', ...urgent)).code).toBe(ExitCode.OK);
+    expect((await run('users:set-status', username, 'SLEEPING', ...urgent)).code).not.toBe(
       ExitCode.OK,
     );
     expect((await run('users:unlock', username, ...yes)).code).toBeLessThan(ExitCode.USAGE);

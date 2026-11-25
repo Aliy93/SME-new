@@ -86,6 +86,9 @@ jobs:
       - run: npm ci --ignore-scripts
       # api:check, typecheck, lint, format:check, tests, config/i18n/route checks.
       - run: npm run check
+      - name: Security regression report
+        if: always()
+        run: node ../tools/security/report.mjs coverage/junit.xml >> "$GITHUB_STEP_SUMMARY"
       - run: npm run build
 
   e2e:
@@ -134,3 +137,6 @@ jobs:
           sleep 5
       # test/global-setup.ts applies every migration, then loads the development seed.
       - run: npm run test:e2e
+      - name: Security regression report
+        if: always()
+        run: node ../tools/security/report.mjs coverage/junit-e2e.xml >> "$GITHUB_STEP_SUMMARY"

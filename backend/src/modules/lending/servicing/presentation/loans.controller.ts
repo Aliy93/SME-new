@@ -18,25 +18,34 @@ import { ApiZodBody, zod } from '#core/presentation/pipes/zod-validation.pipe.js
 import { RequirePermissions } from '#modules/authorization/presentation/authorization.decorators.js';
 import { ApprovalTicketDto } from '#modules/approvals/presentation/approvals.controller.js';
 import { lp } from '#modules/lending/domain/access/lending-permissions.js';
-import { dayToIso } from '#modules/lending/domain/business-date.js';
+import { dayToIso, isoToDay } from '#modules/lending/domain/business-date.js';
+import { PAYMENT_SOURCES } from '#modules/lending/domain/payment-reference.js';
 import { LOAN_STATUSES } from '#modules/lending/domain/types.js';
+import { binaryFile, LendingFileDto, type LendingFile } from '#modules/lending/kernel/presentation/lending-file.dto.js';
 import {
   amountText,
   dayRange,
   formBoolean,
+  isoDate,
   LendingId,
+  ReceiptFile,
   reason,
   reference,
 } from '#modules/lending/kernel/presentation/lending-dto.js';
+import { RepaymentEvidence } from '../application/repayment-evidence.service.js';
 import { SERVICING_ACTIONS } from '../application/servicing-approval.handlers.js';
 import { ServicingUseCases } from '../application/servicing.use-cases.js';
 import {
+  EvidenceDto,
   LoanDetailDto,
   LoanListItemDto,
   loanViewDto,
-  repaymentDto,
+  PaymentDateDto,
   RepaymentRowDto,
   RepaymentTotalsDto,
+  staffRepaymentDto,
+  UnbookedPaymentDto,
+  unbookedPaymentDto,
 } from './servicing.dto.js';
 
 const LoansQuery = z.object({
@@ -51,7 +60,24 @@ const LoansQuery = z.object({
 const ManualRepaymentSchema = z.strictObject({
   amount: amountText,
   reference,
+  source: z.enum(PAYMENT_SOURCES),
+  paidOn: isoDate,
+  evidenceId: LendingId.nullish(),
   note: z.string().trim().max(500).optional(),
+});
+const SettlePaymentSchema = z.strictObject({
+  amount: amountText,
+  reference,
+  paidOn: isoDate,
+  note: z.string().trim().max(500).optional(),
+});
+const ReceiptSchema = z.strictObject({ file: ReceiptFile });
+const PaymentDateQuery = z.object({ date: isoDate });
+const UnbookedQuery = z.object({
+  status: z.enum(['PENDING', 'EXPIRED', 'FAILED']).optional(),
+  q: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });
 const WriteOffSchema = z.strictObject({ reason });
 const RefundSchema = z.strictObject({ amount: amountText, reference });
@@ -78,6 +104,7 @@ const gatedOnly = () => Promise.reject(new Error('This always needs approval.'))
 export class LoansController extends BaseController {
   constructor(
     private readonly servicing: ServicingUseCases,
+    private readonly evidence: RepaymentEvidence,
     @Inject(APPROVAL_GATE) private readonly approvals: ApprovalGate,
   ) {
     super();
@@ -127,12 +154,12 @@ export class LoansController extends BaseController {
     @CurrentPrincipal() principal: Principal,
     @Param('id', zod(LendingId)) id: string,
   ): Promise<ApiResult<ApiDto<typeof LoanDetailDto>>> {
-    const { view, context } = await this.servicing.loan(principal, id);
+    const { view, context, evidence } = await this.servicing.loan(principal, id);
     return this.ok({
       view: loanViewDto(view),
       borrower: context.borrower,
       application: context.application,
-      repayments: context.repayments.map(repaymentDto),
+      repayments: context.repayments.map((r) => staffRepaymentDto(r, evidence.get(r.id) ?? null)),
       disbursements: context.disbursements.map((d) => ({
         ...d,
         createdAt: d.createdAt.toISOString(),
@@ -148,6 +175,45 @@ export class LoansController extends BaseController {
         lines: j.lines,
       })),
     });
+  }
+
+  @Get('loans/:id/payment-date')
+  @RequirePermissions(lp('repayments', 'create'))
+  @ApiOperation({ summary: 'What the loan owed on a day, and how far back a payment may be dated' })
+  @ApiEnvelope(200, 'Owed on the day', PaymentDateDto)
+  async paymentDate(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', zod(LendingId)) id: string,
+    @Query(zod(PaymentDateQuery)) query: z.infer<typeof PaymentDateQuery>,
+  ): Promise<ApiResult<ApiDto<typeof PaymentDateDto>>> {
+    return this.ok(await this.servicing.paymentDate(principal, id, isoToDay(query.date)));
+  }
+
+  @Post('loans/:id/repayment-evidence')
+  @HttpCode(201)
+  @RequirePermissions(lp('repayments', 'create'))
+  @ApiOperation({ summary: 'Upload the receipt or bank slip of a manual repayment (base64 file)' })
+  @ApiZodBody(ReceiptSchema)
+  @ApiEnvelope(201, 'Uploaded', EvidenceDto)
+  async uploadEvidence(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', zod(LendingId)) id: string,
+    @Body(zod(ReceiptSchema)) body: z.infer<typeof ReceiptSchema>,
+  ): Promise<ApiResult<ApiDto<typeof EvidenceDto>>> {
+    const record = await this.evidence.upload(principal, id, body.file);
+    return this.ok({ id: record.id, fileName: record.fileName, mimeType: record.mimeType, sizeBytes: record.sizeBytes });
+  }
+
+  @Get('repayment-evidence/:id')
+  @RequirePermissions(lp('repayments', 'read'))
+  @ApiOperation({ summary: 'The receipt or bank slip behind a manual repayment' })
+  @ApiEnvelope(200, 'File', LendingFileDto)
+  async evidenceFile(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', zod(LendingId)) id: string,
+  ): Promise<ApiResult<LendingFile>> {
+    const { record, bytes } = await this.evidence.read(principal, id);
+    return this.ok(binaryFile(record.fileName, record.mimeType, bytes));
   }
 
   @Post('loans/:id/repayments')
@@ -217,6 +283,46 @@ export class LoansController extends BaseController {
       execute: gatedOnly,
     });
     return this.gated(outcome, (journalNo: string) => journalNo);
+  }
+
+  @Get('payments/unbooked')
+  @RequirePermissions(lp('repayments', 'read'))
+  @ApiOperation({ summary: 'Wallet payments that are not on their loan (never confirmed, refused, or with another amount)' })
+  @ApiEnvelope(200, 'Payments', UnbookedPaymentDto, true)
+  async unbookedPayments(
+    @CurrentPrincipal() principal: Principal,
+    @Query(zod(UnbookedQuery)) query: z.infer<typeof UnbookedQuery>,
+  ): Promise<ApiResult<Array<ApiDto<typeof UnbookedPaymentDto>>>> {
+    const { rows, total } = await this.servicing.unbookedPayments(
+      principal,
+      { status: query.status, search: query.q },
+      query.page,
+      query.pageSize,
+    );
+    return this.paginated(createPage(rows, total, query), unbookedPaymentDto);
+  }
+
+  @Post('payments/:id/settle')
+  @HttpCode(202)
+  @RequirePermissions(lp('repayments', 'create'))
+  @ApiOperation({ summary: 'Request the booking of a wallet payment from the bank’s reference' })
+  @ApiZodBody(SettlePaymentSchema)
+  @ApiChangeReason()
+  @ApiEnvelope(202, 'Submitted for approval', ApprovalTicketDto)
+  async settlePayment(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', zod(LendingId)) id: string,
+    @Body(zod(SettlePaymentSchema)) body: z.infer<typeof SettlePaymentSchema>,
+    @ChangeReason() comment: string | null,
+  ): Promise<ApiResult<string | ApprovalTicket>> {
+    const outcome = await this.approvals.submit({
+      action: SERVICING_ACTIONS.settlePayment,
+      principal,
+      payload: { paymentId: id, ...body },
+      comment,
+      execute: gatedOnly,
+    });
+    return this.gated(outcome, (receiptNo: string) => receiptNo);
   }
 
   @Get('repayments')

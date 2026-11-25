@@ -3,6 +3,7 @@ import type { Prisma } from '#generated/prisma/client.js';
 import { PrismaService } from '#core/infrastructure/prisma/prisma.service.js';
 import { dateFromDay, dayFromDate, type Day } from '#modules/lending/domain/business-date.js';
 import { normalizePhone } from '#modules/lending/domain/format.js';
+import { borrowersIn } from '#modules/lending/kernel/infrastructure/staff-scope.where.js';
 import type {
   BorrowerDocumentRepository,
   NewDocumentVersion,
@@ -215,12 +216,17 @@ export class PrismaBorrowerDocumentRepository implements BorrowerDocumentReposit
       where: { sha256, NOT: { borrowerId } },
       select: {
         id: true,
-        borrower: { select: { id: true, fullName: true, phoneNumber: true } },
+        borrower: { select: { id: true, fullName: true, phoneNumber: true, branchCode: true } },
         documentType: { select: { name: true } },
       },
       take: 10,
     });
-    return rows.map((r) => ({ id: r.id, borrower: r.borrower, typeName: r.documentType.name }));
+    return rows.map(({ id, borrower: { branchCode, ...borrower }, documentType }) => ({
+      id,
+      borrower,
+      branchCode,
+      typeName: documentType.name,
+    }));
   }
 
   async askedForByAProduct(typeId: string, providerId: string): Promise<boolean> {
@@ -272,11 +278,10 @@ export class PrismaBorrowerDocumentRepository implements BorrowerDocumentReposit
       ...(status !== 'ALL' ? { status } : {}),
     };
     const q = filter.search?.trim();
-    if (q) {
-      where.borrower = {
-        OR: [{ phoneNumber: { contains: normalizePhone(q) || q } }, { fullName: { contains: q } }],
-      };
-    }
+    where.borrower = {
+      ...borrowersIn(filter),
+      ...(q ? { OR: [{ phoneNumber: { contains: normalizePhone(q) || q } }, { fullName: { contains: q } }] } : {}),
+    };
     const oldestFirst = status === 'PENDING';
     const [borrowerPage, totalBorrowers] = await Promise.all([
       this.db.borrowerDocument.groupBy({

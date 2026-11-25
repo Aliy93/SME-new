@@ -1,6 +1,6 @@
 import { readCsvRows } from './data-provisioning.js';
 import { parseEthiopianMobile } from './format.js';
-import { containsMarkup } from './plain-text.js';
+import { containsMarkup } from '#core/domain/plain-text.js';
 import { SpreadsheetError, type ReadWorkbook } from './errors.js';
 
 /**

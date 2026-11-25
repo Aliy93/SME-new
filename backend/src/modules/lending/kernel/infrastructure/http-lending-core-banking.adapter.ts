@@ -5,10 +5,10 @@ import type { ExternalApiClient } from '#core/application/ports/external-api.por
 import { ExternalApiClientFactory } from '#core/infrastructure/external-api/external-api.factory.js';
 import { describeExternalFailure } from '#core/infrastructure/external-api/http-external-api.client.js';
 import {
-  disbursementReference,
   parseAccounts,
   parseCustomerInfo,
   parseStatement,
+  readDisbursementAnswer,
   type CbsAccount,
   type CbsCustomerInfo,
   type CbsStatementLine,
@@ -25,6 +25,12 @@ const yyyymmdd = (date: Date) => date.toISOString().slice(0, 10).replace(/-/g, '
 function bodyText(body: unknown): string | null {
   if (body === undefined || body === null || body === '') return null;
   return (typeof body === 'string' ? body : JSON.stringify(body)).slice(0, 4000);
+}
+
+/** An answer that came back, read by its body: an HTTP 200 alone does not mean the money moved. */
+function disbursementResult(httpStatus: number, body: unknown): DisbursementCallResult {
+  const { outcome, reference, message } = readDisbursementAnswer(httpStatus, body);
+  return { outcome, reference, httpStatus, responseBody: bodyText(body), errorMessage: message };
 }
 
 /**
@@ -132,25 +138,10 @@ export class HttpLendingCoreBankingAdapter implements LendingCoreBanking {
           requestId: input.requestId,
         },
       });
-      return {
-        outcome: 'SUCCEEDED',
-        reference: disbursementReference(response.data),
-        httpStatus: response.status,
-        responseBody: bodyText(response.data),
-        errorMessage: null,
-      };
+      return disbursementResult(response.status, response.data);
     } catch (error) {
       const failure = describeExternalFailure(error);
-      if (failure.status !== null) {
-        // An answer came back: 5xx leaves it unknown whether the money moved.
-        return {
-          outcome: failure.status >= 500 ? 'UNKNOWN' : 'FAILED',
-          reference: disbursementReference(failure.body),
-          httpStatus: failure.status,
-          responseBody: bodyText(failure.body),
-          errorMessage: `Core banking responded ${failure.status}.`,
-        };
-      }
+      if (failure.status !== null) return disbursementResult(failure.status, failure.body);
       return {
         // Provably never sent → FAILED; anything else may have arrived → UNKNOWN.
         outcome: failure.reached === false ? 'FAILED' : 'UNKNOWN',
@@ -168,6 +159,7 @@ export class HttpLendingCoreBankingAdapter implements LendingCoreBanking {
       { accountNumber },
       'The customer information service is not configured.',
       (status) => `Customer information lookup failed with status ${status}.`,
+      this.cbs.statementTimeoutMs,
     );
     return parseCustomerInfo(json);
   }
@@ -178,6 +170,7 @@ export class HttpLendingCoreBankingAdapter implements LendingCoreBanking {
       { accountNumber, startDate: yyyymmdd(from), endDate: yyyymmdd(to) },
       'The account statement service is not configured.',
       (status) => `Statement lookup failed with status ${status}.`,
+      this.cbs.statementTimeoutMs,
     );
     return parseStatement(json);
   }

@@ -1,7 +1,7 @@
 /**
  * The SMS transport: no templates, no database, no logging of message text.
- * Templating and the delivery log sit on top (notifications); anything whose
- * body must not be written down calls this directly.
+ * Templating and the delivery log sit on top (lending notifications); anything
+ * whose body must not be written down (a one-time code) calls this directly.
  */
 export interface SmsResult {
   ok: boolean;

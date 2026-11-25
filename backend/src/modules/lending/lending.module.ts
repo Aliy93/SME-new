@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { BorrowersModule } from './borrowers/borrowers.module.js';
+import { CampaignsModule } from './campaigns/campaigns.module.js';
 import { CatalogueModule } from './catalogue/catalogue.module.js';
 import { LendingKernelModule } from './kernel/lending-kernel.module.js';
 import { LedgerModule } from './ledger/ledger.module.js';
@@ -24,6 +25,7 @@ import { StaffModule } from './staff/staff.module.js';
  *   catalogue/   providers, products, taxes, document types, customer lists,
  *                credit scoring set-up
  *   notifications/  borrower SMS templates (en/am), delivery log, notifier
+ *   campaigns/   SMS campaigns to groups of borrowers, and their consent
  *   borrowers/   identity across phone numbers, bank accounts, core-banking
  *                figures, documents and review, sign-in, phone change
  *   servicing/   the loan book: accrual, repayments (manual, wallet), reversal,
@@ -35,6 +37,6 @@ import { StaffModule } from './staff/staff.module.js';
  * dates, the loan engine, scoring, terms).
  */
 @Module({
-  imports: [LendingKernelModule, LedgerModule, CatalogueModule, NotificationsModule, BorrowersModule, ServicingModule, OriginationModule, BorrowerAppModule, OperationsModule, ReportsModule, AdoptionModule, StaffModule],
+  imports: [LendingKernelModule, LedgerModule, CatalogueModule, NotificationsModule, BorrowersModule, CampaignsModule, ServicingModule, OriginationModule, BorrowerAppModule, OperationsModule, ReportsModule, AdoptionModule, StaffModule],
 })
 export class LendingModule {}

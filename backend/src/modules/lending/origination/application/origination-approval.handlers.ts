@@ -14,9 +14,11 @@ import {
   LENDING_DIRECTORY,
   type LendingDirectory,
 } from '#modules/lending/kernel/application/ports/lending-directory.port.js';
+import { StaffAccess } from '#modules/lending/kernel/application/staff-access.js';
 import { Disbursements } from './disbursements.service.js';
 
 export const RESOLVE_DISBURSEMENT_ACTION = 'lending.disbursements.resolve';
+export const REVERSE_PAYOUT_ACTION = 'lending.disbursements.reverse';
 
 interface ResolvePayload {
   attemptId: string;
@@ -24,11 +26,17 @@ interface ResolvePayload {
   reference?: string | null;
   note: string;
 }
+interface ReversePayoutPayload {
+  loanId: string;
+  /** The bank's reference for the money it returned. */
+  reference: string;
+  reason: string;
+}
 
 /**
- * Resolving a disbursement whose outcome core banking left in doubt: one
- * person checks the transfer in core banking and requests the outcome, a
- * second approves it.
+ * Resolving a disbursement whose outcome core banking left in doubt, and
+ * reversing one the bank confirmed and later returned: one person checks the
+ * transfer in core banking and makes the request, a second approves it.
  */
 @Injectable()
 export class OriginationApprovalHandlers implements OnModuleInit {
@@ -37,6 +45,7 @@ export class OriginationApprovalHandlers implements OnModuleInit {
     @Inject(LENDING_DIRECTORY) private readonly directory: LendingDirectory,
     private readonly disbursements: Disbursements,
     private readonly settings: LendingSettings,
+    private readonly access: StaffAccess,
   ) {}
 
   onModuleInit(): void {
@@ -47,8 +56,7 @@ export class OriginationApprovalHandlers implements OnModuleInit {
       mandatory: true,
       scope: async (p) => {
         const attempt = await this.disbursements.find(p.attemptId);
-        const loan = attempt ? await this.directory.loan(attempt.loanId) : null;
-        return { providerId: loan?.providerId ?? null };
+        return this.access.requestScope(attempt ? await this.directory.loan(attempt.loanId) : null);
       },
       describe: async (p, maker) => {
         const { attempt, loan } = await this.disbursements.unresolved(maker, p.attemptId);
@@ -107,5 +115,60 @@ export class OriginationApprovalHandlers implements OnModuleInit {
       },
     };
     this.gate.register(handler as unknown as ApprovalHandler);
+
+    const reverse: ApprovalHandler<ReversePayoutPayload> = {
+      action: REVERSE_PAYOUT_ACTION,
+      resourceType: 'Loan',
+      checkerPermissions: lendingCheckers('disbursements'),
+      mandatory: true,
+      scope: async (p) => this.access.requestScope(await this.directory.loan(p.loanId)),
+      describe: async (p, maker) => {
+        const { loan } = await this.disbursements.reversible(maker, p.loanId);
+        return {
+          resourceId: loan.id,
+          summary: `Reverse the payout of ${loan.loanNumber} (${p.reference})`,
+          before: null,
+          after: { ...p },
+        };
+      },
+      execute: async (p, maker, context) =>
+        (await this.disbursements.reversePayout(
+          p.loanId,
+          { reference: p.reference, reason: p.reason },
+          applyingActor(maker, context),
+        )) ?? p.loanId,
+      present: async (p, request) => {
+        const currency = await this.settings.currency();
+        const loan = await this.directory.loan(p.loanId);
+        const attempt = await this.disbursements.confirmedPayout(p.loanId);
+        return {
+          sentence: `Approving will reverse the payout of loan “${loan?.loanNumber ?? ''}”.`,
+          impact: [
+            'The loan leaves the books: principal, fee, tax and every charge since are reversed in one journal, the money is back in the provider’s fund, and the borrower owes nothing.',
+            'Check in core banking that the bank has returned the money first. Refused if anything has been repaid on the loan.',
+            ...(request.status === 'PENDING' && !attempt
+              ? ['This payout is no longer confirmed, so approving will be refused.']
+              : []),
+          ],
+          rows: [
+            ...(attempt
+              ? [
+                  oneOff('Amount paid out', text(formatMoney(attempt.amount, currency))),
+                  oneOff('Paid to account', text(attempt.creditAccount, { mono: true })),
+                  oneOff('Reference of the payout', text(attempt.cbsReference, { mono: true })),
+                ]
+              : []),
+            oneOff('Reference of the return', text(p.reference, { mono: true })),
+          ],
+          comparedWith: null,
+          drifted: false,
+          subject: loan
+            ? { label: 'Loan', name: `${loan.loanNumber} · ${loan.borrowerName}`, href: `/lending/loans/${p.loanId}` }
+            : null,
+          reason: p.reason,
+        };
+      },
+    };
+    this.gate.register(reverse as unknown as ApprovalHandler);
   }
 }

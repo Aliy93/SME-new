@@ -7,7 +7,7 @@ import type { Principal } from '#core/application/security/principal.js';
 import { ConcurrencyError } from '#core/domain/errors/app-error.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
 import type { LendingActor } from '#modules/lending/kernel/application/actor.js';
-import { providerScopeOf } from '#modules/lending/kernel/application/staff-scope.js';
+import { isConfined } from '#modules/lending/kernel/application/staff-scope.js';
 import { TAX_RULES, type TaxRuleRepository } from '../domain/catalogue.repositories.js';
 import { TaxRule, type TaxRuleDetails } from '../domain/tax-rule.entity.js';
 
@@ -38,7 +38,7 @@ export class TaxesUseCases {
 
   /** Taxes apply to every provider, so only platform staff change them. */
   assertPlatformStaff(principal: Principal): void {
-    if (providerScopeOf(principal)) {
+    if (isConfined(principal)) {
       throw new ApiError(403, 'Taxes apply to every provider, so only platform staff can change them.');
     }
   }

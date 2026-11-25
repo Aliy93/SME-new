@@ -18,7 +18,8 @@ export interface RoleProps {
 }
 
 const CODE = /^[A-Z][A-Z0-9_]{1,63}$/;
-const PERMISSION = /^(\*|[a-z][a-z0-9-]*:(\*|[a-z][a-z0-9-]*)(:[a-z][a-z0-9-]*)?)$/;
+// The resource may carry its module, separated by dots (lending.loans:read).
+const PERMISSION = /^(\*|[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)*:(\*|[a-z][a-z0-9-]*)(:[a-z][a-z0-9-]*)?)$/;
 
 /**
  * Role aggregate (RBAC). A role bundles permission codes; users get their

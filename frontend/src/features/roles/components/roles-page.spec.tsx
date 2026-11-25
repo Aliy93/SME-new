@@ -315,6 +315,23 @@ describe('RoleFormDialog', () => {
     expect(body).not.toHaveProperty('permissions');
   });
 
+  it('says who is signed out before a role in use changes', async () => {
+    routes();
+    renderApp(
+      <RoleFormDialog open mode="edit" role={role({ userCount: 3 })} onOpenChange={vi.fn()} />,
+      { permissions: ALL },
+    );
+    const dialog = await screen.findByRole('dialog');
+    const groups = await within(dialog).findAllByRole('option');
+    expect(within(dialog).queryByText(/3 people hold this role/)).toBeNull();
+    for (const group of groups) {
+      fireEvent.click(group);
+      const box = within(dialog).queryByRole('checkbox', { name: /roles:read/ });
+      if (box) fireEvent.click(box);
+    }
+    expect(await within(dialog).findByText(/3 people hold this role/)).toBeTruthy();
+  });
+
   it('edits a custom role with its permissions', async () => {
     const api = routes();
     renderApp(<RoleFormDialog open mode="edit" role={roles[0]!} onOpenChange={vi.fn()} />, {

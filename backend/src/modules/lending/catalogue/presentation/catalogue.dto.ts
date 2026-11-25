@@ -44,7 +44,7 @@ export const ProviderSchema = z.strictObject({
 export const ProviderUpdateSchema = ProviderSchema.extend({ version });
 export const TermsSchema = z.strictObject({ content: z.string().trim().min(20, 'Terms must be at least a sentence long.').max(50_000) });
 
-const FiguresDto = z.object({ productCount: z.int(), cash: z.int(), loansReceivable: z.int() });
+const FiguresDto = z.object({ productCount: z.int(), cash: z.int().nullable(), loansReceivable: z.int().nullable() });
 
 export const ProviderDto = apiSchema(
   'LendingProvider',
@@ -84,7 +84,7 @@ export const ProviderDetailDto = apiSchema(
         publishedAt: isoDateTime(),
       }),
     ),
-    funds: z.object({ cash: z.int(), reserved: z.int(), available: z.int() }),
+    funds: z.object({ cash: z.int(), reserved: z.int(), available: z.int() }).nullable(),
   }),
 );
 

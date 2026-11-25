@@ -27,6 +27,7 @@ export interface LendingCoreBanking {
     loanNumber: string;
   }): Promise<DisbursementCallResult>;
   customerInfo(accountNumber: string): Promise<CbsCustomerInfo>;
+  /** May take minutes (a first read of the day): only ever called in the background. */
   statement(accountNumber: string, from: Date, to: Date): Promise<CbsStatementLine[]>;
 }
 

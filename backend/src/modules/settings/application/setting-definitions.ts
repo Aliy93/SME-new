@@ -1,5 +1,6 @@
 import type { SettingDefinition, SettingValue } from '#core/application/ports/settings.port.js';
 import type { FieldIssue } from '#core/domain/errors/app-error.js';
+import { inlineImageProblem } from '#core/domain/uploads.js';
 
 /** Settings the framework ships with. Features add their own with `settings.define()`. */
 export const CORE_SETTINGS: readonly SettingDefinition[] = [
@@ -198,7 +199,6 @@ const KEY = /^[a-z][a-z0-9]*\.[a-zA-Z][a-zA-Z0-9]*$/;
 // name@domain.tld; the domain dot is the first one after its first character, so no backtracking.
 const EMAIL = /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
-const IMAGE = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
 
 export function assertDefinition(definition: SettingDefinition): void {
   if (!KEY.test(definition.key) || !definition.key.startsWith(`${definition.group}.`)) {
@@ -251,7 +251,10 @@ function textIssue(definition: SettingDefinition, value: string): string | null 
     case 'color':
       return COLOR.test(value) ? null : 'Use a 6-digit hex colour, e.g. #8B4E20';
     case 'image':
-      return IMAGE.test(value) ? null : 'Must be a PNG or JPEG image';
+      return inlineImageProblem(value, {
+        kinds: ['png', 'jpeg'],
+        maxBytes: Math.floor(((max ?? 280_000) * 3) / 4),
+      });
     default:
       return null;
   }

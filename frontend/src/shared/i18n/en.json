@@ -135,6 +135,7 @@
       "fileRemove": "Remove file",
       "fileTooLarge": "{name} is larger than {max}.",
       "fileBadType": "{name} is not a CSV file.",
+      "fileBadName": "{name} has more than one file extension. Rename it so it ends in .csv only.",
       "fileTooMany": "Choose at most {max} file.",
       "emptyFile": "The file has no data rows.",
       "missingColumns": "Required columns are missing: {columns}",
@@ -191,6 +192,7 @@
     "remove": "Remove",
     "tooLarge": "{name} is larger than {max}",
     "badType": "{name} is not an allowed file type",
+    "badName": "{name} has more than one file extension. Rename it so it ends in a single one, such as .pdf",
     "tooMany": "You can upload at most {max} files"
   },
   "passwordRules": {
@@ -223,6 +225,7 @@
       "NO_PERSONAL_INFO": "Must not contain your name or username",
       "NOT_COMMON": "This password is too common — choose something less predictable",
       "NOT_REUSED": "You used this password recently — choose a new one",
+      "BREACHED": "This password appears in a known data breach — choose another one",
       "MIN_AGE": "You changed your password recently. Try again later."
     }
   },

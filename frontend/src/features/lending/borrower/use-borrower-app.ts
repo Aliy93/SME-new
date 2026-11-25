@@ -20,6 +20,11 @@ export const useMe = () => useLendingData<'GET /lending/app/me'>('/me', undefine
 export const useHome = () => useLendingData<'GET /lending/app/home'>('/home', undefined, B);
 export const useProfile = () =>
   useLendingData<'GET /lending/app/profile'>('/profile', undefined, B);
+/** While the bank's records are being read, the answer is asked for again this often. */
+export const BANK_CHECK_INTERVAL_MS = 5_000;
+export const isBankChecking = (answer: { reasonCode?: string } | null | undefined): boolean =>
+  answer?.reasonCode === 'BANK_CHECKING';
+
 export const useProviderCredit = (providerId: string) =>
   useLendingData<'GET /lending/app/providers/{id}/credit'>(
     `/providers/${seg(providerId)}/credit`,
@@ -28,13 +33,25 @@ export const useProviderCredit = (providerId: string) =>
       ...B,
       enabled: !!providerId,
       staleTime: 60_000,
+      refetchInterval: (data) =>
+        (data as { offers?: Array<{ reasonCode: string }> } | undefined)?.offers?.some(
+          isBankChecking,
+        )
+          ? BANK_CHECK_INTERVAL_MS
+          : false,
     },
   );
 export const useEligibility = (productId: string) =>
   useLendingData<'GET /lending/app/products/{id}/eligibility'>(
     `/products/${seg(productId)}/eligibility`,
     undefined,
-    B,
+    {
+      ...B,
+      refetchInterval: (data) =>
+        isBankChecking(data as { reasonCode?: string } | undefined)
+          ? BANK_CHECK_INTERVAL_MS
+          : false,
+    },
   );
 export const useBorrowerLoans = () =>
   useLendingData<'GET /lending/app/loans'>('/loans', undefined, B);
@@ -80,6 +97,11 @@ export const useTestLogin = () =>
   );
 export const useLogout = () =>
   useLendingAction<'POST /lending/app/auth/logout'>(() => ({ path: '/auth/logout' }), B);
+export const useOffersChoice = () =>
+  useLendingAction<'PUT /lending/app/offers', boolean>(
+    (accepts) => ({ path: '/offers', method: 'PUT', body: { accepts } }),
+    B,
+  );
 export const useQuote = () =>
   useLendingAction<'POST /lending/app/products/{id}/quote', { productId: string; amount: string }>(
     ({ productId, amount }) => ({ path: `/products/${seg(productId)}/quote`, body: { amount } }),

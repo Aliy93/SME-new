@@ -9,8 +9,9 @@ import {
 } from '#modules/lending/domain/notification-templates.js';
 import { LendingAuditTrail } from '#modules/lending/kernel/application/lending-audit-trail.js';
 import { LendingSettings } from '#modules/lending/kernel/application/lending-settings.js';
-import { SMS_GATEWAY, type SmsGateway } from '#modules/lending/kernel/application/ports/sms-gateway.port.js';
-import { providerScopeOf } from '#modules/lending/kernel/application/staff-scope.js';
+import { SMS_GATEWAY, type SmsGateway } from '#core/application/ports/sms.port.js';
+import { StaffAccess } from '#modules/lending/kernel/application/staff-access.js';
+import { isConfined } from '#modules/lending/kernel/application/staff-scope.js';
 import {
   NOTIFICATION_LOG,
   NOTIFICATION_TEMPLATES,
@@ -37,7 +38,7 @@ const RECENT_DAYS = 30;
 /**
  * Borrower messages: their wording (English and Amharic, editable by platform
  * staff, applied at once and audited with the previous text) and the delivery
- * log, which provider staff see for their own borrowers only.
+ * log, which provider and branch staff see for their own borrowers only.
  */
 @Injectable()
 export class NotificationsUseCases {
@@ -47,6 +48,7 @@ export class NotificationsUseCases {
     @Inject(SMS_GATEWAY) private readonly sms: SmsGateway,
     private readonly settings: LendingSettings,
     private readonly audit: LendingAuditTrail,
+    private readonly access: StaffAccess,
   ) {}
 
   async templateList(): Promise<TemplateView[]> {
@@ -73,7 +75,7 @@ export class NotificationsUseCases {
     code: string,
     changes: { bodyEn?: string; bodyAm?: string | null; active?: boolean },
   ): Promise<{ message: string }> {
-    if (providerScopeOf(principal)) {
+    if (isConfined(principal)) {
       throw new ApiError(
         403,
         'Message templates are shared by every provider and can only be changed by platform staff.',
@@ -129,12 +131,17 @@ export class NotificationsUseCases {
     };
   }
 
-  logs(principal: Principal, filter: Omit<LogFilter, 'providerId'>, page: number, pageSize: number) {
+  async logs(
+    principal: Principal,
+    filter: Omit<LogFilter, 'providerId' | 'branches'>,
+    page: number,
+    pageSize: number,
+  ) {
     const phone = filter.recipient?.trim();
     return this.log.page(
       {
         ...filter,
-        providerId: providerScopeOf(principal),
+        ...(await this.access.scopeOf(principal)),
         template: filter.template && TEMPLATES_BY_CODE.has(filter.template) ? filter.template : undefined,
         recipient: phone ? normalizePhone(phone) || phone : undefined,
       },
@@ -146,7 +153,7 @@ export class NotificationsUseCases {
   async summary(principal: Principal) {
     const since = new Date(Date.now() - RECENT_DAYS * 86_400_000);
     const [counts, enabled, language] = await Promise.all([
-      this.log.statusCounts(since, providerScopeOf(principal)),
+      this.log.statusCounts(since, await this.access.scopeOf(principal)),
       this.settings.notificationsEnabled(),
       this.settings.smsLanguage(),
     ]);

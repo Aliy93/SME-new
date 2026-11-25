@@ -42,14 +42,16 @@ import { isoToday } from '../../lib/format';
 import { lp } from '../../permissions';
 import { ActionDialog } from '../shared/action-dialog';
 import { DateRangeFilter, rangeOf } from '../shared/date-range-filter';
-import { DownloadButton } from '../shared/download-button';
+import { ExportMenu } from '../shared/export-menu';
 import { FilterSelect } from '../shared/filter-select';
 import { LendingTable } from '../shared/lending-table';
 import { JournalEntry } from '../loans/loan-detail-page';
 import { Money } from '../shared/money';
+import { QueryError } from '../shared/query-error';
 import { Section } from '../shared/section';
+import { CollectionTransfers } from './collection-transfers';
 
-const TABS = ['accounts', 'journals', 'trial-balance', 'verification'] as const;
+const TABS = ['accounts', 'journals', 'transfers', 'trial-balance', 'verification'] as const;
 const JOURNAL_TYPES = [
   'CAPITAL',
   'DISBURSEMENT',
@@ -60,13 +62,15 @@ const JOURNAL_TYPES = [
   'REFUND',
   'TAX_REMITTANCE',
   'ADJUSTMENT',
+  'COLLECTION',
+  'COLLECTION_TRANSFER',
 ] as const;
 
 /**
  * The books of one provider: chart of accounts, journals, trial balance and
- * the checks that prove the ledger matches the loans. Journals never change;
- * corrections are reversing entries. Capital and tax remittances wait for a
- * checker.
+ * the checks that prove the ledger matches the loans, and the register of
+ * collected income transferred out. Journals never change; corrections are
+ * reversing entries. Capital, remittances and transfers wait for a checker.
  */
 export function AccountingPage() {
   const t = useTranslations('lending.accounting');
@@ -89,6 +93,9 @@ export function AccountingPage() {
   const funds = overview.data?.funds;
 
   if (providers.isPending) return <PageSkeleton />;
+  if (providers.error) {
+    return <QueryError error={providers.error} onRetry={() => providers.refetch()} />;
+  }
   if (!providerId) return <Alert tone="info">{t('noProviders')}</Alert>;
 
   return (
@@ -216,7 +223,12 @@ export function AccountingPage() {
         ]}
       />
 
-      <Tabs value={tab} onValueChange={(next) => url.set({ tab: next, page: null })}>
+      <Tabs
+        value={tab}
+        onValueChange={(next) =>
+          url.set({ tab: next, page: null, status: null, component: null, type: null })
+        }
+      >
         <TabsList className="mb-4 overflow-x-auto">
           {TABS.map((key) => (
             <TabsTrigger key={key} value={key}>
@@ -228,6 +240,7 @@ export function AccountingPage() {
 
       {tab === 'accounts' ? <Accounts providerId={providerId} /> : null}
       {tab === 'journals' ? <Journals providerId={providerId} url={url} /> : null}
+      {tab === 'transfers' ? <CollectionTransfers providerId={providerId} url={url} /> : null}
       {tab === 'trial-balance' ? <TrialBalance providerId={providerId} url={url} /> : null}
       {tab === 'verification' ? <Verification providerId={providerId} /> : null}
     </>
@@ -381,13 +394,13 @@ function TrialBalance({ providerId, url }: Readonly<{ providerId: string; url: U
             value={asOf}
             onChange={(e) => url.set({ asOf: e.target.value })}
           />
-          <DownloadButton
+          <ExportMenu
             path="/accounting/trial-balance/export"
             query={{ providerId, asOf }}
-            fallbackName="trial-balance.csv"
+            fallbackName="trial-balance"
           >
             {t('export')}
-          </DownloadButton>
+          </ExportMenu>
         </span>
       }
       flush

@@ -23,6 +23,19 @@ function ValueView({ value, empty }: Readonly<{ value: Value | null; empty: stri
           {value.text}
         </span>
       );
+    case 'file':
+      // A file of this application (the backend names an /api/ address); anything else stays text.
+      return value.href.startsWith('/api/') ? (
+        <a
+          href={value.href}
+          className="text-primary-text underline-offset-2 hover:underline"
+          download
+        >
+          {value.text}
+        </a>
+      ) : (
+        <span>{value.text}</span>
+      );
     case 'long':
       return <p className="whitespace-pre-wrap text-xs">{value.text}</p>;
     case 'color':

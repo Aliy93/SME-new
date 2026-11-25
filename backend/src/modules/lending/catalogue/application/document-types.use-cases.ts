@@ -8,7 +8,8 @@ import { ConcurrencyError } from '#core/domain/errors/app-error.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
 import type { LendingActor } from '#modules/lending/kernel/application/actor.js';
 import {
-  assertProviderAccess,
+  assertWholeProvider,
+  isConfined,
   providerScopeOf,
 } from '#modules/lending/kernel/application/staff-scope.js';
 import {
@@ -74,12 +75,12 @@ export class DocumentTypesUseCases {
   /** May this person change a type of this owner? */
   assertOwner(principal: Principal, scope: 'GLOBAL' | 'PRODUCT', providerId: string | null): void {
     if (scope === 'GLOBAL') {
-      if (providerScopeOf(principal)) {
+      if (isConfined(principal)) {
         throw new ApiError(403, 'Bank documents are asked of every borrower, so only bank staff set them up.');
       }
       return;
     }
-    assertProviderAccess(principal, providerId, 'Provider');
+    assertWholeProvider(principal, providerId, 'Provider');
   }
 
   private async assertNameFree(name: string, providerId: string | null, exceptId?: string) {

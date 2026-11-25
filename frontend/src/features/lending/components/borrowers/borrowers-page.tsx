@@ -52,6 +52,12 @@ export function BorrowersPage() {
       ),
     },
     {
+      id: 'branch',
+      header: t('branch.label'),
+      hideOnMobile: true,
+      cell: (b) => <span className="font-mono text-xs">{b.branchCode ?? '—'}</span>,
+    },
+    {
       id: 'loans',
       header: t('loans'),
       align: 'end',

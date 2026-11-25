@@ -7,7 +7,7 @@ interface PrismaKnownError {
   message: string;
 }
 
-function isPrismaKnownError(error: unknown): error is PrismaKnownError {
+export function isPrismaKnownError(error: unknown): error is PrismaKnownError {
   return (
     typeof error === 'object' &&
     error !== null &&
@@ -16,6 +16,10 @@ function isPrismaKnownError(error: unknown): error is PrismaKnownError {
     /^P\d{4}$/.test((error as { code: string }).code)
   );
 }
+
+/** A row with the same unique value was there already. */
+export const isUniqueViolation = (error: unknown): boolean =>
+  isPrismaKnownError(error) && error.code === 'P2002';
 
 /**
  * Translates Prisma errors into AppErrors so no ORM detail leaks past the

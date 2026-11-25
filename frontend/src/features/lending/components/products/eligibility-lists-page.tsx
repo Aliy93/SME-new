@@ -27,6 +27,7 @@ import {
 import { useUrlState } from '../../hooks/use-url-state';
 import { lp } from '../../permissions';
 import { DownloadButton } from '../shared/download-button';
+import { ExportMenu } from '../shared/export-menu';
 import { LendingTable } from '../shared/lending-table';
 import { ProviderPicker, useProviderChoice } from '../shared/provider-picker';
 import { useUploadLabels } from '../shared/use-upload-labels';
@@ -138,13 +139,13 @@ export function EligibilityListsPage() {
         filters={<ProviderPicker url={url} providers={providers} providerId={providerId} />}
         rowActions={(l) => (
           <span className="flex items-center gap-1">
-            <DownloadButton
+            <ExportMenu
               path={`/eligibility-lists/${l.id}/export`}
-              fallbackName={`${l.name}.csv`}
+              fallbackName={l.name}
               variant="ghost"
             >
               {t('export')}
-            </DownloadButton>
+            </ExportMenu>
             {can(lp('products', 'update')) ? (
               <Button
                 size="icon-sm"

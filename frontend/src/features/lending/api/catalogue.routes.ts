@@ -58,6 +58,7 @@ export const importEligibilityList = staffRoute(
 export const exportEligibilityList = staffFileRoute(
   'GET /lending/eligibility-lists/{id}/export',
   lp('products', 'read'),
+  { query: ['format'] },
 );
 export const deleteEligibilityList = staffRoute(
   'DELETE /lending/eligibility-lists/{id}',

@@ -1,5 +1,5 @@
 import { titleCase } from '#modules/lending/domain/format.js';
-import { containsMarkup } from '#modules/lending/domain/plain-text.js';
+import { containsMarkup } from '#core/domain/plain-text.js';
 
 /**
  * A borrower, as the super app identifies them: by phone number. Every loan,
@@ -17,9 +17,24 @@ export interface BorrowerRecord {
   isNpl: boolean;
   nplSince: Date | null;
   mergedIntoId: string | null;
+  /** Home branch; null until core banking or staff name one. */
+  branchCode: string | null;
+  branchSource: string | null;
   firstSeenAt: Date;
   lastSeenAt: Date;
   createdAt: Date;
+}
+
+/** The branch of a merged record: what staff said wins, then the record that stays. */
+export function homeAfterMerge(
+  target: Pick<BorrowerRecord, 'branchCode' | 'branchSource'>,
+  source: Pick<BorrowerRecord, 'branchCode' | 'branchSource'>,
+): Pick<BorrowerRecord, 'branchCode' | 'branchSource'> {
+  const fromSource =
+    source.branchCode !== null &&
+    (target.branchCode === null || (source.branchSource === 'STAFF' && target.branchSource !== 'STAFF'));
+  const { branchCode, branchSource } = fromSource ? source : target;
+  return { branchCode, branchSource };
 }
 
 /** How a number came to be on a borrower's record. */

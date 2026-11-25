@@ -79,7 +79,7 @@ The backend CLI is part of the application (`backend/src/cli`). It starts the sa
 - **Audit.** Every change, failed attempt and refused bypass is written to the tamper-evident audit trail as `CLI_*`, with the operator, host, command, option names, reason and the field-level changes. Option values are never recorded.
 - **Production.** A command that changes data needs `--reason "<why>"` (for example the change ticket) and a confirmation. Without a terminal, pass `--yes`; otherwise the command is refused.
 - **Destructive commands** (`retention:run`, `permissions:sync --prune` / `--reset-roles`) ask for confirmation in every environment. `--dry-run` shows the effect without confirmation and without changing anything.
-- **Maker–checker.** A command whose action is under four-eyes control (`APPROVAL_ACTIONS`) is refused and the attempt is audited. `--break-glass` applies it directly and records that. `users:set-status` and `users:roles` map to `users.update`.
+- **Maker–checker.** A command whose action is under four-eyes control (`APPROVAL_ACTIONS`) is refused and the attempt is audited. `--break-glass` applies it directly and records that. `users:set-status` and `users:roles` map to `users.update`, which is under control by default.
 - **Secrets.** Passwords are never arguments. `users:create` and `users:reset-password` generate a temporary password and show it once, or read one from stdin with `--password-stdin`.
 
 ### Bootstrapping a new environment
@@ -106,7 +106,7 @@ node dist/cli/main.js users:create --username admin --email admin@example.com \
 
 ### Limits to know
 
-- **`KV_STORE=memory`.** Sessions and job locks live inside the server process. `users:revoke-sessions`, the session-ending part of `users:reset-password` / `users:set-status`, and the single-instance lock of `jobs:run` have no effect on a running server. The commands warn about it. Use Redis outside local development.
+- **`KV_STORE=memory`.** Sessions and job locks live inside the server process. `users:revoke-sessions`, the session-ending part of `users:reset-password` / `users:set-status` / `users:roles`, and the single-instance lock of `jobs:run` have no effect on a running server. The commands warn about it. Use Redis outside local development.
 - **Job history.** `jobs:list` shows names and intervals. Last-run status is kept by the server process; see *Security & compliance → Background jobs*.
 - **Permission changes** reach a signed-in user at their next token refresh.
 

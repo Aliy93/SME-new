@@ -15,8 +15,41 @@ export const useLoan = (id: string) =>
 export const useRequestManualRepayment = () =>
   useLendingAction<
     'POST /lending/loans/{id}/repayments',
-    { id: string; amount: string; reference: string; note?: string }
+    {
+      id: string;
+      amount: string;
+      reference: string;
+      source: string;
+      paidOn: string;
+      evidenceId?: string | null;
+      note?: string;
+    }
   >(({ id, ...body }) => ({ path: `/loans/${seg(id)}/repayments`, body }));
+
+/** What the loan owed on a day, and how far back a payment may be dated. */
+export const usePaymentDate = (id: string, date: string, enabled: boolean) =>
+  useLendingData<'GET /lending/loans/{id}/payment-date'>(
+    `/loans/${seg(id)}/payment-date`,
+    { date },
+    { enabled, background: true },
+  );
+
+export const useUploadRepaymentReceipt = () =>
+  useLendingAction<
+    'POST /lending/loans/{id}/repayment-evidence',
+    { loanId: string; file: { name: string; content: string } }
+  >(({ loanId, file }) => ({ path: `/loans/${seg(loanId)}/repayment-evidence`, body: { file } }), {
+    invalidates: false,
+  });
+
+export const useUnbookedPayments = (query: LendingQuery) =>
+  useLendingPage<'GET /lending/payments/unbooked'>('/payments/unbooked', query);
+
+export const useRequestSettlement = () =>
+  useLendingAction<
+    'POST /lending/payments/{id}/settle',
+    { id: string; amount: string; reference: string; paidOn: string; note?: string }
+  >(({ id, ...body }) => ({ path: `/payments/${seg(id)}/settle`, body }));
 
 export const useRequestWriteOff = () =>
   useLendingAction<'POST /lending/loans/{id}/write-off', { id: string; reason: string }>(

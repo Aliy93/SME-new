@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { branchCodeOf } from '#modules/lending/domain/branches.js';
 import { isoToDay, today, type Day } from '#modules/lending/domain/business-date.js';
 import { parseEthiopianMobile } from '#modules/lending/domain/format.js';
 import { parseUserAmount } from '#modules/lending/domain/money.js';
@@ -41,12 +42,27 @@ export const reference = z
 
 export const reason = z.string().trim().min(5, 'Give a reason.').max(1000);
 
+/** A branch (or district) code, in the form they are compared in. */
+export const branchCode = z
+  .string()
+  .max(64)
+  .transform((v) => branchCodeOf(v) ?? '')
+  .refine((v) => v.length > 0, 'Choose a branch from the list.');
+
 /** Stored in the 251XXXXXXXXX form, whatever was typed. */
 export const ethiopianMobile = z
   .string()
   .trim()
   .transform((v) => parseEthiopianMobile(v) ?? '')
   .refine((v) => v.length > 0, 'Enter an Ethiopian mobile number, such as 0911223344.');
+
+/** A file in a JSON body (base64), as AppCore carries files; 5 MB, checked by its content when stored. */
+export const ReceiptFile = z
+  .object({ name: z.string().trim().min(1).max(255), content: z.string().max(8_000_000) })
+  .transform((f) => ({ name: f.name, bytes: new Uint8Array(Buffer.from(f.content, 'base64')) }));
+
+/** YYYY-MM-DD, kept as text (an approval payload is JSON). */
+export const isoDate = z.iso.date();
 
 /** YYYY-MM-DD → business day. */
 export const isoDay = z.iso.date().transform((v): Day => isoToDay(v));

@@ -105,6 +105,8 @@ export class BorrowerSignIn {
       }
     }
 
+    void this.banking.prefetch(borrower);
+
     const session = await this.sessions.create({
       borrowerId: borrower.id,
       phone: borrower.phoneNumber,

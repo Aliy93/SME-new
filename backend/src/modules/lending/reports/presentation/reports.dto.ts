@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { exportFormat } from '#modules/lending/kernel/presentation/lending-file.dto.js';
 import { apiSchema } from '#core/presentation/openapi/api-schema.js';
 import { isNbeClass, NBE_CLASSES, type NbeClass } from '#modules/lending/domain/report-helpers.js';
 import { dayRange, LendingId } from '#modules/lending/kernel/presentation/lending-dto.js';
@@ -32,8 +33,9 @@ export const PortfolioRowSchema = z.object({
   par30: Money,
   par90: Money,
   nplBorrowers: z.int(),
-  cash: Money,
-  reserved: Money,
+  /** The provider's fund; null for staff of some branches. */
+  cash: Money.nullable(),
+  reserved: Money.nullable(),
   accruedThrough: z.string().nullable(),
 });
 export const PortfolioRowDto = apiSchema('LendingPortfolioRow', PortfolioRowSchema);
@@ -235,7 +237,7 @@ export const DashboardDto = apiSchema(
       par30: Money,
       par1: Money,
       npl: z.int(),
-      available: Money,
+      available: Money.nullable(),
     }),
     portfolio: z.array(PortfolioRowSchema),
     movement: z.object({
@@ -245,10 +247,15 @@ export const DashboardDto = apiSchema(
     }),
     lentToDate: z.object({ amount: Money, loans: z.int() }),
     borrowersServed: z.int(),
-    ledgerBalanced: z.boolean(),
-    capital: Money,
-    taxPayable: Money,
-    taxCollectedUnremitted: Money,
+    /** From the providers' accounts; null for staff of some branches. */
+    fund: z
+      .object({
+        ledgerBalanced: z.boolean(),
+        capital: Money,
+        taxPayable: Money,
+        taxCollectedUnremitted: Money,
+      })
+      .nullable(),
     statuses: z.array(z.object({ key: z.string(), label: z.string(), loans: z.int() })),
     products: z.array(ProductPerformanceRowSchema),
   }),
@@ -298,5 +305,5 @@ export const REPORTS = [
 ] as const;
 
 export const ExportQuery = z
-  .object({ report: z.enum(REPORTS), providerId, class: classParam, q: search })
+  .object({ report: z.enum(REPORTS), format: exportFormat, providerId, class: classParam, q: search })
   .and(dayRange(30));

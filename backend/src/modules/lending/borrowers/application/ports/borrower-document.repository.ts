@@ -26,9 +26,19 @@ export interface ReviewQueueFilter {
   status?: string;
   /** Provider scope: that provider's documents only. */
   providerId?: string | null;
+  /** Branch scope: documents of those branches' borrowers only. */
+  branches?: readonly string[] | null;
   /** For platform staff: 'bank', 'providers' or 'all'. */
   owner?: 'bank' | 'providers' | 'all';
   search?: string;
+}
+
+/** The same file, sent for another borrower. */
+export interface SameFile {
+  id: string;
+  borrower: { id: string; fullName: string | null; phoneNumber: string };
+  branchCode: string | null;
+  typeName: string;
 }
 
 export interface QueueDocument extends StoredDocument {
@@ -76,7 +86,7 @@ export interface BorrowerDocumentRepository {
   sameFileElsewhere(
     sha256: string,
     borrowerId: string,
-  ): Promise<Array<{ id: string; borrower: { id: string; fullName: string | null; phoneNumber: string }; typeName: string }>>;
+  ): Promise<SameFile[]>;
   /** Active products of the provider listing the type. */
   askedForByAProduct(typeId: string, providerId: string): Promise<boolean>;
   /** The borrower applied to, or sent a document to, the provider. */

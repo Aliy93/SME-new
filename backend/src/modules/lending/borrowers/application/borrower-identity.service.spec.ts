@@ -26,6 +26,8 @@ function record(id: string, phoneNumber: string, extra: Partial<BorrowerRecord> 
     isNpl: false,
     nplSince: null,
     mergedIntoId: null,
+    branchCode: null,
+    branchSource: null,
     firstSeenAt: at,
     lastSeenAt: at,
     createdAt: at,

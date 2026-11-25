@@ -96,11 +96,13 @@ export interface AppConfig {
       expiryWarningDays: number;
       changeOnFirstLogin: boolean;
     };
+    /** Known-breached password lookup (null = off). */
+    passwordBreachUrl: string | null;
     session: { maxConcurrent: number; newDeviceAlerts: boolean };
     mfa: { requiredRoles: string[] };
   };
   approvals: { enabled: boolean; actions: string[]; expiryHours: number };
-  audit: { chainKey: Buffer; chainKeyDerived: boolean };
+  audit: { chainKey: Buffer; chainKeyDerived: boolean; fallbackDir: string };
   retention: {
     enabled: boolean;
     intervalHours: number;
@@ -111,6 +113,8 @@ export interface AppConfig {
     approvalDays: number;
   };
   jobs: { enabled: boolean };
+  /** The SMS provider: borrower messages and staff sign-in codes. */
+  sms: { url: string | null; apiKey: string | null };
   /** SME Lending (see lending-config.ts). */
   lending: LendingConfig;
   integrations: {
@@ -216,6 +220,7 @@ export function buildAppConfig(env: Env): AppConfig {
         expiryWarningDays: env.PASSWORD_EXPIRY_WARNING_DAYS,
         changeOnFirstLogin: env.PASSWORD_CHANGE_ON_FIRST_LOGIN,
       },
+      passwordBreachUrl: env.PASSWORD_BREACH_CHECK ? env.PASSWORD_BREACH_URL : null,
       session: {
         maxConcurrent: env.SESSION_MAX_CONCURRENT,
         newDeviceAlerts: env.NEW_DEVICE_ALERTS,
@@ -227,7 +232,8 @@ export function buildAppConfig(env: Env): AppConfig {
       actions: env.APPROVAL_ACTIONS.includes('none') ? [] : env.APPROVAL_ACTIONS,
       expiryHours: env.APPROVAL_EXPIRY_HOURS,
     },
-    audit: auditChainKey(env),
+    audit: { ...auditChainKey(env), fallbackDir: env.AUDIT_FALLBACK_DIR },
+    sms: { url: env.SMS_API_URL ?? env.SMS_URL ?? null, apiKey: env.SMS_API_KEY ?? null },
     lending: buildLendingConfig(env, new Uint8Array(Buffer.from(env.JWT_ACCESS_SECRET, 'base64'))),
     retention: {
       enabled: env.RETENTION_ENABLED,
@@ -255,7 +261,7 @@ export function buildAppConfig(env: Env): AppConfig {
  * (HKDF) from the MFA encryption key so development works out of the box;
  * production requires a dedicated key (enforced by the env schema).
  */
-function auditChainKey(env: Env): AppConfig['audit'] {
+function auditChainKey(env: Env): Omit<AppConfig['audit'], 'fallbackDir'> {
   if (env.AUDIT_CHAIN_KEY) {
     return { chainKey: Buffer.from(env.AUDIT_CHAIN_KEY, 'base64'), chainKeyDerived: false };
   }

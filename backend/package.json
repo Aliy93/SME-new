@@ -49,6 +49,7 @@
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
+    "test:security": "vitest run --config vitest.e2e.config.ts test/security.e2e-spec.ts",
     "test:e2e:cov": "vitest run --config vitest.e2e.config.ts --coverage",
     "check": "npm run typecheck && npm run lint && npm test && npm run contract:check",
     "prisma:generate": "prisma generate",
@@ -108,7 +109,7 @@
     "@types/node": "^24.19.0",
     "@types/nodemailer": "^8.0.2",
     "@types/pdfkit": "^0.17.6",
-    "@vitest/coverage-v8": "^5.0.2",
+    "@vitest/coverage-v8": "^5.1.0",
     "eslint": "^10.11.0",
     "eslint-config-prettier": "^10.1.8",
     "globals": "^17.12.0",
@@ -119,11 +120,21 @@
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.70.1",
     "unplugin-swc": "^2.0.0",
-    "vitest": "^5.0.2"
+    "vitest": "^5.1.0"
   },
   "overrides": {
     "deepmerge-ts": "^8.0.2",
     "mysql2": "^3.24.4",
-    "vite": "^8.3.4"
+    "vite": "^8.3.4",
+    "effect": "^3.22.5",
+    "fast-uri": "^4.2.3",
+    "uuid": "^14.0.3",
+    "unzipper": "^0.12.5",
+    "eslint": {
+      "minimatch": "^11.0.5"
+    },
+    "typescript-eslint": {
+      "minimatch": "^11.0.5"
+    }
   }
 }

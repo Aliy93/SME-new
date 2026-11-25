@@ -1,4 +1,5 @@
 import type { Cents } from '#modules/lending/domain/money.js';
+import type { StaffScope } from '#modules/lending/kernel/application/staff-access.js';
 
 export interface BorrowerListRow {
   id: string;
@@ -6,6 +7,7 @@ export interface BorrowerListRow {
   fullName: string | null;
   status: string;
   isNpl: boolean;
+  branchCode: string | null;
   loanCount: number;
   activeLoans: number;
   maxDaysPastDue: number;
@@ -31,7 +33,7 @@ export interface BorrowerDataRowView {
 /** What staff screens show about borrowers. Read-only. */
 export interface BorrowerQueries {
   page(
-    filter: { providerId: string | null; search?: string; npl?: boolean; status?: string },
+    filter: StaffScope & { search?: string; npl?: boolean; status?: string },
     page: number,
     pageSize: number,
   ): Promise<{ rows: BorrowerListRow[]; total: number }>;
