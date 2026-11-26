@@ -9,7 +9,12 @@
       "company": "ኩባንያ",
       "format": "ቅርጸቶች",
       "mail": "ኢሜይል",
-      "documents": "ሰነዶች"
+      "documents": "ሰነዶች",
+      "security": "ደህንነት",
+      "platform": "መድረክ",
+      "lending": "ብድር",
+      "payments": "ክፍያዎች",
+      "notifications": "ማሳወቂያዎች"
     },
     "options": {
       "before": "ከመጠኑ በፊት",

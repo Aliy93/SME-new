@@ -7,6 +7,8 @@ import {
 import type { Principal } from '#core/application/security/principal.js';
 import { AuthorizationService } from '#modules/authorization/application/authorization.service.js';
 import { assertManageable } from '#modules/users/application/staff-account.rules.js';
+import { UserPermissions, userResource } from '#modules/users/application/user-resource.js';
+import type { User } from '#modules/users/domain/user.entity.js';
 import { USER_REPOSITORY, type UserRepository } from '#modules/users/domain/user.repository.js';
 import { isSuperUser } from '#modules/lending/domain/access/permission-codes.js';
 import { MAX_STAFF_UNITS, unitKey, type StaffUnit } from '#modules/lending/domain/branches.js';
@@ -55,15 +57,19 @@ export class StaffScopesUseCases {
     @Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManager,
   ) {}
 
-  /** The scope of each of the given users (those without one are left out). */
-  async list(userIds: readonly string[], locale?: string): Promise<StaffScopeView[]> {
+  /**
+   * The scope of each of the given users the caller may read (users:read, or
+   * only their branch or themselves); those without one are left out.
+   */
+  async list(principal: Principal, userIds: readonly string[], locale?: string): Promise<StaffScopeView[]> {
     const [providers, units, names, unitNames] = await Promise.all([
       this.scopes.providersOf(userIds),
       this.scopes.unitsOfUsers(userIds),
       this.directory.providerNames(),
       this.unitNames(locale),
     ]);
-    return [...new Set([...providers.keys(), ...units.keys()])].map((userId) => {
+    const readable = await this.readable(principal, [...new Set([...providers.keys(), ...units.keys()])]);
+    return readable.map((userId) => {
       const providerId = providers.get(userId) ?? null;
       return {
         userId,
@@ -79,7 +85,12 @@ export class StaffScopesUseCases {
     return this.view(principal.userId, providerScopeOf(principal), unitsOf(principal) ?? [], locale);
   }
 
-  async get(userId: string, locale?: string): Promise<StaffScopeView> {
+  async get(principal: Principal, userId: string, locale?: string): Promise<StaffScopeView> {
+    await this.user(principal, userId, UserPermissions.read);
+    return this.scopeOf(userId, locale);
+  }
+
+  private async scopeOf(userId: string, locale?: string): Promise<StaffScopeView> {
     const [providerId, units] = await Promise.all([this.scopes.providerOf(userId), this.scopes.unitsOf(userId)]);
     return this.view(userId, providerId, units, locale);
   }
@@ -119,6 +130,22 @@ export class StaffScopesUseCases {
     return { branches, districts };
   }
 
+  /** A person the caller holds the permission for: anyone, their branch, or themselves. */
+  private async user(principal: Principal, userId: string, permission: string): Promise<User> {
+    const user = await this.users.findById(userId);
+    if (!user) throw new ApiError(404, 'User not found.');
+    this.authz.assert(principal, permission, userResource(user));
+    return user;
+  }
+
+  private async readable(principal: Principal, userIds: readonly string[]): Promise<readonly string[]> {
+    if (this.authz.can(principal, UserPermissions.read)) return userIds;
+    const users = await Promise.all(userIds.map((id) => this.users.findById(id)));
+    return users
+      .filter((user) => user !== null && this.authz.can(principal, UserPermissions.read, userResource(user)))
+      .map((user) => user!.id);
+  }
+
   /** Nobody decides what others see from inside a scope of their own. */
   private assertUnconfined(principal: Principal): void {
     if (isConfined(principal)) {
@@ -129,9 +156,8 @@ export class StaffScopesUseCases {
   /** Sets the branches and districts a person works for; none is every branch. */
   async assignUnits(principal: Principal, userId: string, chosen: readonly StaffUnit[]): Promise<StaffScopeView> {
     this.assertUnconfined(principal);
-    const user = await this.users.findById(userId);
-    if (!user) throw new ApiError(404, 'User not found.');
-    assertManageable(this.authz, principal, user, 'users:update');
+    const user = await this.user(principal, userId, UserPermissions.update);
+    assertManageable(this.authz, principal, user, UserPermissions.update);
 
     const units = [...new Map(chosen.map((u) => [unitKey(u), u])).values()];
     if (units.length > MAX_STAFF_UNITS) {
@@ -160,15 +186,14 @@ export class StaffScopesUseCases {
         details: { units: { from: previous.map(unitKey), to: units.map(unitKey) } },
       });
     }
-    return this.get(userId);
+    return this.scopeOf(userId);
   }
 
   /** Sets, or with null clears, a person's provider. */
   async assign(principal: Principal, userId: string, providerId: string | null): Promise<StaffScopeView> {
     this.assertUnconfined(principal);
-    const user = await this.users.findById(userId);
-    if (!user) throw new ApiError(404, 'User not found.');
-    assertManageable(this.authz, principal, user, 'users:update');
+    const user = await this.user(principal, userId, UserPermissions.update);
+    assertManageable(this.authz, principal, user, UserPermissions.update);
     if (providerId) {
       if (!(await this.directory.providerName(providerId))) throw new ApiError(404, 'The selected provider does not exist.', 'providerId');
       if (isSuperUser(user.permissions)) {
@@ -176,7 +201,7 @@ export class StaffScopesUseCases {
       }
     }
     const previous = await this.scopes.providerOf(userId);
-    if (previous === providerId) return this.get(userId);
+    if (previous === providerId) return this.scopeOf(userId);
 
     await this.scopes.assign(userId, providerId, principal.userId);
     // What someone may see changes now, not at their next sign-in.
@@ -189,6 +214,6 @@ export class StaffScopesUseCases {
       entityId: userId,
       details: { from: previous, to: providerId },
     });
-    return this.get(userId);
+    return this.scopeOf(userId);
   }
 }

@@ -24,6 +24,7 @@ import {
 } from '#modules/lending/domain/payment-reference.js';
 import { applyingActor } from '#modules/lending/kernel/application/actor.js';
 import { displayContext, oneOff, text } from '#modules/lending/kernel/application/approval-display.js';
+import { consolePages } from '#modules/lending/kernel/application/console-pages.js';
 import { LendingSettings } from '#modules/lending/kernel/application/lending-settings.js';
 import { StaffAccess } from '#modules/lending/kernel/application/staff-access.js';
 import { formatDateTime } from '#modules/lending/domain/format.js';
@@ -144,7 +145,7 @@ export class ServicingApprovalHandlers implements OnModuleInit {
   }
 
   private subject(loan: LoanRecord | null) {
-    return loan ? { label: 'Loan', name: loan.loanNumber, href: `/lending/loans/${loan.id}` } : null;
+    return loan ? { label: 'Loan', name: loan.loanNumber, href: consolePages.loan(loan.id) } : null;
   }
 
   private loanFacts(loan: LoanRecord | null, currency: string): string[] {

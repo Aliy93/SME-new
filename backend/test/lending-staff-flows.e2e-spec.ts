@@ -236,6 +236,12 @@ describe('money changes, under maker–checker', () => {
     expect(request.status, JSON.stringify(request.body.error)).toBe(202);
     expect((await loan()).repayments).toEqual([]);
 
+    // The checker's link to the loan is an address of the console, not of the API.
+    const review = await approver.get<{ presentation: { subject: { href: string } | null } | null }>(
+      `/api/v1/approvals/${request.body.data.approvalId}`,
+    );
+    expect(review.body.data.presentation?.subject?.href).toBe(`/admin/loans/${loanId}`);
+
     await approve(request.body.data.approvalId);
     const after = await loan();
     expect(after.repayments[0]).toMatchObject({ channel: 'MANUAL', status: 'POSTED', amount: 110_000 });
@@ -283,10 +289,11 @@ describe('a borrower’s phone number', () => {
     expect(request.status, JSON.stringify(request.body.error)).toBe(202);
     const approval = `/api/v1/approvals/${request.body.data.approvalId}/approve`;
 
-    // The Approver role checks money and pricing, not who a borrower is: it takes the borrowers approve right.
-    expect((await approver.post(approval, {})).status).toBe(403);
-    const second = await newStaff('SUPER_ADMIN', false);
-    const decided = await second.post<{ status: string }>(approval, { comment: 'Verified at the branch' });
+    // Not by the maker, and not by an approver of one provider: a borrower belongs to all of them.
+    expect((await admin.post(approval, {})).status).toBe(403);
+    const confined = await newStaff('APPROVER', true);
+    expect([403, 404]).toContain((await confined.post(approval, {})).status);
+    const decided = await approver.post<{ status: string }>(approval, { comment: 'Verified at the branch' });
     expect(decided.status, JSON.stringify(decided.body.error)).toBe(200);
     expect(decided.body.data.status).toBe('APPROVED');
     const detail = await admin.get<{ phoneNumber: string }>(`/api/v1/lending/borrowers/${borrowerId}`);

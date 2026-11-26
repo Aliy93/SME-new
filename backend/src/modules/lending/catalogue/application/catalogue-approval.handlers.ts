@@ -26,6 +26,7 @@ import {
   type FieldSpec,
   type Values,
 } from '#modules/lending/kernel/application/approval-display.js';
+import { consolePages } from '#modules/lending/kernel/application/console-pages.js';
 import { LendingSettings } from '#modules/lending/kernel/application/lending-settings.js';
 import {
   LENDING_DIRECTORY,
@@ -216,7 +217,7 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
           sentence: `Approving will update provider “${name}”.`,
           ...compared,
           impact,
-          subject: { label: 'Provider', name, href: `/lending/providers/${id}` },
+          subject: { label: 'Provider', name, href: consolePages.provider(id) },
         });
       },
     });
@@ -259,7 +260,7 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
               : []),
             'Borrowers must accept the new version on their next application. Loans already taken keep the version accepted then.',
           ],
-          subject: { label: 'Provider', name, href: `/lending/providers/${p.providerId}` },
+          subject: { label: 'Provider', name, href: consolePages.provider(p.providerId) },
         });
       },
     });
@@ -349,7 +350,7 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
           sentence: `Approving will update product “${name}”.`,
           ...compared,
           impact,
-          subject: { label: 'Product', name, href: `/lending/products/${id}` },
+          subject: { label: 'Product', name, href: consolePages.product(id) },
         });
       },
     });
@@ -398,7 +399,7 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
           sentence: `Approving will ${p.status === 'ACTIVE' ? 'activate' : 'deactivate'} product “${name}”.`,
           ...compared,
           impact,
-          subject: { label: 'Product', name, href: `/lending/products/${p.id}` },
+          subject: { label: 'Product', name, href: consolePages.product(p.id) },
         });
       },
     });
@@ -447,7 +448,7 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
           sentence: `Approving will replace the amount tiers of product “${name}”.`,
           ...compared,
           impact,
-          subject: { label: 'Product', name, href: `/lending/products/${p.id}` },
+          subject: { label: 'Product', name, href: consolePages.product(p.id) },
         });
       },
     });
@@ -509,7 +510,7 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
           rows,
           comparedWith: null,
           impact,
-          subject: { label: 'Document type', name: p.name, href: '/lending/document-types' },
+          subject: { label: 'Document type', name: p.name, href: consolePages.documentTypes },
         });
       },
     });
@@ -562,7 +563,7 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
           sentence: `Approving will update document type “${name}”.`,
           ...compared,
           impact,
-          subject: { label: 'Document type', name, href: '/lending/document-types' },
+          subject: { label: 'Document type', name, href: consolePages.documentTypes },
         });
       },
     });
@@ -595,7 +596,7 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
           impact: [
             'Charged on loans taken after approval, on every provider. Existing loans keep the tax they were given.',
           ],
-          subject: { label: 'Tax', name: p.name, href: '/lending/taxes' },
+          subject: { label: 'Tax', name: p.name, href: consolePages.taxes },
         }),
     });
 
@@ -624,7 +625,7 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
           sentence: `Approving will update tax “${name}”.`,
           ...compared,
           impact,
-          subject: { label: 'Tax', name, href: '/lending/taxes' },
+          subject: { label: 'Tax', name, href: consolePages.taxes },
         });
       },
     });
@@ -702,7 +703,7 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
             `Every borrower of this provider is scored with the new model from their next eligibility check — ${products} product(s) use scoring.`,
             `Highest possible score: ${total(stored)} ${pending ? 'now' : 'before'}, ${total(proposed)} with this model. Check the amount tiers cover the new range.`,
           ],
-          subject: { label: 'Scoring model', name, href: `/lending/credit-scoring?providerId=${p.providerId}` },
+          subject: { label: 'Scoring model', name, href: consolePages.creditScoring(p.providerId) },
         });
       },
     });

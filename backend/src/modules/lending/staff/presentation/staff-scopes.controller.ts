@@ -73,9 +73,10 @@ export class StaffScopesController extends BaseController {
   @ApiOperation({ summary: 'Scopes of the given users (comma-separated ids)' })
   @ApiEnvelope(200, 'Scopes', { type: 'array', items: StaffScopeDto.ref })
   async list(
+    @CurrentPrincipal() principal: Principal,
     @Query(zod(ListQuery)) query: z.infer<typeof ListQuery>,
   ): Promise<ApiResult<Array<ApiDto<typeof StaffScopeDto>>>> {
-    return this.ok(await this.scopes.list(query.userIds, query.locale));
+    return this.ok(await this.scopes.list(principal, query.userIds, query.locale));
   }
 
   @Get('me')
@@ -104,10 +105,11 @@ export class StaffScopesController extends BaseController {
   @ApiOperation({ summary: "A user's provider, branches and districts" })
   @ApiEnvelope(200, 'Scope', StaffScopeDto)
   async get(
+    @CurrentPrincipal() principal: Principal,
     @Param('userId', zod(UserId)) userId: string,
     @Query(zod(LocaleQuery)) query: z.infer<typeof LocaleQuery>,
   ): Promise<ApiResult<ApiDto<typeof StaffScopeDto>>> {
-    return this.ok(await this.scopes.get(userId, query.locale));
+    return this.ok(await this.scopes.get(principal, userId, query.locale));
   }
 
   @Put(':userId')

@@ -191,6 +191,31 @@ describe('users', () => {
     expect(disabled.body.data.status).toBe('DISABLED');
   });
 
+  it('shows lending scopes only of the people the caller may read, and changes only those', async () => {
+    const scopes = '/api/v1/lending/staff-scopes';
+    const other = await createUser({ roles: ['USER'], branchCode: 'HAW01' });
+    const officer = await createUser({ roles: ['LOAN_OFFICER'], branchCode: 'HAW01' });
+    const limited = await admin.put(`${scopes}/${officer.id}/units`, { units: [{ kind: 'BRANCH', code: 'HAW01' }] });
+    expect(limited.status, JSON.stringify(limited.body.error)).toBe(200);
+
+    // jdoe reads their own record, manager those of branch ADD01.
+    const jdoe = await api.as('jdoe');
+    const manager = await api.as('manager');
+    const me = (await jdoe.get<User>('/api/v1/users/me')).body.data;
+    for (const caller of [jdoe, manager]) {
+      expect((await caller.get(`${scopes}/${me.id}`)).status).toBe(200);
+      expect((await caller.get(`${scopes}/${officer.id}`)).status).toBe(403);
+      const list = await caller.get<unknown[]>(`${scopes}?userIds=${officer.id}`);
+      expect(list.status).toBe(200);
+      expect(list.body.data).toEqual([]);
+    }
+    const seen = await admin.get<Array<{ userId: string }>>(`${scopes}?userIds=${officer.id}`);
+    expect(seen.body.data.map((s) => s.userId)).toEqual([officer.id]);
+
+    const outside = await manager.put(`${scopes}/${other.id}/units`, { units: [{ kind: 'BRANCH', code: 'ADD01' }] });
+    expect(outside.status).toBe(403);
+  });
+
   it('ends the sessions of someone whose role or role permissions change', async () => {
     const clerk = await createUser({ roles: ['AUDITOR'] });
     // The first sign-in asks for a new password; an administrator's temporary one is replaced here.

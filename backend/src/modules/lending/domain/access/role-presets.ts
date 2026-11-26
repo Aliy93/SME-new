@@ -100,7 +100,8 @@ export const ROLE_PRESETS: RolePreset[] = [
       loans: RA,
       disbursements: RA,
       repayments: RA,
-      borrowers: R,
+      // Who a borrower is (a change of phone number). Asked for by a Super Admin, checked here.
+      borrowers: RA,
       providers: RA,
       products: RA,
       'credit-scoring': RA,
@@ -109,7 +110,8 @@ export const ROLE_PRESETS: RolePreset[] = [
       'notifications.campaigns': RA,
       reports: R,
       approvals: RA,
-      settings: RA,
+      // Read only: a sensitive setting is checked by who may manage settings (Administrator, Super Admin).
+      settings: R,
       taxes: RA,
     }),
   },

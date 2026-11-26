@@ -102,7 +102,7 @@ export function LendingDashboardPage() {
               {d.attention.map((a) => (
                 <AttentionRow
                   key={a.kind}
-                  href={a.href.replace(/^\/lending\//, '/admin/')}
+                  href={a.href}
                   icon={ATTENTION_ICON[a.kind as keyof typeof ATTENTION_ICON] ?? AlertTriangle}
                   text={t(`attentionKinds.${a.kind}`, { count: a.count })}
                 />

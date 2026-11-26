@@ -6,6 +6,7 @@ import { dayToIso, isoToDay, today, type Day } from '#modules/lending/domain/bus
 import { ApiError } from '#modules/lending/domain/errors.js';
 import { normalizePhone } from '#modules/lending/domain/format.js';
 import { trendGranularity, type NbeClass } from '#modules/lending/domain/report-helpers.js';
+import { consolePages } from '#modules/lending/kernel/application/console-pages.js';
 import { LendingAuditTrail } from '#modules/lending/kernel/application/lending-audit-trail.js';
 import { LendingEnvironment } from '#modules/lending/kernel/application/lending-environment.js';
 import { StaffAccess } from '#modules/lending/kernel/application/staff-access.js';
@@ -306,16 +307,16 @@ export class ReportsUseCases {
     const can = (area: LendingArea) => this.authorization.can(principal, lp(area, 'read'));
     const attention = [
       counts.submittedApplications > 0 && can('applications')
-        ? { kind: 'APPLICATIONS', count: counts.submittedApplications, href: '/lending/applications' }
+        ? { kind: 'APPLICATIONS', count: counts.submittedApplications, href: consolePages.applications }
         : null,
       counts.pendingDocuments > 0 && can('documents')
-        ? { kind: 'DOCUMENTS', count: counts.pendingDocuments, href: '/lending/documents' }
+        ? { kind: 'DOCUMENTS', count: counts.pendingDocuments, href: consolePages.documents }
         : null,
       counts.unknownDisbursements > 0 && can('disbursements')
-        ? { kind: 'UNKNOWN_DISBURSEMENTS', count: counts.unknownDisbursements, href: '/lending/disbursements?status=UNKNOWN' }
+        ? { kind: 'UNKNOWN_DISBURSEMENTS', count: counts.unknownDisbursements, href: consolePages.disbursements('UNKNOWN') }
         : null,
       counts.queuedDisbursements > 0 && can('disbursements')
-        ? { kind: 'QUEUED_DISBURSEMENTS', count: counts.queuedDisbursements, href: '/lending/disbursements?status=PENDING' }
+        ? { kind: 'QUEUED_DISBURSEMENTS', count: counts.queuedDisbursements, href: consolePages.disbursements('PENDING') }
         : null,
     ].filter((x) => x !== null);
 

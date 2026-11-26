@@ -8,6 +8,7 @@ import { ApiError } from '#modules/lending/domain/errors.js';
 import { lendingCheckers } from '#modules/lending/domain/access/lending-permissions.js';
 import { applyingActor } from '#modules/lending/kernel/application/actor.js';
 import { text } from '#modules/lending/kernel/application/approval-display.js';
+import { consolePages } from '#modules/lending/kernel/application/console-pages.js';
 import { LendingAuditTrail } from '#modules/lending/kernel/application/lending-audit-trail.js';
 import { BorrowerIdentity } from './borrower-identity.service.js';
 import { BorrowersUseCases } from './borrowers.use-cases.js';
@@ -100,7 +101,7 @@ export class BorrowerApprovalHandlers implements OnModuleInit {
           ],
           comparedWith: request.status === 'PENDING' ? 'NOW' : 'AT_REQUEST',
           drifted: false,
-          subject: borrower ? { label: 'Borrower', name, href: `/lending/borrowers/${p.borrowerId}` } : null,
+          subject: borrower ? { label: 'Borrower', name, href: consolePages.borrower(p.borrowerId) } : null,
           reason: p.reason,
         };
       },

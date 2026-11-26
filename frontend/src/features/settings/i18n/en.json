@@ -9,7 +9,12 @@
       "company": "Company",
       "format": "Formats",
       "mail": "E-mail",
-      "documents": "Documents"
+      "documents": "Documents",
+      "security": "Security",
+      "platform": "Platform",
+      "lending": "Lending",
+      "payments": "Payments",
+      "notifications": "Notifications"
     },
     "options": {
       "before": "Before the amount",

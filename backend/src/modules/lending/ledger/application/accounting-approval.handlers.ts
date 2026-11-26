@@ -9,6 +9,7 @@ import { ApiError } from '#modules/lending/domain/errors.js';
 import { formatMoney, parseUserAmount } from '#modules/lending/domain/money.js';
 import { applyingActor } from '#modules/lending/kernel/application/actor.js';
 import { displayContext, oneOff, text } from '#modules/lending/kernel/application/approval-display.js';
+import { consolePages } from '#modules/lending/kernel/application/console-pages.js';
 import { LendingSettings } from '#modules/lending/kernel/application/lending-settings.js';
 import {
   LENDING_DIRECTORY,
@@ -115,7 +116,7 @@ export class AccountingApprovalHandlers implements OnModuleInit {
           ],
           comparedWith: null,
           drifted: false,
-          subject: name ? { label: 'Provider', name, href: `/lending/providers/${p.providerId}` } : null,
+          subject: name ? { label: 'Provider', name, href: consolePages.provider(p.providerId) } : null,
           reason: null,
         };
       },
@@ -162,7 +163,7 @@ export class AccountingApprovalHandlers implements OnModuleInit {
           ],
           comparedWith: null,
           drifted: false,
-          subject: name ? { label: 'Provider', name, href: `/lending/providers/${p.providerId}` } : null,
+          subject: name ? { label: 'Provider', name, href: consolePages.provider(p.providerId) } : null,
           reason: null,
         };
       },

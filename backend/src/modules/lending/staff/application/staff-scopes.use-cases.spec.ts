@@ -1,4 +1,5 @@
 import type { Principal } from '#core/application/security/principal.js';
+import { AuthorizationService } from '#modules/authorization/application/authorization.service.js';
 import type { StaffUnit } from '#modules/lending/domain/branches.js';
 import { StaffScopesUseCases } from './staff-scopes.use-cases.js';
 
@@ -15,11 +16,16 @@ const admin = {
 
 const superAdmin = { ...admin, userId: 'root-2', username: 'root', permissions: ['*'] };
 
-const USERS: Record<string, { id: string; branchCode: null; permissions: string[] }> = {
+const USERS: Record<string, { id: string; branchCode: string | null; permissions: string[] }> = {
   officer: { id: 'officer', branchCode: null, permissions: ['lending.loans:read'] },
   clerk: { id: 'clerk', branchCode: null, permissions: ['users:update'] },
   root: { id: 'root', branchCode: null, permissions: ['*'] },
+  bole: { id: 'bole', branchCode: 'ADD01', permissions: ['users:read:own'] },
+  hawassa: { id: 'hawassa', branchCode: 'HAW01', permissions: ['users:read:own'] },
 };
+
+const person = (userId: string, permissions: string[], attributes = {}): Principal =>
+  ({ ...admin, userId, username: userId, permissions, attributes });
 
 function setup(current: string | null = null, currentUnits: StaffUnit[] = []) {
   let provider = current;
@@ -40,13 +46,17 @@ function setup(current: string | null = null, currentUnits: StaffUnit[] = []) {
   };
   const sessions = { terminateAllForUser: vi.fn(() => Promise.resolve()) };
   const audit = { record: vi.fn(() => Promise.resolve()) };
-  const authz = { recordDenial: vi.fn() };
+  const authz = new AuthorizationService({ record: vi.fn(() => Promise.resolve()) });
+  const recordDenial = vi.spyOn(authz, 'recordDenial');
   const useCases = new StaffScopesUseCases(
     scopes as never,
-    { providerName: (id: string | null) => Promise.resolve(id === 'prov-1' ? 'Nile Microcredit' : null) } as never,
+    {
+      providerName: (id: string | null) => Promise.resolve(id === 'prov-1' ? 'Nile Microcredit' : null),
+      providerNames: () => Promise.resolve(new Map([['prov-1', 'Nile Microcredit']])),
+    } as never,
     { findById: (id: string) => Promise.resolve(USERS[id] ?? null) } as never,
     sessions as never,
-    authz as never,
+    authz,
     audit as never,
     {
       branches: () =>
@@ -58,7 +68,7 @@ function setup(current: string | null = null, currentUnits: StaffUnit[] = []) {
     },
     { run: (work: () => Promise<unknown>) => work() } as never,
   );
-  return { useCases, scopes, sessions, audit, authz };
+  return { useCases, scopes, sessions, audit, recordDenial };
 }
 
 describe('assigning a staff member to a provider', () => {
@@ -97,10 +107,10 @@ describe('assigning a staff member to a provider', () => {
   });
 
   it('refuses to widen, or narrow, what someone with more permissions may see', async () => {
-    const { useCases, scopes, authz } = setup('prov-1');
+    const { useCases, scopes, recordDenial } = setup('prov-1');
     await expect(useCases.assign(admin, 'officer', null)).rejects.toThrow('permissions you do not hold');
     await expect(useCases.assign(admin, 'root', null)).rejects.toThrow('Only a Super Admin');
-    expect(authz.recordDenial).toHaveBeenCalledTimes(2);
+    expect(recordDenial).toHaveBeenCalledTimes(2);
     expect(scopes.assign).not.toHaveBeenCalled();
     await useCases.assign(admin, 'clerk', null);
     expect(scopes.assign).toHaveBeenCalledTimes(1);
@@ -121,6 +131,63 @@ describe('assigning a staff member to a provider', () => {
     const { useCases } = setup(null);
     await expect(useCases.assign(superAdmin, 'nobody', 'prov-1')).rejects.toMatchObject({ status: 404 });
     await expect(useCases.assign(superAdmin, 'officer', 'prov-9')).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('reading and changing the scope of people one may not see', () => {
+  const branchManager = person(
+    'manager',
+    ['users:read:branch', 'users:create:branch', 'users:update:branch'],
+    { branchCode: 'ADD01' },
+  );
+  const self = person('bole', ['users:read:own'], { branchCode: 'ADD01' });
+
+  it('shows everyone to who may read every user', async () => {
+    const { useCases } = setup('prov-1');
+    const reader = person('auditor', ['users:read']);
+    await expect(useCases.get(reader, 'officer')).resolves.toMatchObject({ providerId: 'prov-1' });
+    await expect(useCases.get(reader, 'nobody')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('shows a branch manager their branch, and everyone else only themselves', async () => {
+    const { useCases, recordDenial } = setup('prov-1');
+    await expect(useCases.get(branchManager, 'bole')).resolves.toMatchObject({ userId: 'bole' });
+    await expect(useCases.get(self, 'bole')).resolves.toMatchObject({ userId: 'bole' });
+    for (const [caller, target] of [
+      [branchManager, 'hawassa'],
+      [branchManager, 'officer'],
+      [self, 'hawassa'],
+    ] as const) {
+      await expect(useCases.get(caller, target)).rejects.toThrow('permission');
+    }
+    expect(recordDenial).toHaveBeenCalledTimes(3);
+  });
+
+  it('leaves out of a list the people the caller may not read', async () => {
+    const { useCases, scopes } = setup();
+    scopes.providersOf.mockResolvedValue(
+      new Map([
+        ['bole', 'prov-1'],
+        ['hawassa', 'prov-1'],
+        ['officer', 'prov-1'],
+      ]),
+    );
+    const ids = ['bole', 'hawassa', 'officer'];
+    const seen = async (caller: Principal) => (await useCases.list(caller, ids)).map((s) => s.userId);
+    expect(await seen(person('auditor', ['users:read']))).toEqual(ids);
+    expect(await seen(branchManager)).toEqual(['bole']);
+    expect(await seen(self)).toEqual(['bole']);
+    expect(await seen(person('officer-2', ['users:read:own']))).toEqual([]);
+  });
+
+  it('lets a branch manager change the scope of people of their branch only', async () => {
+    const { useCases, scopes } = setup();
+    const bole = { kind: 'BRANCH' as const, code: 'ADD01' };
+    await useCases.assignUnits(branchManager, 'bole', [bole]);
+    await expect(useCases.assignUnits(branchManager, 'hawassa', [bole])).rejects.toThrow('permission');
+    await expect(useCases.assign(branchManager, 'hawassa', 'prov-1')).rejects.toThrow('permission');
+    expect(scopes.assignUnits).toHaveBeenCalledTimes(1);
+    expect(scopes.assign).not.toHaveBeenCalled();
   });
 });
 

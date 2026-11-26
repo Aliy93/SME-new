@@ -2,6 +2,8 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiFailure, mockApi, navigation, renderApp, setLocation } from '@/testing/render';
+import am from '../i18n/am.json';
+import en from '../i18n/en.json';
 import { SettingsPage } from './settings-page';
 
 vi.mock('next/navigation', async () => (await import('@/testing/render')).nextNavigationModule());
@@ -49,6 +51,27 @@ const settings = {
     'custom.flag': false,
   },
 };
+
+/** Every group the backend defines (AppCore's and lending's). */
+const GROUPS = [
+  'company',
+  'format',
+  'mail',
+  'documents',
+  'security',
+  'platform',
+  'lending',
+  'payments',
+  'notifications',
+] as const;
+
+describe('the names of the settings tabs', () => {
+  it.each(GROUPS)('%s has a name in both languages', (group) => {
+    const name = (messages: typeof en) => messages.settings.groups[group];
+    expect(name(en)).toMatch(/^[A-Z]/);
+    expect(name(am as unknown as typeof en)).toMatch(/[\u1200-\u137F]/);
+  });
+});
 
 describe('SettingsPage', () => {
   beforeEach(() => {

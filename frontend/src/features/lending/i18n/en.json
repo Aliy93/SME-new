@@ -981,7 +981,7 @@
       "notConfigured": "No SMS gateway is configured: messages are logged but not sent.",
       "disabled": "Borrower SMS are switched off in Settings.",
       "counts": {
-        "sent": "Sent (7 days)",
+        "sent": "Sent (30 days)",
         "failed": "Failed",
         "skipped": "Skipped"
       },

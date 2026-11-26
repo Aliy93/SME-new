@@ -112,7 +112,14 @@ In this order, on an installation that already runs an earlier version:
    line with core banking's branch codes, each under its district. A code may
    be written 222 or 0222. Borrowers get their branch at their next sign-in,
    and 500 a day from the maintenance pass.
-7. `npm run cli -- lending:ledger-verify`.
+7. The Approver role, on an installation that already has it
+   (`permissions:sync` reports the difference and changes no existing role):
+   under Roles, a Super Admin gives it *Borrowers: approve* (a change of phone
+   number needs a checker other than a second Super Admin) and takes
+   *Settings: approve* away (it decided nothing: a sensitive setting is checked
+   by who may manage settings). Where the standard roles were never edited,
+   `npm run cli -- permissions:sync --reset-roles` does it.
+8. `npm run cli -- lending:ledger-verify`.
 
 ## Operations
 

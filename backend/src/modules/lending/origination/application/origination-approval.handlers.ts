@@ -9,6 +9,7 @@ import { ApiError } from '#modules/lending/domain/errors.js';
 import { formatMoney } from '#modules/lending/domain/money.js';
 import { applyingActor } from '#modules/lending/kernel/application/actor.js';
 import { oneOff, text } from '#modules/lending/kernel/application/approval-display.js';
+import { consolePages } from '#modules/lending/kernel/application/console-pages.js';
 import { LendingSettings } from '#modules/lending/kernel/application/lending-settings.js';
 import {
   LENDING_DIRECTORY,
@@ -108,7 +109,7 @@ export class OriginationApprovalHandlers implements OnModuleInit {
           comparedWith: null,
           drifted: false,
           subject: loan
-            ? { label: 'Loan', name: `${loan.loanNumber} · ${loan.borrowerName}`, href: `/lending/loans/${loan.id}` }
+            ? { label: 'Loan', name: `${loan.loanNumber} · ${loan.borrowerName}`, href: consolePages.loan(loan.id) }
             : null,
           reason: p.note,
         };
@@ -163,7 +164,7 @@ export class OriginationApprovalHandlers implements OnModuleInit {
           comparedWith: null,
           drifted: false,
           subject: loan
-            ? { label: 'Loan', name: `${loan.loanNumber} · ${loan.borrowerName}`, href: `/lending/loans/${p.loanId}` }
+            ? { label: 'Loan', name: `${loan.loanNumber} · ${loan.borrowerName}`, href: consolePages.loan(p.loanId) }
             : null,
           reason: p.reason,
         };

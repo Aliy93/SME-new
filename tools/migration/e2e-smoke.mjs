@@ -138,6 +138,10 @@ ok(providerPage.status === 200 && !brokenPage(providerPage.html), 'page /admin/p
 const capital = await admin.api('POST', '/api/lending/accounting/capital', {
   json: { providerId, direction: 'INJECT', amount: '50000.00', reference: unique('CAP') },
 });
+const capitalReview = await approver.api('GET', `/api/approvals/${capital.data?.approvalId}`);
+const subjectHref = capitalReview.data?.presentation?.subject?.href;
+const subjectPage = subjectHref ? await approver.page(subjectHref) : { status: 0, html: '' };
+ok(subjectPage.status === 200 && !brokenPage(subjectPage.html), 'the link on a request opens the record it is about', `${subjectPage.status} ${subjectHref}`);
 await approveAs(approver, capital.data?.approvalId, 'capital injection approved');
 const overview = await admin.api('GET', `/api/lending/accounting/overview?providerId=${providerId}`);
 ok(overview.data?.funds?.cash === 5_000_000, 'the fund shows the capital (minor units)', short(overview.data));
