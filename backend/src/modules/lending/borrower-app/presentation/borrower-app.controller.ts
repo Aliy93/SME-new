@@ -22,11 +22,12 @@ import {
   RepaymentSchema,
   repaymentDto,
 } from '#modules/lending/servicing/presentation/servicing.dto.js';
-import { BorrowerAppUseCases, type BorrowerSession } from '../application/borrower-app.use-cases.js';
+import { BorrowerAppUseCases, type BorrowerSession, withChoice } from '../application/borrower-app.use-cases.js';
 import {
   AccountsRefreshedDto,
   AmountSchema,
   ApplySchema,
+  ChooseAccountSchema,
   BorrowerApplicationDto,
   BorrowerEligibilityDto,
   BorrowerLoanDto,
@@ -70,6 +71,8 @@ const BorrowerAccountDto = apiSchema(
   z.object({
     accountNumber: z.string(),
     accountName: z.string().nullable(),
+    /** The account in use: the one chosen, or the only one. */
+    chosen: z.boolean(),
     source: z.string(),
     verifiedAt: z.string(),
   }),
@@ -388,15 +391,23 @@ export class BorrowerAppController extends BaseController {
   async accounts(
     @CurrentBorrower() ctx: BorrowerContext,
   ): Promise<ApiResult<Array<ApiDto<typeof BorrowerAccountDto>>>> {
-    const accounts = await this.app.accounts(session(ctx));
-    return this.ok(
-      accounts.map((a) => ({
-        accountNumber: a.accountNumber,
-        accountName: a.accountName,
-        source: a.source,
-        verifiedAt: a.verifiedAt.toISOString(),
-      })),
-    );
+    return this.ok(accountsDto(await this.app.accounts(session(ctx))));
+  }
+
+  @Put('accounts/chosen')
+  @ApiOperation({
+    summary: 'Choose the account loans are paid into and credit scoring reads (one of the verified accounts)',
+  })
+  @ApiZodBody(ChooseAccountSchema)
+  @ApiEnvelope(200, 'Accounts', { type: 'array', items: BorrowerAccountDto.ref })
+  async chooseAccount(
+    @CurrentBorrower() ctx: BorrowerContext,
+    @Body(zod(ChooseAccountSchema)) body: z.infer<typeof ChooseAccountSchema>,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<ApiResult<Array<ApiDto<typeof BorrowerAccountDto>>>> {
+    await enforceLimit(this.limits, res, 'accountChoice', ctx.borrower.id);
+    const accounts = await this.app.chooseAccount(session(ctx), body.accountNumber, clientMeta());
+    return this.ok(accountsDto(accounts), 'Account saved.');
   }
 
   @Post('accounts/refresh')
@@ -410,4 +421,10 @@ export class BorrowerAppController extends BaseController {
     await enforceLimit(this.limits, res, 'accountLookup', ctx.borrower.id);
     return this.ok(await this.app.refreshAccounts(session(ctx), clientMeta()));
   }
+}
+
+/** Verified accounts with the one in use marked. */
+function accountsDto(accounts: Parameters<typeof withChoice>[0]): Array<ApiDto<typeof BorrowerAccountDto>> {
+  const marked = withChoice(accounts);
+  return accounts.map((a, i) => ({ ...marked[i]!, source: a.source, verifiedAt: a.verifiedAt.toISOString() }));
 }

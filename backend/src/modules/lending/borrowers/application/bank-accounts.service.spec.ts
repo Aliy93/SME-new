@@ -7,19 +7,37 @@ import type { CoreBankingProfileRecord } from './ports/borrower.repository.js';
 
 const DAY = 86_400_000;
 
-/** The bank: each read waits until the test answers it. */
-function setup(options: { accounts?: string[]; profile?: Partial<CoreBankingProfileRecord> } = {}) {
+/** The bank: each read waits until the test answers it. `chosen` is the account the borrower chose. */
+function setup(
+  options: { accounts?: string[]; chosen?: string; profile?: Partial<CoreBankingProfileRecord> } = {},
+) {
   const pending: Array<{ account: string; answer: () => void; fail: () => void }> = [];
+  const asked = { info: [] as string[], statement: [] as string[] };
   let profile: CoreBankingProfileRecord | null = options.profile
-    ? { values: '{}', accountCount: 1, fetchedAt: null, attemptedAt: new Date(0), lastError: null, startedAt: null, ...options.profile }
+    ? { values: '{}', accountCount: 1, fetchedAt: null, attemptedAt: new Date(0), lastError: null, startedAt: null, basis: null, ...options.profile }
     : null;
+  let chosen = options.chosen ?? null;
   const repository = {
     noteBankBranch: vi.fn((_id: string, _branch: string | null) => Promise.resolve(false)),
-    accounts: () => Promise.resolve((options.accounts ?? ['1000000000001']).map((accountNumber) => ({ accountNumber }))),
+    accounts: () =>
+      Promise.resolve(
+        (options.accounts ?? ['1000000000001']).map((accountNumber) => ({
+          accountNumber,
+          chosenAt: accountNumber === chosen ? new Date(0) : null,
+        })),
+      ),
+    chooseAccount: vi.fn((_id: string, accountNumber: string) => {
+      if (!(options.accounts ?? ['1000000000001']).includes(accountNumber)) return Promise.resolve(false);
+      chosen = accountNumber;
+      return Promise.resolve(true);
+    }),
     coreBankingProfile: () => Promise.resolve(profile),
     claimProfileFetch: vi.fn((_id: string, now: Date, abandonedBefore: Date) => {
       if (profile?.startedAt && profile.startedAt >= abandonedBefore) return Promise.resolve(false);
-      profile = { ...(profile ?? { values: '{}', accountCount: 0, fetchedAt: null, attemptedAt: now, lastError: null }), startedAt: now };
+      profile = {
+        ...(profile ?? { values: '{}', accountCount: 0, fetchedAt: null, attemptedAt: now, lastError: null, basis: null }),
+        startedAt: now,
+      };
       return Promise.resolve(true);
     }),
     releaseProfileFetch: vi.fn(() => {
@@ -32,24 +50,39 @@ function setup(options: { accounts?: string[]; profile?: Partial<CoreBankingProf
     }),
   };
   const bank = {
-    customerInfo: () =>
-      Promise.resolve({ netMonthlyIncome: 12_000, dateOfBirth: '1990-01-01', accountOpeningDate: '2020-01-01', occupation: null, region: null, city: null, branchCode: 'ADD01' }),
-    statement: (account: string) =>
-      new Promise((resolve, reject) =>
+    // Each account's record differs, so the figures show which accounts were read.
+    customerInfo: (account: string) => {
+      asked.info.push(account);
+      return Promise.resolve({
+        netMonthlyIncome: Number(account.slice(-1)) * 1_000,
+        dateOfBirth: '1990-01-01',
+        accountOpeningDate: `20${10 + Number(account.slice(-1))}-01-01`,
+        occupation: null,
+        region: null,
+        city: null,
+        branchCode: `ADD0${account.slice(-1)}`,
+      });
+    },
+    statement: (account: string) => {
+      asked.statement.push(account);
+      return new Promise((resolve, reject) =>
         pending.push({ account, answer: () => resolve([]), fail: () => reject(new Error('timeout')) }),
-      ),
+      );
+    },
   };
+  const audit = { record: vi.fn(() => Promise.resolve()) };
   const banking = new BorrowerBanking(
     repository as never,
     bank as never,
     { findById: () => Promise.resolve(null), visibleTo: () => Promise.resolve([{ requiresScoring: true, providerId: 'p1' }]) } as never,
     { get: () => Promise.resolve([{ rules: [{ field: 'netMonthlyIncome' }] }]) } as never,
-    {} as never,
+    { run: (work: () => Promise<unknown>) => work(), afterCommit: (work: () => unknown) => void work() } as never,
     { lending: { coreBanking: { statementWorkers: 3 } } } as unknown as AppConfig,
     { bankDataRefreshHours: () => Promise.resolve(24), bankDataMaxAgeDays: () => Promise.resolve(31) } as never,
-    { record: () => Promise.resolve() } as never,
+    audit as never,
+    { acquire: vi.fn(() => Promise.resolve()) },
   );
-  return { banking, repository, pending, profile: () => profile };
+  return { banking, repository, pending, asked, audit, profile: () => profile };
 }
 
 const settle = async () => {
@@ -186,5 +219,89 @@ describe('bank records with a slow bank', () => {
     await banking.prefetch({ id: 'b2', phoneNumber: '251911223345', branchCode: 'ADD01' });
     await settle();
     expect(repository.noteBankBranch).not.toHaveBeenCalled();
+  });
+});
+
+describe('the account the borrower chose', () => {
+  const borrower = { id: 'b1', phoneNumber: '251911223344', branchCode: 'ADD01' };
+  const both = ['1000000000001', '2000000000002'];
+
+  it('is the only account whose statement is read, while every account still names the branch', async () => {
+    const { banking, pending, asked, repository, profile } = setup({ accounts: both, chosen: '2000000000002' });
+    await banking.requestProfile('b1');
+    await settle();
+    expect(asked.statement).toEqual(['2000000000002']);
+    expect([...asked.info].sort()).toEqual(both);
+    pending[0]!.answer();
+    await settle();
+    expect(profile()).toMatchObject({ basis: '2000000000002', accountCount: 1, lastError: null });
+    expect(JSON.parse(profile()!.values)).toMatchObject({ netMonthlyIncome: 2000 });
+    // The account opened first (the other one) keeps naming the home branch.
+    expect(repository.noteBankBranch).toHaveBeenCalledWith('b1', 'ADD01', expect.any(Date));
+  });
+
+  it('reads every account until one is chosen, as before', async () => {
+    const { banking, pending, asked, profile } = setup({ accounts: both });
+    await banking.requestProfile('b1');
+    await settle();
+    expect([...asked.statement].sort()).toEqual(both);
+    pending.forEach((p) => p.answer());
+    await settle();
+    expect(profile()).toMatchObject({ basis: null, accountCount: 2 });
+  });
+
+  it('sets the figures of another account aside: "still checking", then the decision on the new one', async () => {
+    const now = new Date();
+    const { banking, pending, audit, profile } = setup({
+      accounts: both,
+      profile: { values: '{"netMonthlyIncome":1000}', fetchedAt: now, attemptedAt: now, basis: null },
+    });
+    expect(await decision(banking)).toBe('ELIGIBLE');
+
+    const accounts = await banking.chooseAccount(borrower, '2000000000002', { ipAddress: '10.0.0.1' });
+    expect(accounts.find((a) => a.chosenAt)?.accountNumber).toBe('2000000000002');
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'BORROWER_ACCOUNT_CHOSEN',
+        entityId: 'b1',
+        details: { accountNumber: '2000000000002', previous: null },
+      }),
+    );
+    await settle();
+    // The figures read from both accounts no longer decide; the chosen one's are on their way.
+    expect(pending.map((p) => p.account)).toEqual(['2000000000002']);
+    expect(await decision(banking)).toBe('BANK_CHECKING');
+
+    pending[0]!.answer();
+    await settle();
+    expect(await decision(banking)).toBe('ELIGIBLE');
+    expect(profile()).toMatchObject({ basis: '2000000000002', accountCount: 1 });
+  });
+
+  it('drops the other account’s figures when the chosen one cannot be read', async () => {
+    const now = new Date();
+    const { banking, pending, profile } = setup({
+      accounts: both,
+      profile: { values: '{"netMonthlyIncome":1000}', fetchedAt: now, attemptedAt: now, basis: null },
+    });
+    await banking.chooseAccount(borrower, '2000000000002', {});
+    await settle();
+    pending[0]!.fail();
+    await settle();
+    expect(profile()).toMatchObject({ values: '{}', basis: '2000000000002', fetchedAt: null });
+    expect(profile()!.lastError).toMatch(/could not be read/);
+    expect(await decision(banking)).toBe('BANK_UNAVAILABLE');
+  });
+
+  it('refuses an account the borrower does not hold, and records nothing', async () => {
+    const { banking, audit } = setup({ accounts: both });
+    await expect(banking.chooseAccount(borrower, '3000000000003', {})).rejects.toMatchObject({ status: 404 });
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('is not recorded again when the same account is chosen twice', async () => {
+    const { banking, audit } = setup({ accounts: both, chosen: '1000000000001' });
+    await banking.chooseAccount(borrower, '1000000000001', {});
+    expect(audit.record).not.toHaveBeenCalled();
   });
 });

@@ -177,6 +177,52 @@ describe('borrowing', () => {
     await satisfyBankDocuments(borrower, admin);
   });
 
+  it('has the borrower choose the account in use among several, and keeps the choice', async () => {
+    type Account = { accountNumber: string; chosen: boolean };
+    // The simulated bank lists two accounts for every number: none is in use until one is chosen.
+    const listed = await borrower<Account[]>('GET', '/api/v1/lending/app/accounts');
+    expect(listed.body.data.length).toBeGreaterThan(1);
+    expect(listed.body.data.some((a) => a.chosen)).toBe(false);
+    const home = await borrower<{ accounts: Account[] }>('GET', '/api/v1/lending/app/home');
+    expect(home.body.data.accounts.some((a) => a.chosen)).toBe(false);
+
+    expect(
+      (await borrower('PUT', '/api/v1/lending/app/accounts/chosen', { accountNumber: '9990000000001' })).status,
+    ).toBe(404);
+
+    const target = listed.body.data[1]!.accountNumber;
+    const chosen = await borrower<Account[]>('PUT', '/api/v1/lending/app/accounts/chosen', {
+      accountNumber: target,
+    });
+    expect(chosen.status, JSON.stringify(chosen.body.error)).toBe(200);
+    expect(chosen.body.data.filter((a) => a.chosen).map((a) => a.accountNumber)).toEqual([target]);
+
+    // Loading the accounts from the bank again keeps it; the application screen offers it.
+    const refreshed = await borrower<{ accounts: Account[] }>('POST', '/api/v1/lending/app/accounts/refresh');
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.body.data.accounts.find((a) => a.chosen)?.accountNumber).toBe(target);
+    const eligibility = await borrower<{ accounts: Account[] }>(
+      'GET',
+      `/api/v1/lending/app/products/${productId}/eligibility`,
+    );
+    expect(eligibility.body.data.accounts.find((a) => a.chosen)?.accountNumber).toBe(target);
+
+    // Staff see which account the borrower chose, and when.
+    const found = await admin.get<Array<{ id: string; phoneNumber: string }>>(
+      `/api/v1/lending/borrowers?q=${phone.slice(1)}`,
+    );
+    const id = found.body.data.find((b) => b.phoneNumber.endsWith(phone.slice(1)))!.id;
+    const staffView = await admin.get<{ accounts: Array<Account & { chosenAt: string | null }> }>(
+      `/api/v1/lending/borrowers/${id}`,
+    );
+    expect(staffView.body.data.accounts.find((a) => a.chosen)).toMatchObject({
+      accountNumber: target,
+      chosenAt: expect.any(String),
+    });
+    // Loans are paid into the account in use.
+    accountNumber = target;
+  });
+
   it('decides eligibility and quotes the loan', async () => {
     const eligibility = await borrower<{ eligible: boolean; maxAmount: number; documentsReady: boolean }>(
       'GET',

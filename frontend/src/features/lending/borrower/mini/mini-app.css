@@ -1,0 +1,136 @@
+/*
+ * The borrower app's look, taken from gebeya-new's super-app mini app: a warm
+ * page background, white rounded cards, NIB gold with dark text for the main
+ * action, and the few touches Tailwind classes do not cover (safe areas, small
+ * motions). Imported by the borrower layout and the connect page.
+ */
+.mini-app {
+  background: #fbfaf7;
+  color: #1c1917;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Overscroll and short pages show the app's background. */
+body:has(.mini-app) {
+  background: #fbfaf7;
+}
+
+/*
+ * Light only, like the mini app. A staff member's dark-mode choice (the same
+ * browser) would otherwise reach the AppCore controls inside the app and its
+ * sheets, which are portalled to <body>: their tokens are set back to light.
+ * More specific than the theme's `:root.dark` (theme.ts).
+ */
+:root.dark:has(.mini-app) {
+  color-scheme: light !important;
+  --background: #faf9f8;
+  --foreground: #323130;
+  --surface: #ffffff;
+  --surface-muted: #faf9f8;
+  --muted: #f3f2f1;
+  --muted-foreground: #605e5c;
+  --subtle-foreground: #8a8886;
+  --border: #edebe9;
+  --border-strong: #d2d0ce;
+  --input: #c8c6c4;
+  --hover: #f3f2f1;
+  --success: #107c10;
+  --success-soft: #dff6dd;
+  --warning: #8a5d00;
+  --warning-soft: #fff4ce;
+  --danger: #d13438;
+  --danger-soft: #fde7e9;
+  --info: #0063b1;
+  --info-soft: #deecf9;
+  --success-foreground: #ffffff;
+  --warning-foreground: #ffffff;
+  --danger-foreground: #ffffff;
+  --info-foreground: #ffffff;
+}
+
+/* The repayment amount: as wide as what is typed, so the currency sits beside it. */
+.mini-amount {
+  width: calc(var(--mini-chars, 1) * 1ch + 0.2ch);
+}
+@supports (field-sizing: content) {
+  .mini-amount {
+    field-sizing: content;
+    width: auto;
+    min-width: 1ch;
+  }
+}
+
+.mini-no-scrollbar {
+  scrollbar-width: none;
+}
+.mini-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.mini-pressable {
+  transition:
+    transform 0.12s ease,
+    opacity 0.12s ease,
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.mini-pressable:active {
+  transform: scale(0.98);
+}
+
+@keyframes mini-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.mini-rise {
+  animation: mini-rise 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes mini-pop {
+  0% {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.mini-pop {
+  animation: mini-pop 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* The success check mark draws itself. */
+@keyframes mini-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.mini-check path {
+  stroke-dasharray: 40;
+  stroke-dashoffset: 40;
+  animation: mini-draw 0.5s 0.25s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mini-rise,
+  .mini-pop {
+    animation: none;
+  }
+  .mini-check path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .mini-pressable:active {
+    transform: none;
+  }
+}

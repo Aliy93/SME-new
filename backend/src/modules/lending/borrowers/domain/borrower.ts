@@ -47,6 +47,27 @@ export interface BorrowerAccountRecord {
   /** CBS (confirmed by core banking) or SIMULATED. */
   source: string;
   verifiedAt: Date;
+  /** When the borrower chose it; null for the others (one account at most). */
+  chosenAt: Date | null;
+}
+
+/**
+ * The account a borrower borrows on: the one they chose, or their only one.
+ * Null when they hold several and have not chosen (the app asks them to).
+ */
+export function accountInUse<T extends { chosenAt: Date | null }>(accounts: readonly T[]): T | null {
+  return accounts.find((a) => Boolean(a.chosenAt)) ?? (accounts.length === 1 ? accounts[0]! : null);
+}
+
+/**
+ * The account credit scoring reads: the one the borrower chose. Null until
+ * they choose: then every verified account is read, as before the choice
+ * existed (for a borrower with one account, the same thing).
+ */
+export function scoredAccount<T extends { accountNumber: string; chosenAt: Date | null }>(
+  accounts: readonly T[],
+): string | null {
+  return accounts.find((a) => Boolean(a.chosenAt))?.accountNumber ?? null;
 }
 
 export interface MergeResult {

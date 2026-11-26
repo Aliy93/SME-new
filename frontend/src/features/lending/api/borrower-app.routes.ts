@@ -33,3 +33,4 @@ export const borrowerSubmitDocument = borrowerRoute('POST /lending/app/documents
 });
 export const borrowerAccounts = borrowerRoute('GET /lending/app/accounts');
 export const borrowerRefreshAccounts = borrowerRoute('POST /lending/app/accounts/refresh');
+export const borrowerChooseAccount = borrowerRoute('PUT /lending/app/accounts/chosen');

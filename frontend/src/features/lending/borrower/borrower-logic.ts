@@ -36,6 +36,50 @@ export function mostUrgentLoan<T extends Loan>(loans: readonly T[]): T | null {
   );
 }
 
+/** Everything repaid on a loan so far, every part of it (minor units). */
+export function repaidSoFar(lifetime: HomeLoan['lifetime']): number {
+  return (
+    lifetime.principalPaid +
+    lifetime.interestPaid +
+    lifetime.feePaid +
+    lifetime.penaltyPaid +
+    lifetime.taxPaid
+  );
+}
+
+/** Largest whole part the repayment keypad takes (999,999,999). */
+const KEYPAD_DIGITS = 9;
+
+/**
+ * The repayment keypad: the amount after one key ("0"–"9", "." or "back").
+ * With `replace` (the amount was filled in for the borrower) a digit or the
+ * point starts a new amount, as on a calculator; "back" edits the one there.
+ * At most two decimals, no leading zeros.
+ */
+export function keypadInput(current: string, key: string, replace = false): string {
+  if (key === 'back') return current.slice(0, -1);
+  const base = replace ? '' : current;
+  if (key === '.') return base.includes('.') ? base : `${base || '0'}.`;
+  if (!/^\d$/.test(key)) return base;
+  const [whole = '', fraction] = base.split('.');
+  if (fraction !== undefined) return fraction.length >= 2 ? base : `${base}${key}`;
+  if (whole === '0') return key;
+  return whole.length >= KEYPAD_DIGITS ? base : `${base}${key}`;
+}
+
+/** What may stay of a typed amount: digits, one point and two decimals ("1,250.505" → "1250.50"). */
+export function typedAmount(text: string): string {
+  const clean = text.replace(/[^\d.]/g, '');
+  const point = clean.indexOf('.');
+  if (point === -1) return clean.slice(0, KEYPAD_DIGITS);
+  const whole = clean.slice(0, point).slice(0, KEYPAD_DIGITS);
+  const fraction = clean
+    .slice(point + 1)
+    .replace(/\./g, '')
+    .slice(0, 2);
+  return `${whole}.${fraction}`;
+}
+
 /** Days before a due date when the navigation starts showing "Due". */
 export const DUE_SOON_DAYS = 3;
 

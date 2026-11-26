@@ -1,21 +1,25 @@
 'use client';
 
-import { ArrowLeft, CheckCircle2, Clock, RefreshCw, XCircle } from 'lucide-react';
+import {
+  AlertCircle,
+  Clock,
+  Landmark,
+  Loader2,
+  RefreshCw,
+  ScrollText,
+  ShieldCheck,
+  XCircle,
+} from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useFormats } from '@/features/settings/hooks/use-settings';
 import type { ApiSchemas } from '@/shared/api';
 import { describeError } from '@/shared/errors/error-messages';
 import { cn } from '@/shared/lib/cn';
-import { Button } from '@/shared/ui/button';
-import { Card } from '@/shared/ui/card';
-import { Checkbox, RadioGroup, RadioGroupItem } from '@/shared/ui/choice';
-import { Alert, Skeleton } from '@/shared/ui/feedback';
-import { Input, Label } from '@/shared/ui/input';
-import { ConfirmDialog } from '@/shared/ui/overlay';
+import { Checkbox } from '@/shared/ui/choice';
 import { toast } from '@/shared/ui/toaster';
-import { QueryError } from '../components/shared/query-error';
 import { useMoney } from '../hooks/use-money';
 import {
   cleanAmount,
@@ -26,41 +30,71 @@ import {
   useReason,
 } from './borrower-format';
 import { inRange, quickPicks } from './borrower-logic';
+import { AccountChooser, mustChoose } from './account-chooser';
 import { DocumentList } from './document-list';
 import { BankChecking } from './bank-checking';
+import { ActionBar, MiniHeader, MiniMain } from './mini/mini-shell';
+import {
+  brandColor,
+  btn,
+  card,
+  fillOf,
+  inkOf,
+  MiniQueryError,
+  MiniSheet,
+  Money,
+  Notice,
+  Row,
+  SectionHeading,
+  Skeleton,
+  SuccessMark,
+  tintOf,
+  ToneIcon,
+} from './mini/ui';
 import {
   isBankChecking,
   useApply,
   useEligibility,
+  useKnownLenders,
   useQuote,
   useRefreshAccounts,
 } from './use-borrower-app';
 
+type Eligibility = ApiSchemas['LendingBorrowerEligibility'];
 type Submitted = ApiSchemas['LendingApplicationSubmitted'];
 /** Money in minor units, like the rest of the API. */
 type Quote = ApiSchemas['LendingQuote'];
+type Sheet = 'terms' | 'confirm' | 'accounts' | null;
 
 /**
- * Applying for one product: whether the borrower qualifies and for how much,
- * the documents it needs, the amount with what it will cost (worked out as
- * they type, dates and late charges included), the account the money goes to
- * and the lender's terms; then a confirmation, and the outcome.
+ * Applying for one product, as gebeya-new's loan calculator: whether the
+ * borrower qualifies and for how much, the documents it needs, the amount in
+ * large type with what it will cost (worked out as they type, dates and late
+ * charges included), the account the money goes to and the lender's terms;
+ * then a confirmation, and the outcome. `?lender=` (from the home screen)
+ * gives the lender's colour.
  */
 export function ApplyPage({ id }: Readonly<{ id: string }>) {
   const t = useTranslations('lending.app.apply');
   const te = useTranslations('errors');
-  const router = useRouter();
+  const params = useSearchParams();
   const money = useMoney();
+  const { format } = useFormats();
   const reason = useReason();
   const eligibility = useEligibility(id);
   const quote = useQuote();
   const apply = useApply();
   const refresh = useRefreshAccounts();
+  const lenderId = params.get('lender');
+  const lender = useKnownLenders().find((p) => p.id === lenderId) ?? null;
+  const color = brandColor(lender?.colorHex);
   const [amount, setAmount] = useState('');
   const [settled, setSettled] = useState('');
-  const [account, setAccount] = useState('');
+  const [justChose, setJustChose] = useState<string | null>(null);
   const [accepted, setAccepted] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [sheet, setSheet] = useState<Sheet>(null);
+  // Terms opened by "Review and apply" go on to the confirmation once agreed.
+  const [confirmAfterTerms, setConfirmAfterTerms] = useState(false);
   const [result, setResult] = useState<Submitted | null>(null);
   const [error, setError] = useState<string | null>(null);
   const e = eligibility.data;
@@ -68,7 +102,6 @@ export function ApplyPage({ id }: Readonly<{ id: string }>) {
 
   useEffect(() => {
     if (!e) return;
-    setAccount((current) => current || (e.accounts[0]?.accountNumber ?? ''));
     setAccepted((current) => current || Boolean(e.terms?.alreadyAccepted));
   }, [e]);
 
@@ -85,16 +118,51 @@ export function ApplyPage({ id }: Readonly<{ id: string }>) {
     requestQuote({ productId: id, amount: settled });
   }, [settled, e, id, requestQuote, resetQuote]);
 
-  if (result) return <Outcome result={result} amount={cleanAmount(amount)} />;
-  if (eligibility.isPending) return <ApplySkeleton />;
-  if (eligibility.error || !e)
-    return <QueryError error={eligibility.error} onRetry={() => eligibility.refetch()} />;
+  const backHref = lender ? `/home?lender=${encodeURIComponent(lender.id)}` : '/home';
+  const header = (
+    <MiniHeader back={backHref} title={e?.product?.name ?? t('title')} subtitle={lender?.name} />
+  );
+
+  if (result) {
+    return (
+      <Outcome
+        result={result}
+        amount={cleanAmount(amount)}
+        product={e?.product?.name ?? null}
+        color={color}
+      />
+    );
+  }
+  if (eligibility.isPending) {
+    return (
+      <>
+        {header}
+        <ApplySkeleton />
+      </>
+    );
+  }
+  if (eligibility.error || !e) {
+    return (
+      <>
+        {header}
+        <MiniMain>
+          <MiniQueryError error={eligibility.error} onRetry={() => eligibility.refetch()} />
+        </MiniMain>
+      </>
+    );
+  }
 
   const clean = cleanAmount(amount);
   const valid = inRange(clean, e);
+  const typed = amount !== '';
   // Only a quote worked out for the amount in the field is ever shown.
   const shownQuote =
     quote.variables?.amount === clean && quote.data ? (quote.data.data as Quote) : undefined;
+  // The account in use: the borrower's choice, saved on the server (or their only account).
+  const chosen = e.accounts.find((a) => a.chosen) ?? null;
+  const account = chosen?.accountNumber ?? '';
+  const chooseNow =
+    mustChoose(e.accounts) && !e.accounts.some((a) => a.accountNumber === justChose);
   const missing = !e.documentsReady
     ? t('missing.documents')
     : !valid
@@ -103,13 +171,26 @@ export function ApplyPage({ id }: Readonly<{ id: string }>) {
         ? t('missing.account')
         : !shownQuote
           ? t('missing.quote')
-          : e.terms && !accepted
-            ? t('missing.terms')
-            : null;
+          : null;
   const canApply = e.eligible && !missing;
   const picks = quickPicks(e.minAmount, e.maxAmount);
-  const goBack = () => (window.history.length > 1 ? router.back() : router.push('/home'));
+  const currency = shownQuote?.currency ?? format.currencyCode;
 
+  const review = () => {
+    setError(null);
+    // The lender's terms come first when they have not been accepted yet.
+    const termsFirst = Boolean(e.terms && !accepted);
+    setConfirmAfterTerms(termsFirst);
+    setSheet(termsFirst ? 'terms' : 'confirm');
+  };
+  const loadAccounts = async () => {
+    try {
+      await refresh.mutateAsync();
+      await eligibility.refetch();
+    } catch (err) {
+      toast.error(describeError(err, te).message);
+    }
+  };
   const submit = async () => {
     setError(null);
     try {
@@ -119,185 +200,235 @@ export function ApplyPage({ id }: Readonly<{ id: string }>) {
         accountNumber: account,
         acceptedTermsId: e.terms?.id ?? null,
       });
-      setConfirming(false);
+      setSheet(null);
       setResult(res.data as Submitted);
     } catch (err) {
-      setConfirming(false);
+      setSheet(null);
       setError(describeError(err, te).message);
     }
   };
 
   return (
-    <div className="space-y-4">
-      <button
-        type="button"
-        onClick={goBack}
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground"
-      >
-        <ArrowLeft className="size-4" aria-hidden /> {e.product?.name ?? t('back')}
-      </button>
+    <>
+      {header}
+      <MiniMain>
+        {e.eligible ? null : isBankChecking(e) ? (
+          <BankChecking title={t('checking')}>{t('checkingHelp')}</BankChecking>
+        ) : (
+          <div className="mini-rise flex items-start gap-3 rounded-3xl bg-red-50 p-5 text-red-900">
+            <AlertCircle className="mt-0.5 size-5 shrink-0" aria-hidden />
+            <div className="min-w-0">
+              <p className="font-semibold">{t('notEligible')}</p>
+              <p className="mt-1 text-sm">{reason(e.reasonCode, e.reasonParams, e.reason)}</p>
+            </div>
+          </div>
+        )}
 
-      {e.eligible ? null : isBankChecking(e) ? (
-        <BankChecking title={t('checking')}>{t('checkingHelp')}</BankChecking>
-      ) : (
-        <Alert tone="warning" title={t('notEligible')}>
-          {reason(e.reasonCode, e.reasonParams, e.reason)}
-        </Alert>
-      )}
+        {e.eligible && e.documents.length ? (
+          <section>
+            <SectionHeading
+              title={t('documents')}
+              subtitle={e.documentsReady ? t('documentsReady') : t('documentsHelp')}
+            />
+            <DocumentList
+              items={e.documentsReady ? e.documents : e.documents.filter((d) => !d.satisfied)}
+            />
+          </section>
+        ) : null}
 
-      {e.eligible && e.documents.length ? (
-        <section className="space-y-2">
-          <h2 className="font-bold">{t('documents')}</h2>
-          <p className="text-xs text-muted-foreground">
-            {e.documentsReady ? t('documentsReady') : t('documentsHelp')}
-          </p>
-          <DocumentList
-            items={e.documentsReady ? e.documents : e.documents.filter((d) => !d.satisfied)}
-          />
-        </section>
-      ) : null}
+        {e.eligible ? (
+          <>
+            <section className={cn(card, 'mini-rise p-5')}>
+              <p className="text-[13px] font-semibold" style={{ color: inkOf(color) }}>
+                {e.product?.name}
+              </p>
+              <label
+                htmlFor="apply-amount"
+                className="mt-3 block text-xs font-medium text-stone-500"
+              >
+                {t('amount')}
+              </label>
+              <div
+                className="mt-1 flex items-baseline gap-2 border-b-2 pb-1 transition-colors"
+                style={{ borderColor: typed && !valid ? '#dc2626' : color }}
+              >
+                <input
+                  id="apply-amount"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder="0"
+                  value={amount}
+                  onChange={(ev) => setAmount(ev.target.value)}
+                  aria-invalid={typed && !valid}
+                  aria-describedby="apply-amount-help"
+                  className="w-full min-w-0 bg-transparent text-[34px] font-extrabold text-stone-900 tabular-nums outline-none placeholder:text-stone-300"
+                />
+                <span className="text-lg font-semibold text-stone-500">{currency}</span>
+              </div>
+              <p
+                id="apply-amount-help"
+                className={cn(
+                  'mt-2 text-[13px]',
+                  typed && !valid ? 'text-red-600' : 'text-stone-500',
+                )}
+              >
+                {typed && !valid
+                  ? t('outOfRange', { min: money(e.minAmount), max: money(e.maxAmount) })
+                  : t('range', { min: money(e.minAmount), max: money(e.maxAmount) })}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {picks.map((pick) => (
+                  <PickButton
+                    key={pick}
+                    on={parseAmount(amount) === pick}
+                    onClick={() => setAmount(String(pick))}
+                  >
+                    {money(pick * 100)}
+                  </PickButton>
+                ))}
+                <PickButton
+                  on={Math.round(parseAmount(amount) * 100) === e.maxAmount}
+                  onClick={() => setAmount(String(e.maxAmount / 100))}
+                >
+                  {t('max', { amount: money(e.maxAmount) })}
+                </PickButton>
+              </div>
+            </section>
+
+            <CostSummary
+              quote={shownQuote}
+              working={valid && quote.isPending}
+              failed={valid && quote.isError ? describeError(quote.error, te).message : null}
+              onRetry={() => requestQuote({ productId: id, amount: clean })}
+              requiresReview={e.product?.requiresReview ?? false}
+              hasAmount={valid}
+              color={color}
+            />
+
+            <AccountCard
+              chosen={chosen}
+              hasAccounts={e.accounts.length > 0}
+              onChange={() => setSheet('accounts')}
+              onLoad={loadAccounts}
+              loading={refresh.isPending}
+            />
+
+            {e.terms ? (
+              <section className={cn(card, 'flex items-center gap-3 p-4')}>
+                <ToneIcon tone={accepted ? 'green' : 'neutral'}>
+                  {accepted ? <ShieldCheck /> : <ScrollText />}
+                </ToneIcon>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px] font-semibold text-stone-900">{t('terms')}</p>
+                  <p className="text-[13px] text-stone-500">
+                    {accepted ? t('termsAccepted') : t('termsHelp')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className={btn.link}
+                  onClick={() => {
+                    setConfirmAfterTerms(false);
+                    setSheet('terms');
+                  }}
+                >
+                  {t('read')}
+                </button>
+              </section>
+            ) : null}
+
+            {error ? (
+              <Notice tone="red" role="alert" icon={<AlertCircle />}>
+                {error}
+              </Notice>
+            ) : null}
+          </>
+        ) : null}
+      </MiniMain>
 
       {e.eligible ? (
-        <>
-          <section className="space-y-2">
-            <Label htmlFor="apply-amount" className="font-bold">
-              {t('amount')}
-            </Label>
-            <Input
-              id="apply-amount"
-              inputMode="decimal"
-              autoComplete="off"
-              value={amount}
-              onChange={(ev) => setAmount(ev.target.value)}
-              aria-invalid={amount !== '' && !valid}
-              aria-describedby="apply-amount-help"
-            />
-            <div className="flex flex-wrap gap-2">
-              {picks.map((pick) => (
-                <PickButton
-                  key={pick}
-                  on={parseAmount(amount) === pick}
-                  onClick={() => setAmount(String(pick))}
-                >
-                  {money(pick * 100)}
-                </PickButton>
-              ))}
-              <PickButton
-                on={Math.round(parseAmount(amount) * 100) === e.maxAmount}
-                onClick={() => setAmount(String(e.maxAmount / 100))}
-              >
-                {t('max', { amount: money(e.maxAmount) })}
-              </PickButton>
-            </div>
-            <p
-              id="apply-amount-help"
-              className={cn(
-                'text-xs',
-                amount !== '' && !valid ? 'text-danger' : 'text-muted-foreground',
-              )}
-            >
-              {amount !== '' && !valid
-                ? t('outOfRange', { min: money(e.minAmount), max: money(e.maxAmount) })
-                : t('range', { min: money(e.minAmount), max: money(e.maxAmount) })}
-            </p>
-          </section>
-
-          <CostSummary
-            quote={shownQuote}
-            working={valid && quote.isPending}
-            failed={valid && quote.isError ? describeError(quote.error, te).message : null}
-            onRetry={() => requestQuote({ productId: id, amount: clean })}
-            requiresReview={e.product?.requiresReview ?? false}
-            hasAmount={valid}
-          />
-
-          <section className="space-y-2">
-            <h2 className="font-bold">{t('account')}</h2>
-            {e.accounts.length === 0 ? (
-              <Alert tone="info">{t('noAccounts')}</Alert>
-            ) : (
-              <RadioGroup value={account} onValueChange={setAccount}>
-                {e.accounts.map((a) => (
-                  <label
-                    key={a.accountNumber}
-                    className="flex items-center gap-3 rounded-control border border-border bg-surface p-3"
-                  >
-                    <RadioGroupItem value={a.accountNumber} />
-                    <span>
-                      <span className="block font-semibold">{lastFour(a.accountNumber)}</span>
-                      <span className="block text-xs text-muted-foreground">{a.accountName}</span>
-                    </span>
-                  </label>
-                ))}
-              </RadioGroup>
-            )}
-            <Button
-              size="sm"
-              variant="ghost"
-              loading={refresh.isPending}
-              onClick={async () => {
-                try {
-                  await refresh.mutateAsync();
-                  await eligibility.refetch();
-                } catch (err) {
-                  toast.error(describeError(err, te).message);
-                }
-              }}
-            >
-              <RefreshCw aria-hidden />
-              {t('refreshAccounts')}
-            </Button>
-          </section>
-
-          {e.terms ? (
-            <section className="space-y-2">
-              <h2 className="font-bold">{t('terms')}</h2>
-              <p className="max-h-48 overflow-auto rounded-control border border-border bg-surface p-3 text-xs whitespace-pre-wrap text-muted-foreground">
-                {e.terms.content}
-              </p>
-              <label className="flex items-start gap-2 text-sm">
-                <Checkbox checked={accepted} onCheckedChange={(on) => setAccepted(on === true)} />
-                {t('accept')}
-              </label>
-            </section>
-          ) : null}
-
-          {error ? <Alert tone="danger">{error}</Alert> : null}
+        <ActionBar spacer={missing ? 'h-36' : 'h-28'}>
           {missing ? (
-            <p role="status" className="text-sm font-medium text-warning">
+            <p role="status" className="mb-2 text-center text-[13px] font-medium text-amber-800">
               {missing}
             </p>
           ) : null}
-          <Button
-            className="w-full"
-            size="lg"
+          <button
+            type="button"
+            className={cn(btn.primary, 'w-full')}
             disabled={!canApply}
-            onClick={() => setConfirming(true)}
+            style={canApply ? fillOf(color) : undefined}
+            onClick={review}
           >
             {t('reviewApply')}
-          </Button>
-
-          {shownQuote ? (
-            <ConfirmDialog
-              open={confirming}
-              onOpenChange={setConfirming}
-              title={t('confirm.title')}
-              description={t('confirm.description')}
-              confirmLabel={t('confirm.submit')}
-              cancelLabel={t('confirm.change')}
-              loading={apply.isPending}
-              onConfirm={submit}
-            >
-              <ConfirmRows
-                quote={shownQuote}
-                account={account}
-                requiresReview={e.product?.requiresReview ?? false}
-              />
-            </ConfirmDialog>
-          ) : null}
-        </>
+          </button>
+        </ActionBar>
       ) : null}
-    </div>
+
+      {e.terms ? (
+        <TermsSheet
+          open={sheet === 'terms'}
+          onOpenChange={(open) => setSheet(open ? 'terms' : null)}
+          content={e.terms.content}
+          lender={lender?.name ?? null}
+          accepted={accepted}
+          color={color}
+          onAgree={() => {
+            setAccepted(true);
+            // Agreeing on the way to applying goes on to the confirmation.
+            setSheet(confirmAfterTerms && canApply ? 'confirm' : null);
+            setConfirmAfterTerms(false);
+          }}
+        />
+      ) : null}
+      {shownQuote ? (
+        <MiniSheet
+          open={sheet === 'confirm'}
+          onOpenChange={(open) => (apply.isPending ? undefined : setSheet(open ? 'confirm' : null))}
+          title={t('confirm.title')}
+          description={t('confirm.description')}
+          footer={
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                className={btn.outline}
+                disabled={apply.isPending}
+                onClick={() => setSheet(null)}
+              >
+                {t('confirm.change')}
+              </button>
+              <button
+                type="button"
+                className={btn.primary}
+                style={apply.isPending ? undefined : fillOf(color)}
+                disabled={apply.isPending}
+                onClick={submit}
+              >
+                {apply.isPending ? (
+                  <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />
+                ) : null}
+                {t('confirm.submit')}
+              </button>
+            </div>
+          }
+        >
+          <ConfirmRows
+            quote={shownQuote}
+            account={account}
+            requiresReview={e.product?.requiresReview ?? false}
+          />
+        </MiniSheet>
+      ) : null}
+      {e.eligible ? (
+        <AccountChooser
+          open={sheet === 'accounts' || chooseNow}
+          onOpenChange={(open) => setSheet(open ? 'accounts' : null)}
+          required={chooseNow}
+          accounts={e.accounts}
+          onChosen={setJustChose}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -312,8 +443,10 @@ function PickButton({
       aria-pressed={on}
       onClick={onClick}
       className={cn(
-        'rounded-pill border px-3 py-1 text-xs tabular',
-        on ? 'border-primary bg-primary-soft font-semibold' : 'border-border bg-surface',
+        btn.chip,
+        on
+          ? 'bg-stone-900 text-white ring-stone-900'
+          : 'bg-stone-100 text-stone-700 ring-transparent hover:bg-stone-200',
       )}
     >
       {children}
@@ -323,8 +456,8 @@ function PickButton({
 
 /**
  * What the loan costs, always on screen and kept to the amount in the field:
- * what they get, what they repay and by when, the fee and interest, when the
- * money arrives, and what paying late adds.
+ * what they get, the fee and interest, when the money arrives and what paying
+ * late adds; then what they repay and by when, in the lender's tint.
  */
 function CostSummary({
   quote,
@@ -333,6 +466,7 @@ function CostSummary({
   onRetry,
   requiresReview,
   hasAmount,
+  color,
 }: Readonly<{
   quote: Quote | undefined;
   working: boolean;
@@ -340,6 +474,7 @@ function CostSummary({
   onRetry: () => void;
   requiresReview: boolean;
   hasAmount: boolean;
+  color: string;
 }>) {
   const t = useTranslations('lending.app.apply');
   const tr = useTranslations('lending.app.repay');
@@ -349,78 +484,219 @@ function CostSummary({
 
   if (!quote) {
     return (
-      <Card className="p-4 text-sm text-muted-foreground" aria-live="polite">
+      <div className={cn(card, 'p-5 text-[13px] text-stone-500')} aria-live="polite">
         {failed ? (
-          <span className="flex items-center justify-between gap-2 text-danger">
+          <span className="flex items-center justify-between gap-3 text-red-700">
             {failed}
-            <Button size="sm" variant="outline" onClick={onRetry}>
+            <button type="button" className={btn.soft} onClick={onRetry}>
               {tr('tryAgain')}
-            </Button>
+            </button>
           </span>
         ) : working || hasAmount ? (
-          t('summary.updating')
+          <span className="flex items-center gap-2">
+            <RefreshCw className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />
+            {t('summary.updating')}
+          </span>
         ) : (
           t('summary.enterAmount')
         )}
-      </Card>
+      </div>
     );
   }
 
   const late = penalties(quote.penaltyRules, quote.principal);
   const last = quote.schedule.at(-1)?.dueDate ?? quote.maturityDate;
   return (
-    <Card className={cn('space-y-2 p-4 text-sm', working && 'opacity-60')} aria-live="polite">
-      <div className="flex justify-between gap-2">
-        <span>{t('summary.get')}</span>
-        <span className="font-semibold tabular">{money(quote.principal, quote.currency)}</span>
+    <div className={cn('space-y-4 transition-opacity', working && 'opacity-60')} aria-live="polite">
+      <section className={cn(card, 'p-5')}>
+        <h2 className="text-[15px] font-semibold text-stone-900">{t('summary.cost')}</h2>
+        <dl className="mt-2.5 space-y-2">
+          <Row label={t('summary.get')} value={money(quote.principal, quote.currency)} />
+          <Row label={t('summary.fee')} value={money(quote.fee + quote.taxOnFee, quote.currency)} />
+          <Row
+            label={t('summary.interest')}
+            value={money(quote.interest + quote.taxOnInterest, quote.currency)}
+          />
+          <Row
+            label={t('summary.arrives')}
+            value={requiresReview ? t('summary.review') : t('summary.instant')}
+          />
+        </dl>
+        <p className="mt-3 rounded-2xl bg-amber-50 px-3 py-2.5 text-[13px] leading-snug text-amber-900">
+          {late ? (
+            <>
+              <span className="font-semibold">{t('summary.late')}</span> {late}.{' '}
+              {t('summary.lateTax')}
+            </>
+          ) : (
+            t('summary.lateNone')
+          )}
+        </p>
+      </section>
+
+      <section className="rounded-3xl p-5" style={{ backgroundColor: tintOf(color, 0.15) }}>
+        <p className="text-[13px] font-medium text-stone-700">{t('summary.repay')}</p>
+        <Money
+          amount={quote.totalRepayable}
+          currency={quote.currency}
+          className="block text-[30px] leading-tight font-extrabold text-stone-900"
+        />
+        <p className="text-[13px] text-stone-700">
+          {quote.schedule.length > 1
+            ? t('summary.installments', { count: quote.schedule.length, date: date(last) })
+            : t('summary.single', { date: date(last) })}
+        </p>
+        {quote.schedule.length > 1 ? (
+          <ol
+            className="mt-3 space-y-1 border-t border-stone-900/10 pt-3 text-[13px] text-stone-700"
+            aria-label={t('summary.dates')}
+          >
+            {quote.schedule.map((s) => (
+              <li key={s.number} className="flex justify-between gap-2">
+                <span>{date(s.dueDate)}</span>
+                <span className="tabular-nums">{money(s.principal, quote.currency)}</span>
+              </li>
+            ))}
+          </ol>
+        ) : null}
+      </section>
+    </div>
+  );
+}
+
+/**
+ * The account the money goes to (the borrower's choice), as gebeya-new shows
+ * it, with the way to choose another; without one, the way to choose, or to
+ * load the borrower's accounts from the bank when there are none.
+ */
+function AccountCard({
+  chosen,
+  hasAccounts,
+  onChange,
+  onLoad,
+  loading,
+}: Readonly<{
+  chosen: Eligibility['accounts'][number] | null;
+  hasAccounts: boolean;
+  onChange: () => void;
+  onLoad: () => Promise<void>;
+  loading: boolean;
+}>) {
+  const t = useTranslations('lending.app.apply');
+  const ta = useTranslations('lending.app.accounts');
+  if (!chosen) {
+    return (
+      <Notice
+        tone="blue"
+        icon={<Landmark />}
+        title={t('account')}
+        action={
+          hasAccounts ? (
+            <button type="button" className={cn(btn.soft, 'h-9 bg-white')} onClick={onChange}>
+              {ta('choose')}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={cn(btn.soft, 'h-9 bg-white')}
+              disabled={loading}
+              onClick={() => void onLoad()}
+            >
+              <RefreshCw
+                className={loading ? 'animate-spin motion-reduce:animate-none' : undefined}
+                aria-hidden
+              />
+              {t('refreshAccounts')}
+            </button>
+          )
+        }
+      >
+        {hasAccounts ? t('missing.account') : t('noAccounts')}
+      </Notice>
+    );
+  }
+  return (
+    <section className={cn(card, 'flex items-center gap-3 p-3.5')}>
+      <ToneIcon tone="green">
+        <Landmark />
+      </ToneIcon>
+      <div className="min-w-0 flex-1">
+        <p className="text-xs text-stone-500">{t('account')}</p>
+        <p className="truncate text-[15px] font-semibold text-stone-900">
+          {chosen.accountName ?? lastFour(chosen.accountNumber)}
+        </p>
+        <p className="font-mono text-xs tracking-wide text-stone-500">
+          {lastFour(chosen.accountNumber)}
+        </p>
       </div>
-      <div className="flex items-baseline justify-between gap-2">
-        <span>{t('summary.repay')}</span>
-        <span className="text-xl font-bold tabular">
-          {money(quote.totalRepayable, quote.currency)}
-        </span>
+      <button type="button" className={btn.link} onClick={onChange}>
+        {t('change')}
+      </button>
+    </section>
+  );
+}
+
+/** The lender's terms, read in a sheet and agreed to there. */
+function TermsSheet({
+  open,
+  onOpenChange,
+  content,
+  lender,
+  accepted,
+  color,
+  onAgree,
+}: Readonly<{
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  content: string;
+  lender: string | null;
+  accepted: boolean;
+  color: string;
+  onAgree: () => void;
+}>) {
+  const t = useTranslations('lending.app.apply');
+  const [checked, setChecked] = useState(accepted);
+  useEffect(() => {
+    if (open) setChecked(accepted);
+  }, [open, accepted]);
+  return (
+    <MiniSheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t('terms')}
+      description={lender ? t('termsOf', { lender }) : t('termsHelp')}
+      footer={
+        <div className="space-y-3">
+          <label htmlFor="accept-terms" className="flex items-start gap-3 text-sm text-stone-800">
+            <Checkbox
+              id="accept-terms"
+              checked={checked}
+              onCheckedChange={(on) => setChecked(on === true)}
+              className="mt-0.5 size-5 rounded-md"
+            />
+            {t('accept')}
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" className={btn.outline} onClick={() => onOpenChange(false)}>
+              {t('cancel')}
+            </button>
+            <button
+              type="button"
+              className={btn.primary}
+              disabled={!checked}
+              style={checked ? fillOf(color) : undefined}
+              onClick={onAgree}
+            >
+              {t('agree')}
+            </button>
+          </div>
+        </div>
+      }
+    >
+      <div className="rounded-2xl bg-stone-50 p-4 text-sm leading-relaxed whitespace-pre-wrap text-stone-700">
+        {content}
       </div>
-      <p className="text-xs">
-        {quote.schedule.length > 1
-          ? t('summary.installments', { count: quote.schedule.length, date: date(last) })
-          : t('summary.single', { date: date(last) })}
-      </p>
-      {quote.schedule.length > 1 ? (
-        <ul className="space-y-0.5 text-xs text-muted-foreground" aria-label={t('summary.dates')}>
-          {quote.schedule.map((s) => (
-            <li key={s.number} className="flex justify-between gap-2">
-              <span>{date(s.dueDate)}</span>
-              <span className="tabular">{money(s.principal, quote.currency)}</span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <hr className="border-border" />
-      <div className="flex justify-between gap-2 text-xs">
-        <span className="text-muted-foreground">{t('summary.fee')}</span>
-        <span className="tabular">{money(quote.fee + quote.taxOnFee, quote.currency)}</span>
-      </div>
-      <div className="flex justify-between gap-2 text-xs">
-        <span className="text-muted-foreground">{t('summary.interest')}</span>
-        <span className="tabular">
-          {money(quote.interest + quote.taxOnInterest, quote.currency)}
-        </span>
-      </div>
-      <div className="flex justify-between gap-2 text-xs">
-        <span className="text-muted-foreground">{t('summary.arrives')}</span>
-        <span>{requiresReview ? t('summary.review') : t('summary.instant')}</span>
-      </div>
-      <p className="rounded-control bg-warning-soft px-2.5 py-2 text-xs">
-        {late ? (
-          <>
-            <span className="font-semibold">{t('summary.late')}</span> {late}.{' '}
-            {t('summary.lateTax')}
-          </>
-        ) : (
-          t('summary.lateNone')
-        )}
-      </p>
-    </Card>
+    </MiniSheet>
   );
 }
 
@@ -433,78 +709,103 @@ function ConfirmRows({
   const money = useMoney();
   const date = useBorrowerDate();
   const last = quote.schedule.at(-1)?.dueDate ?? quote.maturityDate;
-  const rows: Array<[string, string]> = [
-    [t('summary.get'), money(quote.principal, quote.currency)],
-    [t('summary.repay'), money(quote.totalRepayable, quote.currency)],
-    [
-      t('summary.dates'),
-      quote.schedule.length > 1
-        ? t('summary.installments', { count: quote.schedule.length, date: date(last) })
-        : t('summary.single', { date: date(last) }),
-    ],
-    [t('confirm.account'), lastFour(account)],
-    [t('summary.arrives'), requiresReview ? t('summary.review') : t('summary.instant')],
-  ];
   return (
-    <dl className="space-y-1.5 text-sm">
-      {rows.map(([label, value]) => (
-        <div key={label} className="flex justify-between gap-3">
-          <dt className="text-muted-foreground">{label}</dt>
-          <dd className="text-end font-medium tabular">{value}</dd>
-        </div>
-      ))}
+    <dl className="space-y-2.5 rounded-2xl bg-stone-50 p-4">
+      <Row label={t('summary.get')} value={money(quote.principal, quote.currency)} />
+      <Row strong label={t('summary.repay')} value={money(quote.totalRepayable, quote.currency)} />
+      <Row
+        label={t('summary.dates')}
+        value={
+          quote.schedule.length > 1
+            ? t('summary.installments', { count: quote.schedule.length, date: date(last) })
+            : t('summary.single', { date: date(last) })
+        }
+      />
+      <Row label={t('confirm.account')} value={lastFour(account)} />
+      <Row
+        label={t('summary.arrives')}
+        value={requiresReview ? t('summary.review') : t('summary.instant')}
+      />
     </dl>
   );
 }
 
-function Outcome({ result, amount }: Readonly<{ result: Submitted; amount: string }>) {
+/** What became of the application, as gebeya-new's success screen (a check that draws itself). */
+function Outcome({
+  result,
+  amount,
+  product,
+  color,
+}: Readonly<{ result: Submitted; amount: string; product: string | null; color: string }>) {
   const t = useTranslations('lending.app.apply');
   const money = useMoney();
   const heading = useRef<HTMLHeadingElement>(null);
-  const done = result.status === 'DISBURSED';
+  const good = result.status === 'DISBURSED' || result.status === 'APPROVED';
   const failed = result.status === 'FAILED';
-  const Icon = done ? CheckCircle2 : failed ? XCircle : Clock;
   // The page content was replaced: move focus to the news.
   useEffect(() => heading.current?.focus(), []);
   return (
-    <Card className="space-y-3 p-6 text-center" role="status">
-      <Icon
-        className={`mx-auto size-12 ${done ? 'text-success' : failed ? 'text-danger' : 'text-warning'}`}
-        aria-hidden
-      />
-      <h2 ref={heading} tabIndex={-1} className="text-lg font-bold outline-none">
-        {t(`outcome.${result.status}.title`)}
-      </h2>
-      <p className="text-sm text-muted-foreground">
-        {t(`outcome.${result.status}.body`, { amount: money(Math.round(Number(amount) * 100)) })}
-      </p>
-      <p className="font-mono text-xs text-muted-foreground">{result.applicationNo}</p>
-      <div className="flex justify-center gap-2">
-        {result.loanId ? (
-          <Button asChild>
-            <Link href={`/loans/${result.loanId}`}>{t('viewLoan')}</Link>
-          </Button>
-        ) : (
-          <Button asChild variant="outline">
-            <Link href={`/applications/${result.applicationId}`}>{t('viewApplication')}</Link>
-          </Button>
-        )}
-        <Button asChild variant="ghost">
-          <Link href="/home">{t('home')}</Link>
-        </Button>
-      </div>
-    </Card>
+    <>
+      <MiniHeader title={product ?? t('title')} />
+      <MiniMain>
+        <div role="status" className="mini-rise flex flex-col items-center pt-6 text-center">
+          {good ? (
+            <SuccessMark />
+          ) : (
+            <ToneIcon tone={failed ? 'red' : 'amber'} className="size-16 [&_svg]:size-8">
+              {failed ? <XCircle /> : <Clock />}
+            </ToneIcon>
+          )}
+          <h2
+            ref={heading}
+            tabIndex={-1}
+            className="mt-4 text-2xl font-extrabold tracking-tight text-stone-900 outline-none"
+          >
+            {t(`outcome.${result.status}.title`)}
+          </h2>
+          <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-stone-600">
+            {t(`outcome.${result.status}.body`, {
+              amount: money(Math.round(Number(amount) * 100)),
+            })}
+          </p>
+          <p className="mt-3 font-mono text-xs text-stone-500">{result.applicationNo}</p>
+        </div>
+      </MiniMain>
+      <ActionBar spacer="h-36">
+        <div className="grid gap-2">
+          {result.loanId ? (
+            <Link
+              href={`/loans/${result.loanId}`}
+              className={cn(btn.primary, 'w-full')}
+              style={fillOf(color)}
+            >
+              {t('viewLoan')}
+            </Link>
+          ) : (
+            <Link
+              href={`/applications/${result.applicationId}`}
+              className={cn(btn.primary, 'w-full')}
+              style={fillOf(color)}
+            >
+              {t('viewApplication')}
+            </Link>
+          )}
+          <Link href="/home" className={cn(btn.ghost, 'w-full')}>
+            {t('home')}
+          </Link>
+        </div>
+      </ActionBar>
+    </>
   );
 }
 
 function ApplySkeleton() {
   return (
-    <div className="space-y-4" aria-busy>
-      <Skeleton className="h-5 w-32" />
-      <Skeleton className="h-10 w-full" />
-      <Skeleton className="h-40 w-full rounded-surface" />
-      <Skeleton className="h-16 w-full rounded-surface" />
-      <Skeleton className="h-11 w-full" />
-    </div>
+    <MiniMain busy>
+      <Skeleton className="h-44 rounded-3xl" />
+      <Skeleton className="h-40 rounded-3xl" />
+      <Skeleton className="h-28 rounded-3xl" />
+      <Skeleton className="h-20 rounded-3xl" />
+    </MiniMain>
   );
 }

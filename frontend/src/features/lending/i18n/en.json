@@ -423,7 +423,10 @@
         "help": "Everything they borrow belongs to it: staff of that branch see it, staff of other branches do not. A branch set here stays until it is handed back to core banking.",
         "giveBack": "Use the one from core banking",
         "saved": "Branch saved."
-      }
+      },
+      "inUse": "In use",
+      "chosenOn": "Chosen by the borrower on {date}",
+      "onlyAccount": "Their only account"
     },
     "documents": {
       "title": "Documents",
@@ -1457,7 +1460,10 @@
         "testHelp": "Development only: sign in with any Ethiopian mobile number. Repayments are simulated.",
         "phone": "Phone number",
         "name": "Full name (optional)",
-        "signIn": "Sign in"
+        "signIn": "Sign in",
+        "failedTitle": "We couldn't sign you in",
+        "failedHelp": "Close {brand} and open it again from the super app. If it keeps happening, call us.",
+        "forSupport": "Details for support"
       },
       "documents": {
         "bank": "Asked by the bank",
@@ -1483,7 +1489,6 @@
         "npl": "One of your loans is seriously overdue. Repay it to be able to borrow again.",
         "lenders": "Lenders",
         "available": "Available to borrow",
-        "limit": "Limit {amount}",
         "owedEverywhere": "You owe {amount} in all",
         "underReview": "{amount} · under review",
         "yourLoans": "Your {lender} loans",
@@ -1493,12 +1498,10 @@
         "creditFailed": "We could not check what you can borrow.",
         "retry": "Try again",
         "term": "{days} days · {count, plural, one {# payment} other {# payments}}",
-        "upTo": "Up to",
         "documentsNeeded": "{count, plural, one {# document} other {# documents}} needed before you can apply",
         "documentsWaiting": "{count} document(s) waiting for review",
         "repayEarly": "Repay early, pay less interest",
         "example": "Borrow {amount}, repay {total} in {days, plural, one {# day} other {# days}}",
-        "payments": "{count, plural, one {One payment} other {# payments}}",
         "instant": "Money in minutes",
         "reviewed": "Reviewed first",
         "nextPayment": "Next payment · {lender}",
@@ -1508,12 +1511,22 @@
         "payToday": "Pay today and it is {amount}",
         "payNow": "Pay now",
         "viewLoan": "View the loan",
-        "borrowFrom": "Borrow from {lender}",
         "checking": "Checking your bank records",
-        "checkingHelp": "This can take a few minutes the first time. What you can borrow appears as soon as the bank answers."
+        "checkingHelp": "This can take a few minutes the first time. What you can borrow appears as soon as the bank answers.",
+        "noLendersTitle": "No lenders right now",
+        "cardLabel": "Your limit with {lender}",
+        "maxLimit": "Your limit",
+        "hide": "Hide {label}",
+        "show": "Show {label}",
+        "loanPlans": "Loan plans",
+        "noPlans": "No loan plans right now",
+        "amountRange": "Borrow from {min} to {max}",
+        "upToAvailable": "Up to {amount} available to you",
+        "feesAndTerms": "Fees and terms",
+        "apply": "Apply",
+        "checkingShort": "Checking"
       },
       "apply": {
-        "back": "Back",
         "youCanBorrow": "You can borrow",
         "notEligible": "You cannot take this loan right now",
         "documents": "Documents",
@@ -1575,7 +1588,8 @@
           "lateTax": "Tax is added where it applies.",
           "updating": "Working out the cost…",
           "enterAmount": "Enter an amount to see what it costs.",
-          "dates": "Payment dates"
+          "dates": "Payment dates",
+          "cost": "Cost of this loan"
         },
         "penalty": {
           "once": "{amount} once",
@@ -1588,7 +1602,6 @@
         "missing": {
           "amount": "Enter an amount within your range.",
           "account": "Choose the account to receive the money.",
-          "terms": "Tick the terms to continue.",
           "documents": "Wait until your documents are approved.",
           "quote": "Wait for the cost to appear."
         },
@@ -1600,14 +1613,19 @@
           "change": "Change"
         },
         "checking": "Checking your bank records",
-        "checkingHelp": "This can take a few minutes the first time. You can wait here or come back later: your limit appears as soon as the bank answers."
+        "checkingHelp": "This can take a few minutes the first time. You can wait here or come back later: your limit appears as soon as the bank answers.",
+        "title": "Apply for a loan",
+        "termsAccepted": "You have accepted the lender's terms.",
+        "termsHelp": "Read and accept them before you apply.",
+        "termsOf": "Please read and accept {lender}'s terms to continue.",
+        "read": "Read",
+        "agree": "I agree",
+        "cancel": "Cancel",
+        "change": "Change"
       },
       "loans": {
         "title": "My loans",
         "none": "You have no loans yet.",
-        "closed": "Closed",
-        "back": "My loans",
-        "owed": "Owed",
         "owedToday": "Owed today",
         "overdue": "{days} days overdue",
         "nextDue": "Pay {amount} by {date}",
@@ -1651,7 +1669,31 @@
           "TEST": "Test"
         },
         "lessCredit": "less {credit} you overpaid before",
-        "scheduleOverdue": "{amount} loan, plus charges"
+        "scheduleOverdue": "{amount} loan, plus charges",
+        "dueToday": "Due today",
+        "dueOn": "Due {date}",
+        "leftToPay": "Left to pay",
+        "borrowed": "Borrowed",
+        "viewDetails": "Details",
+        "repay": "Repay",
+        "summary": "Your borrowing",
+        "repaid": "Repaid",
+        "count": "Loans",
+        "activeCount": "Active · {count}",
+        "closedCount": "Closed · {count}",
+        "noActive": "No active loans",
+        "noActiveHelp": "Your open loans show here, with what is left to pay.",
+        "seePlans": "See loan plans",
+        "noClosed": "No closed loans yet",
+        "noClosedHelp": "Loans you have fully repaid show here.",
+        "detailTitle": "Loan details",
+        "repaidInFull": "Repaid in full",
+        "repaidSoFar": "Repaid so far",
+        "whatMakesUp": "What makes up the total",
+        "total": "Total",
+        "aboutLoan": "About this loan",
+        "loanNumber": "Loan number",
+        "noPayments": "No payments yet."
       },
       "repay": {
         "title": "Repay from your wallet",
@@ -1681,12 +1723,19 @@
         "stopWaiting": "Stop waiting",
         "reassure": "Nothing leaves your wallet until you enter your PIN. If you approve it later, it still counts.",
         "pending": "A payment of {amount} is waiting for your PIN until {time}.",
-        "stopped": "We stopped waiting. If you approve the payment in the super app, it will still be applied."
+        "stopped": "We stopped waiting. If you approve the payment in the super app, it will still be applied.",
+        "repayLoan": "Repay this loan",
+        "amountToPay": "Amount to pay",
+        "payAmount": "Pay {amount}",
+        "nextAmount": "Next payment {amount}",
+        "leftAfter": "Left after this payment: {amount}",
+        "whatYouOwe": "What you owe: {amount}",
+        "keypad": "Keypad",
+        "deleteDigit": "Delete the last digit"
       },
       "applications": {
         "title": "My applications",
         "none": "You have not applied for a loan yet.",
-        "back": "My applications",
         "requested": "Requested",
         "approved": "Approved",
         "submitted": "Submitted",
@@ -1697,7 +1746,11 @@
         "cancel": "Withdraw the application",
         "cancelTitle": "Withdraw this application?",
         "cancelHelp": "You can apply again at any time.",
-        "cancelled": "Application withdrawn."
+        "cancelled": "Application withdrawn.",
+        "noneHelp": "When you apply for a loan, you can follow it here.",
+        "seePlans": "See loan plans",
+        "detailTitle": "Application",
+        "number": "Application number"
       },
       "me": {
         "borrower": "Borrower",
@@ -1711,7 +1764,8 @@
         "noDocuments": "No documents are asked of you yet.",
         "language": "Language",
         "support": "Call us: {phone}",
-        "signOut": "Sign out"
+        "signOut": "Sign out",
+        "title": "My profile"
       },
       "status": {
         "ACTIVE": "Repaying",
@@ -1758,6 +1812,20 @@
         "offersHelp": "Messages about new loans and campaigns. Messages about your own loans always come.",
         "offersOn": "You will get offers by SMS.",
         "offersOff": "You will get no more offers by SMS."
+      },
+      "accounts": {
+        "title": "Choose your account",
+        "help": "Loans are paid into this account, and your limit comes from its records.",
+        "registeredTo": "NIB accounts registered to",
+        "inUse": "In use",
+        "use": "Use",
+        "unnamed": "NIB account",
+        "none": "No NIB accounts were found for this number. Load them from the bank.",
+        "load": "Load my accounts from the bank",
+        "saved": "Account saved. Your limit is being updated.",
+        "change": "Change account",
+        "choose": "Choose account",
+        "noAccount": "No account chosen yet"
       }
     },
     "export": {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { holderName, homeAfterMerge } from './borrower.js';
+import { accountInUse, holderName, homeAfterMerge, scoredAccount } from './borrower.js';
 
 const accounts = (...names: (string | null)[]) => names.map((accountName) => ({ accountName }));
 
@@ -39,5 +39,28 @@ describe('the branch of a merged record', () => {
     expect(homeAfterMerge(record('ADD01'), record('BHD01', 'STAFF'))).toEqual(record('BHD01', 'STAFF'));
     expect(homeAfterMerge(record('ADD01', 'STAFF'), record('BHD01', 'STAFF'))).toEqual(record('ADD01', 'STAFF'));
     expect(homeAfterMerge(record(null), record(null))).toEqual(record(null));
+  });
+});
+
+describe('the account in use', () => {
+  const chosenAt = new Date('2026-11-26T10:00:00Z');
+  const account = (accountNumber: string, chosen = false) => ({ accountNumber, chosenAt: chosen ? chosenAt : null });
+
+  it('is the one the borrower chose, which scoring reads alone', () => {
+    const accounts = [account('1000'), account('2000', true)];
+    expect(accountInUse(accounts)?.accountNumber).toBe('2000');
+    expect(scoredAccount(accounts)).toBe('2000');
+  });
+
+  it('is the only account when there is one, and scoring reads every account', () => {
+    expect(accountInUse([account('1000')])?.accountNumber).toBe('1000');
+    expect(scoredAccount([account('1000')])).toBeNull();
+  });
+
+  it('is none while several accounts wait for a choice (the app asks)', () => {
+    const accounts = [account('1000'), account('2000')];
+    expect(accountInUse(accounts)).toBeNull();
+    expect(scoredAccount(accounts)).toBeNull();
+    expect(accountInUse([])).toBeNull();
   });
 });

@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Hash of the contract this file was generated from. */
-export const CONTRACT_HASH = '301a779497f1d76b';
+export const CONTRACT_HASH = 'd83b2b8e1a6996c6';
 
 export interface ApprovalPolicyEntry {
   action: string;
@@ -391,6 +391,7 @@ export interface LendingAccountsRefreshed {
   accounts: Array<{
     accountName: string | null;
     accountNumber: string;
+    chosen: boolean;
   }>;
   fullName: string | null;
 }
@@ -529,6 +530,7 @@ export interface LendingApplicationSubmitted {
 export interface LendingBorrowerAccount {
   accountName: string | null;
   accountNumber: string;
+  chosen: boolean;
   source: string;
   verifiedAt: string;
 }
@@ -573,6 +575,8 @@ export interface LendingBorrowerDetail {
   accounts: Array<{
     accountName: string | null;
     accountNumber: string;
+    chosen: boolean;
+    chosenAt: string | null;
     source: string;
     verifiedAt: string;
   }>;
@@ -747,6 +751,7 @@ export interface LendingBorrowerEligibility {
   accounts: Array<{
     accountName: string | null;
     accountNumber: string;
+    chosen: boolean;
   }>;
   documents: Array<{
     approved: {
@@ -795,6 +800,7 @@ export interface LendingBorrowerHome {
   accounts: Array<{
     accountName: string | null;
     accountNumber: string;
+    chosen: boolean;
   }>;
   loans: Array<{
     accruedThrough: string | null;
@@ -1067,6 +1073,7 @@ export interface LendingBorrowerProfile {
   accounts: Array<{
     accountName: string | null;
     accountNumber: string;
+    chosen: boolean;
     source: string;
     verifiedAt: string;
   }>;
@@ -3702,6 +3709,16 @@ export interface ApiOperations {
     params: never;
     query: never;
     body: never;
+    data: LendingBorrowerAccount[];
+    paginated: false;
+  };
+  "PUT /lending/app/accounts/chosen": {
+    /** Choose the account loans are paid into and credit scoring reads (one of the verified accounts) */
+    params: never;
+    query: never;
+    body: {
+      accountNumber: string;
+    };
     data: LendingBorrowerAccount[];
     paginated: false;
   };

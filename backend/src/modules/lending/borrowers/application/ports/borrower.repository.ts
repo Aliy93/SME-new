@@ -12,6 +12,8 @@ export interface CoreBankingProfileRecord {
   lastError: string | null;
   /** A fetch is running since then. */
   startedAt: Date | null;
+  /** The account the figures were read from (the borrower's choice); null: every account. */
+  basis: string | null;
 }
 
 /**
@@ -60,6 +62,11 @@ export interface BorrowerRepository {
     source: 'CBS' | 'SIMULATED',
   ): Promise<void>;
   lastAccountVerification(borrowerId: string): Promise<Date | null>;
+  /**
+   * Makes this the borrower's chosen account and no other. False when they
+   * hold no such verified account. Run under the borrower's lock.
+   */
+  chooseAccount(borrowerId: string, accountNumber: string, at: Date): Promise<boolean>;
   /** Borrowers holding one of these account numbers (bank-confirmed only, unless asked). */
   holdersOfAccounts(accountNumbers: readonly string[], includeSimulated?: boolean): Promise<string[]>;
   matchedAccount(borrowerId: string, accountNumbers: readonly string[]): Promise<string | null>;
@@ -102,9 +109,12 @@ export interface BorrowerRepository {
     values: {
       values?: string;
       accountCount?: number;
-      fetchedAt?: Date;
+      /** Null clears it: the figures stored no longer belong to a complete read. */
+      fetchedAt?: Date | null;
       attemptedAt: Date;
       lastError: string | null;
+      /** Set together with `values`: the account they were read from, null for every account. */
+      basis?: string | null;
     },
   ): Promise<void>;
 }

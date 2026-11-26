@@ -37,7 +37,12 @@ export const MeDto = apiSchema(
 const ReasonCode = z.enum(ELIGIBILITY_REASON_CODES);
 const ReasonParams = z.record(z.string(), z.union([z.string(), z.number()]));
 
-const AccountSchema = z.object({ accountNumber: z.string(), accountName: z.string().nullable() });
+/** `chosen`: the account in use, the one the borrower chose or their only one (none while they must still choose). */
+const AccountSchema = z.object({
+  accountNumber: z.string(),
+  accountName: z.string().nullable(),
+  chosen: z.boolean(),
+});
 
 const DocumentItemSchema = z.object({
   typeId: z.string(),
@@ -241,6 +246,9 @@ export const ApplySchema = z.strictObject({
   amount: amountText,
   accountNumber: z.string().trim().min(1, 'Choose the account to receive the loan.').max(34),
   acceptedTermsId: LendingId.nullish(),
+});
+export const ChooseAccountSchema = z.strictObject({
+  accountNumber: z.string().trim().min(1, 'Choose one of your accounts.').max(34),
 });
 export const DocumentUploadSchema = z.strictObject({
   documentTypeId: LendingId,

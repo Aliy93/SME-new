@@ -1,55 +1,105 @@
 'use client';
 
-import { ChevronRight } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import type { ApiSchemas } from '@/shared/api';
-import { Card } from '@/shared/ui/card';
-import { useMoney } from '../hooks/use-money';
-import { useBorrowerDate } from './borrower-format';
+import { cn } from '@/shared/lib/cn';
+import { ProviderIcon } from '../components/shared/provider-icon';
+import { daysBetween, useBorrowerDate } from './borrower-format';
+import { DUE_SOON_DAYS } from './borrower-logic';
 import { BorrowerStatus } from './borrower-status';
+import { btn, card, fillOf, inkOf, Money, Pill, tintOf } from './mini/ui';
 
 type Loan = ApiSchemas['LendingBorrowerLoan'];
+type Lender = ApiSchemas['LendingBorrowerHome']['providers'][number];
 
-/**
- * A loan as the borrower sees it: what is owed, what to pay by the next due
- * date (charges included, so paying it keeps the loan on track), and how far
- * behind.
- */
-export function LoanCard({ loan }: Readonly<{ loan: Loan }>) {
+/** Where a loan stands, as one pill: overdue, due soon, due on a date, or its status. */
+export function LoanPill({ loan }: Readonly<{ loan: Loan }>) {
   const t = useTranslations('lending.app.loans');
   const date = useBorrowerDate();
-  const money = useMoney();
   const next = loan.nextInstallment;
+  if (loan.status !== 'ACTIVE') return <BorrowerStatus status={loan.status} />;
+  if (loan.daysPastDue > 0) {
+    return (
+      <Pill tone="red">
+        <AlertTriangle aria-hidden />
+        {t('overdue', { days: loan.daysPastDue })}
+      </Pill>
+    );
+  }
+  if (!next) return <BorrowerStatus status={loan.status} />;
+  const days = daysBetween(loan.asOf, next.dueDate);
   return (
-    <Link href={`/loans/${loan.id}`} className="block">
-      <Card className="p-4 hover:bg-hover">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <p className="truncate font-semibold">{loan.productName}</p>
-            <p className="font-mono text-xs text-muted-foreground">{loan.loanNumber}</p>
-          </div>
-          <BorrowerStatus status={loan.status} />
+    <Pill tone={days <= DUE_SOON_DAYS ? 'amber' : 'blue'}>
+      {days <= 0 ? t('dueToday') : t('dueOn', { date: date(next.dueDate) })}
+    </Pill>
+  );
+}
+
+/**
+ * A loan in the list, as gebeya-new's mini app shows one: the lender's mark,
+ * where it stands, what is left to pay (or what was borrowed, once closed),
+ * and for an open loan the way to its details and to repaying.
+ */
+export function LoanCard({ loan, lender }: Readonly<{ loan: Loan; lender?: Lender | null }>) {
+  const t = useTranslations('lending.app.loans');
+  const date = useBorrowerDate();
+  const open = loan.status === 'ACTIVE';
+  const color = lender?.colorHex;
+  const started = loan.disbursementDate ?? loan.createdAt.slice(0, 10);
+  return (
+    <article className={cn(card, 'overflow-hidden')} aria-labelledby={`loan-${loan.id}`}>
+      <Link
+        href={`/loans/${loan.id}`}
+        className="mini-pressable flex w-full items-start gap-3 p-4 text-start focus-visible:ring-2 focus-visible:ring-gold-deep focus-visible:outline-none focus-visible:ring-inset"
+      >
+        <span
+          className="flex size-11 shrink-0 items-center justify-center rounded-2xl"
+          style={{ backgroundColor: tintOf(color), color: inkOf(color) }}
+          aria-hidden
+        >
+          <ProviderIcon icon={lender?.icon ?? 'Landmark'} color={inkOf(color)} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-start justify-between gap-2">
+            <span className="min-w-0">
+              <span
+                id={`loan-${loan.id}`}
+                className="block truncate text-[15px] font-semibold text-stone-900"
+              >
+                {loan.productName}
+              </span>
+              <span className="block truncate text-[13px] text-stone-500">
+                {loan.providerName} · {date(started)}
+              </span>
+            </span>
+            <LoanPill loan={loan} />
+          </span>
+          <span className="mt-2 flex items-baseline justify-between gap-2">
+            <span className="text-xs text-stone-500">{open ? t('leftToPay') : t('borrowed')}</span>
+            <Money
+              amount={open ? loan.outstanding.total : loan.principal}
+              currency={loan.currency}
+              className="text-lg font-extrabold text-stone-900"
+            />
+          </span>
+        </span>
+      </Link>
+      {open ? (
+        <div className="grid grid-cols-2 gap-2 border-t border-stone-100 px-4 py-3">
+          <Link href={`/loans/${loan.id}`} className={cn(btn.outline, 'h-11')}>
+            {t('viewDetails')}
+          </Link>
+          <Link
+            href={`/loans/${loan.id}?pay=1`}
+            className={cn(btn.primary, 'h-11')}
+            style={fillOf(color)}
+          >
+            {t('repay')}
+          </Link>
         </div>
-        <div className="mt-3 flex items-end justify-between gap-2">
-          <div>
-            <p className="text-xs text-muted-foreground">{t('owed')}</p>
-            <p className="text-xl font-bold tabular">
-              {money(loan.outstanding.total, loan.currency)}
-            </p>
-          </div>
-          <ChevronRight className="size-5 text-muted-foreground" aria-hidden />
-        </div>
-        {loan.daysPastDue > 0 ? (
-          <p className="mt-2 text-xs font-semibold text-danger">
-            {t('overdue', { days: loan.daysPastDue })}
-          </p>
-        ) : next ? (
-          <p className="mt-2 text-xs text-muted-foreground">
-            {t('nextDue', { amount: money(next.amount), date: date(next.dueDate) })}
-          </p>
-        ) : null}
-      </Card>
-    </Link>
+      ) : null}
+    </article>
   );
 }

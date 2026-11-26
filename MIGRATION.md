@@ -87,9 +87,10 @@ Each step is safe to repeat.
 In this order, on an installation that already runs an earlier version:
 
 1. Back up the database (as in step 1 above), then `npm run db:setup`: the
-   migrations `20261125090000` to `20261125150000`. They add tables and
+   migrations `20261125090000` to `20261126160000`. They add tables and
    columns and move approval scopes to their own table; no lending row is
-   rewritten.
+   rewritten. The last one (the account a borrower chooses) adds two
+   nullable columns.
 2. `npm run cli -- permissions:sync`: campaigns are a new area
    (`lending.notifications.campaigns`), given to the roles that need it.
 3. Configuration:
@@ -133,7 +134,7 @@ In this order, on an installation that already runs an earlier version:
 | Payments the wallet took but nobody confirmed | Repayments › Not booked: settle from the bank's reference (maker–checker) |
 | Collected income and tax moved out of a fund | Accounting › Transfers (maker–checker). Principal is not part of it. Income collected before this version was not set aside, so the register starts at zero |
 | SMS campaigns | SMS notifications › Campaigns. Sent by the maintenance pass after a second person approves, inside the daily limit and hours under Settings › Lending › Notifications. A message that failed is never sent again; five failures in a row pause the campaign |
-| Bank records for scoring | Read in the background, `CBS_STATEMENT_WORKERS` at a time. Settings › Lending: refreshed after 24 hours, not used for a decision after 31 days |
+| Bank records for scoring | Read in the background, `CBS_STATEMENT_WORKERS` at a time, from the account the borrower chose (every verified account until they choose). Settings › Lending: refreshed after 24 hours, not used for a decision after 31 days |
 | Lending settings | Administration › Settings › Lending (platform, payments, notifications). Settings marked with a shield go to a checker |
 | Demo data | `npm run cli -- lending:seed-demo [--reset]` (refused in production) |
 
@@ -304,6 +305,11 @@ out once.
 | Quotes | Money in minor units, like every other response (it used to be decimal) |
 | Signing out | Real sessions belong to the super app, so the app shows "Sign out" only for test sessions. A session ends after `BORROWER_IDLE_MINUTES` (30) without use, and at most `BORROWER_SESSION_HOURS` (8) after sign-in. Whether signing out of the super app should also end it is still to agree with the super app team |
 | PDFs for staff | The console's loan page prints the loan statement and each repayment's receipt (document sources `lending-loans` and `lending-repayments`); Amharic names print in FreeSerif |
+| Look and feel | gebeya-new's super-app mini app, applied on 26 Nov 2026: a warm page with white rounded cards, NIB gold or the lender's colour for the main action, a header that stays on top, a tab bar on the four top-level screens (Home, Loans, Applications, Me) with "Due" on Loans, and a loan, an application or a product opened full screen with a back arrow and its main action in a bar at the bottom. Choices and confirmations (repaying, terms, the confirmation, the account paid into, a document) open as sheets from the bottom. The kit is `features/lending/borrower/mini` (`ui.tsx`, `mini-shell.tsx`, `mini-app.css`); the gold colours are `--color-gold*` in `globals.css`. Light only, like the mini app: a staff member's dark mode does not reach it. gebeya-new's shop, orders, buy-now-pay-later and referral points were not brought over: SME has no marketplace |
+| Lender colours | The lender's colour (`colorHex`) fills its card (with gebeya-new's honeycomb), its buttons and the tiles of its plans, with dark or white text by contrast; as text on white it is deepened until it reads at 4.5:1. `/loans` names the lender without its id, so the list takes the colours of the home screen's lenders, by name; an unknown lender is NIB gold |
+| Repaying | A sheet with the amount in large type and a keypad (the phone's keyboard stays down; a physical one types into it), picks for what is due now, the next payment and everything, and what is left after paying. The first digit replaces an amount filled in for the borrower; delete edits it. "Repay" on the home screen and the loans list opens it on arrival (`/loans/{id}?pay=1`). Pay is disabled while a payment starts, and gone while one waits for the PIN |
+| Applying | The amount in large type with its cost underneath, then the account in use ("Change" opens the account chooser) and the lender's terms. "Review and apply" opens the terms first when they have not been accepted, then the confirmation |
+| The account in use | As in gebeya-new: the borrower chooses one of the verified accounts the bank lists for their number (`PUT /lending/app/accounts/chosen`, under the borrower's lock, audited as `BORROWER_ACCOUNT_CHOSEN`, saved as `BorrowerAccount.chosenAt`). Loans are paid into it and credit scoring reads its bank records only (see [Decisions](#decisions)). With several accounts and none chosen, home and the application ask in a sheet that cannot be skipped; an only account is in use without asking. The lender's card shows it with "Change account", the profile marks it "In use", and so does the console's borrower page, with when it was chosen. Loading the accounts from the bank keeps the choice while the bank still lists that account; merging two borrowers keeps the survivor's. The application API still accepts any verified account of the borrower, as before |
 
 ## Decisions
 
@@ -322,6 +328,7 @@ out once.
 | A loan's standing | The pilot read "defaulted" as more than 60 days past due. Here a loan is non-performing from its provider's NPL threshold (`nplThresholdDays`, 90 by default), the setting that already marks NPL borrowers, so a loan reads the same on every screen |
 | NBE loan return | The export keeps the regulator's template column for column, as the pilot submitted it. What the platform does not keep is blank (gender, zone, woreda, kebele, house number); the facility type comes from the product's name (the pilot's rule); National ID and TIN from the bank's typed documents by their names; "Other ID No" from the other documents, else the account the loan was paid to, as the pilot reported |
 | End-of-day principal | From the ledger's Loans receivable per loan and business date, not worked out from repayments |
+| The account scoring reads | Decided on 26 Nov 2026, following gebeya-new: the customer record and statement of the account the borrower chose, and no other. Until they choose, every verified account, as before. Figures remember the account they were read from (`BorrowerCoreBankingProfile.basis`): choosing another one has the bank read it again, and the app shows "checking" meanwhile; figures of another account never decide a loan. The home branch still comes from the account opened first, so choosing does not move a borrower between branches. **This changes credit decisions for borrowers with several accounts once they choose; confirm it with the business team before going live** |
 
 Framework changes made for lending, all general: principal attributes (a
 feature contributes scoping attributes such as `providerId` to the token),
@@ -362,6 +369,28 @@ suite passes (15 files, 278 tests), with the reports spec on a provider and
 loan of its own and the branch walk over every staff `GET`, the new reports
 included; the frontend checks pass (79 files, 1295 tests, translations
 complete) and so does its production build. The screens have not yet been
+opened in a browser.
+
+The borrower app's [new look](#the-borrower-app), on 26 Nov 2026: the frontend
+checks pass (81 files, 1312 tests, translations complete) and so does its
+production build. Every borrower screen was opened in headless Chrome at phone
+size (390 × 844), in English and Amharic, against a backend on a throwaway
+database with `lending:seed-demo`: sign-in, home with two lenders, the loans
+list, an overdue installment loan, a wallet repayment through to its receipt,
+applying through the terms and the confirmation to a loan paid out, an
+application in review, the profile, and a written-off borrower. No page
+error. The one failed request is the app's call to `/api/settings/public`,
+which needs a staff session (401), so amounts use the default money format,
+as before.
+
+The [account in use](#the-borrower-app), on 26 Nov 2026: backend typecheck,
+lint, unit tests (84 files, 802 tests) and contract drift pass; the API e2e
+suite passes (15 files, 279 tests) on a throwaway `*_test` database; the
+frontend checks pass (81 files, 1318 tests, translations complete). In headless
+Chrome against a throwaway database: a new borrower with two accounts is asked
+in a sheet that neither Close nor Escape dismisses, then sees the chosen account
+on the lender's card, in "Change account", on the profile and on the
+application. The console's "In use" badge was checked through the API, not
 opened in a browser.
 
 ## Migration tooling

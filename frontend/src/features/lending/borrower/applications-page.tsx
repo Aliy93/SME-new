@@ -1,20 +1,30 @@
 'use client';
 
-import { ArrowLeft, ChevronRight } from 'lucide-react';
+import { ChevronRight, Clock, FileText, Info, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { describeError } from '@/shared/errors/error-messages';
-import { Button } from '@/shared/ui/button';
-import { Card } from '@/shared/ui/card';
-import { Alert, Skeleton } from '@/shared/ui/feedback';
-import { ConfirmDialog } from '@/shared/ui/overlay';
+import { cn } from '@/shared/lib/cn';
 import { toast } from '@/shared/ui/toaster';
-import { QueryError } from '../components/shared/query-error';
 import { useMoney } from '../hooks/use-money';
 import { useBorrowerDate } from './borrower-format';
 import { BorrowerStatus } from './borrower-status';
+import { ActionBar, MiniHeader, MiniMain } from './mini/mini-shell';
+import {
+  btn,
+  card,
+  EmptyState,
+  MiniQueryError,
+  MiniSheet,
+  Money,
+  Notice,
+  Row,
+  Skeleton,
+  statusTone,
+  ToneIcon,
+} from './mini/ui';
 import {
   useBorrowerApplication,
   useBorrowerApplications,
@@ -25,41 +35,85 @@ import {
 export function BorrowerApplicationsPage() {
   const t = useTranslations('lending.app.applications');
   const date = useBorrowerDate();
-  const money = useMoney();
   const list = useBorrowerApplications();
-  if (list.isPending)
+  const header = <MiniHeader title={t('title')} />;
+  if (list.isPending) {
     return (
-      <div className="space-y-3" aria-busy>
-        <Skeleton className="h-7 w-40" />
-        <Skeleton className="h-16 w-full rounded-surface" />
-        <Skeleton className="h-16 w-full rounded-surface" />
-      </div>
+      <>
+        {header}
+        <MiniMain busy>
+          <Skeleton className="h-20 rounded-3xl" />
+          <Skeleton className="h-20 rounded-3xl" />
+          <Skeleton className="h-20 rounded-3xl" />
+        </MiniMain>
+      </>
     );
-  if (list.error || !list.data)
-    return <QueryError error={list.error} onRetry={() => list.refetch()} />;
+  }
+  if (list.error || !list.data) {
+    return (
+      <>
+        {header}
+        <MiniMain>
+          <MiniQueryError error={list.error} onRetry={() => list.refetch()} />
+        </MiniMain>
+      </>
+    );
+  }
   return (
-    <div className="space-y-3">
-      <h1 className="text-xl font-bold">{t('title')}</h1>
-      {list.data.length === 0 ? (
-        <Card className="p-6 text-center text-sm text-muted-foreground">{t('none')}</Card>
-      ) : null}
-      {list.data.map((a) => (
-        <Link key={a.id} href={`/applications/${a.id}`} className="block">
-          <Card className="flex items-center justify-between gap-2 p-4 hover:bg-hover">
-            <div className="min-w-0">
-              <p className="truncate font-semibold">{a.productName}</p>
-              <p className="text-xs text-muted-foreground">
-                {money(a.requestedAmount)} · {date(a.createdAt)}
-              </p>
-            </div>
-            <span className="flex items-center gap-2">
-              <BorrowerStatus status={a.status} />
-              <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
-            </span>
-          </Card>
-        </Link>
-      ))}
-    </div>
+    <>
+      {header}
+      <MiniMain>
+        {list.data.length === 0 ? (
+          <EmptyState
+            icon={<FileText />}
+            title={t('none')}
+            text={t('noneHelp')}
+            action={
+              <Link href="/home" className={cn(btn.primary, 'w-full')}>
+                {t('seePlans')}
+              </Link>
+            }
+          />
+        ) : (
+          <ul className="space-y-3">
+            {list.data.map((a) => (
+              <li key={a.id}>
+                <Link
+                  href={`/applications/${a.id}`}
+                  className={cn(
+                    card,
+                    'mini-pressable flex items-center gap-3 p-4 focus-visible:ring-2 focus-visible:ring-gold-deep focus-visible:outline-none',
+                  )}
+                >
+                  <ToneIcon tone={statusTone(a.status)}>
+                    {a.status === 'SUBMITTED' ? <Clock /> : <FileText />}
+                  </ToneIcon>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[15px] font-semibold text-stone-900">
+                      {a.productName}
+                    </span>
+                    <span className="block truncate text-[13px] text-stone-500">
+                      {a.providerName} · {date(a.createdAt)}
+                    </span>
+                  </span>
+                  <span className="flex shrink-0 flex-col items-end gap-1">
+                    <Money
+                      amount={a.requestedAmount}
+                      className="text-[15px] font-bold text-stone-900"
+                    />
+                    <BorrowerStatus status={a.status} />
+                  </span>
+                  <ChevronRight
+                    className="size-5 shrink-0 text-stone-400 rtl:rotate-180"
+                    aria-hidden
+                  />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </MiniMain>
+    </>
   );
 }
 
@@ -74,88 +128,144 @@ export function BorrowerApplicationPage({ id }: Readonly<{ id: string }>) {
   const application = useBorrowerApplication(id);
   const cancel = useCancelApplication();
   const [confirming, setConfirming] = useState(false);
-  if (application.isPending) return <Skeleton className="h-48 w-full rounded-surface" />;
+  const header = (
+    <MiniHeader
+      back="/applications"
+      title={t('detailTitle')}
+      subtitle={application.data?.productName}
+    />
+  );
+  if (application.isPending) {
+    return (
+      <>
+        {header}
+        <MiniMain busy>
+          <Skeleton className="h-52 rounded-3xl" />
+          <Skeleton className="h-20 rounded-3xl" />
+        </MiniMain>
+      </>
+    );
+  }
   if (application.error || !application.data) {
-    return <QueryError error={application.error} onRetry={() => application.refetch()} />;
+    return (
+      <>
+        {header}
+        <MiniMain>
+          <MiniQueryError error={application.error} onRetry={() => application.refetch()} />
+        </MiniMain>
+      </>
+    );
   }
   const a = application.data;
+  const waiting = a.status === 'SUBMITTED';
   return (
-    <div className="space-y-4">
-      <Link
-        href="/applications"
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground"
-      >
-        <ArrowLeft className="size-4" aria-hidden /> {t('back')}
-      </Link>
-      <Card className="space-y-2 p-4">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <p className="font-semibold">{a.productName}</p>
-            <p className="text-xs text-muted-foreground">
-              {a.providerName} · <span className="font-mono">{a.applicationNo}</span>
-            </p>
-          </div>
-          <BorrowerStatus status={a.status} />
-        </div>
-        <dl className="space-y-1 text-sm">
-          <div className="flex justify-between">
-            <dt className="text-muted-foreground">{t('requested')}</dt>
-            <dd className="tabular">{money(a.requestedAmount)}</dd>
-          </div>
-          {a.approvedAmount !== null ? (
-            <div className="flex justify-between">
-              <dt className="text-muted-foreground">{t('approved')}</dt>
-              <dd className="tabular">{money(a.approvedAmount)}</dd>
+    <>
+      {header}
+      <MiniMain>
+        <section className={cn(card, 'mini-rise p-5')} aria-labelledby="application-amount">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="truncate text-[13px] font-semibold text-stone-500">
+                {a.productName} · {a.providerName}
+              </p>
+              <p id="application-amount" className="mt-2 text-xs text-stone-500">
+                {t('requested')}
+              </p>
+              <Money
+                amount={a.requestedAmount}
+                className="block text-[30px] leading-tight font-extrabold text-stone-900"
+              />
             </div>
-          ) : null}
-          <div className="flex justify-between">
-            <dt className="text-muted-foreground">{t('submitted')}</dt>
-            <dd>{date(a.createdAt)}</dd>
+            <BorrowerStatus status={a.status} />
           </div>
-        </dl>
-        {a.status === 'SUBMITTED' ? <Alert tone="info">{t('waiting')}</Alert> : null}
+          <dl className="mt-4 space-y-2 border-t border-stone-100 pt-3">
+            {a.approvedAmount !== null ? (
+              <Row label={t('approved')} value={money(a.approvedAmount)} />
+            ) : null}
+            <Row label={t('submitted')} value={date(a.createdAt)} />
+            <Row
+              label={t('number')}
+              value={<span className="font-mono text-[13px]">{a.applicationNo}</span>}
+            />
+          </dl>
+        </section>
+
+        {waiting ? (
+          <Notice tone="blue" icon={<Clock />}>
+            {t('waiting')}
+          </Notice>
+        ) : null}
         {a.reviewNote ? (
-          <Alert tone="warning" title={t('reason')}>
+          <Notice tone="amber" icon={<Info />} title={t('reason')}>
             {a.reviewNote}
-          </Alert>
+          </Notice>
         ) : null}
         {a.documents.length ? (
-          <p className="text-xs text-muted-foreground">
-            {t('documentsUsed', {
-              names: a.documents.map((d) => d.name).join(', '),
-            })}
+          <p className="px-1 text-[13px] text-stone-500">
+            {t('documentsUsed', { names: a.documents.map((d) => d.name).join(', ') })}
           </p>
         ) : null}
-      </Card>
-      {a.loanId ? (
-        <Button asChild className="w-full">
-          <Link href={`/loans/${a.loanId}`}>{t('viewLoan')}</Link>
-        </Button>
+      </MiniMain>
+
+      {a.loanId || waiting ? (
+        <ActionBar spacer={a.loanId && waiting ? 'h-40' : 'h-28'}>
+          <div className="grid gap-2">
+            {a.loanId ? (
+              <Link href={`/loans/${a.loanId}`} className={cn(btn.primary, 'w-full')}>
+                {t('viewLoan')}
+              </Link>
+            ) : null}
+            {waiting ? (
+              <button
+                type="button"
+                className={cn(btn.danger, 'w-full')}
+                onClick={() => setConfirming(true)}
+              >
+                {t('cancel')}
+              </button>
+            ) : null}
+          </div>
+        </ActionBar>
       ) : null}
-      {a.status === 'SUBMITTED' ? (
-        <Button variant="outline" className="w-full" onClick={() => setConfirming(true)}>
-          {t('cancel')}
-        </Button>
-      ) : null}
-      <ConfirmDialog
+
+      <MiniSheet
         open={confirming}
-        onOpenChange={setConfirming}
+        onOpenChange={(open) => (cancel.isPending ? undefined : setConfirming(open))}
         title={t('cancelTitle')}
         description={t('cancelHelp')}
-        confirmLabel={t('cancel')}
-        cancelLabel={tc('back')}
-        tone="danger"
-        loading={cancel.isPending}
-        onConfirm={async () => {
-          try {
-            await cancel.mutateAsync(id);
-            toast.success(t('cancelled'));
-            router.push('/home');
-          } catch (e) {
-            toast.error(describeError(e, te).message);
-          }
-        }}
+        footer={
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              className={btn.outline}
+              disabled={cancel.isPending}
+              onClick={() => setConfirming(false)}
+            >
+              {tc('back')}
+            </button>
+            <button
+              type="button"
+              className={cn(btn.dark, 'bg-red-700 hover:bg-red-800')}
+              disabled={cancel.isPending}
+              onClick={async () => {
+                try {
+                  await cancel.mutateAsync(id);
+                  toast.success(t('cancelled'));
+                  router.push('/home');
+                } catch (e) {
+                  setConfirming(false);
+                  toast.error(describeError(e, te).message);
+                }
+              }}
+            >
+              {cancel.isPending ? (
+                <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />
+              ) : null}
+              {t('cancel')}
+            </button>
+          </div>
+        }
       />
-    </div>
+    </>
   );
 }

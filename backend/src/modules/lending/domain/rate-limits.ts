@@ -36,6 +36,8 @@ export const RATE_LIMITS = {
   paymentCallback: { limit: 120, windowMs: 60_000 },
   /** Account lookups against core banking. */
   accountLookup: { limit: 20, windowMs: 5 * 60_000 },
+  /** Choosing the account in use: each choice can have the bank read a statement. */
+  accountChoice: { limit: 10, windowMs: 5 * 60_000 },
   /** Maintenance tick — one scheduler, so anything more is someone probing. */
   cronTick: { limit: 30, windowMs: 60_000 },
 } as const satisfies Record<string, RateLimitRule>;

@@ -167,6 +167,17 @@
   --color-chart-5: var(--chart-5);
   --color-chart-6: var(--chart-6);
 
+  /*
+   * NIB gold for the borrower app (features/lending/borrower/mini), the palette
+   * of gebeya-new's super-app mini app. Fixed values: that app is light only.
+   * gold-ink is gold as text on white (5.2:1, WCAG AA).
+   */
+  --color-gold: #feb914;
+  --color-gold-dark: #e3a400;
+  --color-gold-soft: #fff3cf;
+  --color-gold-deep: #b88400;
+  --color-gold-ink: #8c660b;
+
   --radius-control: var(--radius-control-value);
   --radius-surface: var(--radius-surface-value);
   --radius-item: var(--radius-item-value);

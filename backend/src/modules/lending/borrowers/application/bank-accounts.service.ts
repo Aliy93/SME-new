@@ -9,6 +9,8 @@ import {
 } from '#core/application/ports/transaction.port.js';
 import { dayToIso, today } from '#modules/lending/domain/business-date.js';
 import type { CbsAccount, CbsCustomerInfo } from '#modules/lending/domain/core-banking-data.js';
+import { ApiError } from '#modules/lending/domain/errors.js';
+import { lockNames } from '#modules/lending/domain/locks.js';
 import { normalizeFieldName } from '#modules/lending/domain/scoring.js';
 import { CORE_BANKING_FIELD_KEYS } from '#modules/lending/domain/scoring-fields.js';
 import { LendingAuditTrail } from '#modules/lending/kernel/application/lending-audit-trail.js';
@@ -17,19 +19,21 @@ import {
   LENDING_CORE_BANKING,
   type LendingCoreBanking,
 } from '#modules/lending/kernel/application/ports/lending-core-banking.port.js';
+import { LENDING_LOCKS, type LendingLocks } from '#modules/lending/kernel/application/ports/lending-locks.port.js';
 import {
   PRODUCTS,
   SCORING_MODELS,
   type ProductRepository,
   type ScoringModelRepository,
 } from '#modules/lending/catalogue/domain/catalogue.repositories.js';
-import { holderName, type BorrowerAccountRecord } from '../domain/borrower.js';
+import { holderName, scoredAccount, type BorrowerAccountRecord } from '../domain/borrower.js';
 import {
   ABANDONED_FETCH_MS,
   fetchIsRunning,
   figuresUsable,
   profileIsCurrent,
   homeBranch,
+  sameBasis,
   summarizeCustomer,
   summarizeStatements,
   windowStart,
@@ -79,6 +83,7 @@ export class BorrowerBanking implements OnApplicationShutdown {
     @Inject(APP_CONFIG) config: AppConfig,
     private readonly settings: LendingSettings,
     private readonly audit: LendingAuditTrail,
+    @Inject(LENDING_LOCKS) private readonly locks: LendingLocks,
   ) {
     this.queue = new FetchQueue({
       workers: config.lending.coreBanking.statementWorkers,
@@ -158,6 +163,42 @@ export class BorrowerBanking implements OnApplicationShutdown {
     return { fullName: rename ? name : borrower.fullName };
   }
 
+  /**
+   * The borrower chooses the account loans are paid into and scoring reads,
+   * one of their verified accounts. Under the borrower's lock, so two choices
+   * made at once leave one. Figures read from another account no longer
+   * decide a loan: the chosen account's are asked for at once, and the app
+   * shows "checking" until they arrive.
+   */
+  async chooseAccount(
+    borrower: { id: string; phoneNumber: string; branchCode: string | null },
+    accountNumber: string,
+    context: { ipAddress?: string | null; userAgent?: string | null },
+  ): Promise<BorrowerAccountRecord[]> {
+    const previous = await this.tx.run(async () => {
+      await this.locks.acquire(lockNames.borrower(borrower.id));
+      const before = scoredAccount(await this.borrowers.accounts(borrower.id));
+      if (!(await this.borrowers.chooseAccount(borrower.id, accountNumber, new Date()))) {
+        throw new ApiError(404, 'That account is not one of your verified accounts. Load your accounts from the bank and try again.');
+      }
+      return before;
+    }, RETRY_DEADLOCKS);
+    if (previous !== accountNumber) {
+      await this.audit.record({
+        actorId: borrower.phoneNumber,
+        actorType: 'BORROWER',
+        action: 'BORROWER_ACCOUNT_CHOSEN',
+        entity: 'Borrower',
+        entityId: borrower.id,
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+        details: { accountNumber, previous },
+      });
+      await this.prefetch(borrower);
+    }
+    return this.borrowers.accounts(borrower.id);
+  }
+
   // ── Core-banking figures for scoring ──────────────────────────────────────
 
   private async policy(): Promise<FiguresPolicy> {
@@ -173,8 +214,12 @@ export class BorrowerBanking implements OnApplicationShutdown {
    * due, and waits at most `waitMs` for them.
    */
   async requestProfile(borrowerId: string, waitMs = 0): Promise<void> {
-    const [existing, policy] = await Promise.all([this.borrowers.coreBankingProfile(borrowerId), this.policy()]);
-    if (profileIsCurrent(existing, new Date(), policy)) return;
+    const [existing, policy, accounts] = await Promise.all([
+      this.borrowers.coreBankingProfile(borrowerId),
+      this.policy(),
+      this.borrowers.accounts(borrowerId),
+    ]);
+    if (profileIsCurrent(existing, new Date(), policy, scoredAccount(accounts))) return;
     const job = this.queue.run(borrowerId, () => this.fetchProfile(borrowerId));
     if (!job) {
       this.logger.warn({ ...this.queue.state }, 'Too many borrowers are waiting for their bank records');
@@ -216,53 +261,73 @@ export class BorrowerBanking implements OnApplicationShutdown {
   }
 
   /**
-   * Reads the figures from core banking. A bank that cannot be reached leaves
-   * the last good figures in place and is asked again after ten minutes.
+   * Reads the figures from core banking: the customer record and statement of
+   * the account the borrower chose, or of every account until they choose.
+   * Every account's customer record is still read, for the home branch (the
+   * account opened first, whichever is chosen). A bank that cannot be reached
+   * leaves the last good figures of the same account in place and is asked
+   * again after ten minutes; figures of another account are dropped.
    */
   private async readProfile(borrowerId: string): Promise<void> {
     const now = new Date();
-    const existing = await this.borrowers.coreBankingProfile(borrowerId);
+    const [existing, policy, accounts] = await Promise.all([
+      this.borrowers.coreBankingProfile(borrowerId),
+      this.policy(),
+      this.borrowers.accounts(borrowerId),
+    ]);
+    const basis = scoredAccount(accounts);
     // Another instance may have read them while this borrower waited in line.
-    if (profileIsCurrent(existing, now, await this.policy())) return;
+    if (profileIsCurrent(existing, now, policy, basis)) return;
 
-    const accounts = await this.borrowers.accounts(borrowerId);
     const todayIso = dayToIso(today(now));
+    const scored = accounts.filter((a) => basis === null || a.accountNumber === basis);
     const results = await Promise.allSettled(
       accounts.map(async ({ accountNumber }) => {
+        const forScoring = basis === null || accountNumber === basis;
         const [info, statement] = await Promise.all([
           this.coreBanking.customerInfo(accountNumber),
-          this.coreBanking.statement(accountNumber, windowStart(todayIso), now),
+          forScoring ? this.coreBanking.statement(accountNumber, windowStart(todayIso), now) : Promise.resolve(null),
         ]);
-        return { info, statement };
+        return { info, statement, forScoring };
       }),
     );
     const read = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
-    const failures = results.length - read.length;
-    if (failures) {
+    const readForScoring = read.filter((r) => r.forScoring);
+    const failures = scored.length - readForScoring.length;
+    if (results.length > read.length) {
       const reason = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')?.reason as unknown;
-      this.logger.warn({ err: reason, failures, accounts: results.length }, 'Accounts could not be read for scoring');
+      this.logger.warn(
+        { err: reason, failures: results.length - read.length, accounts: results.length },
+        'Accounts could not be read for scoring',
+      );
     }
     const lastError =
       accounts.length === 0
         ? 'The borrower has no verified accounts.'
         : failures
-          ? `${failures} of ${accounts.length} account(s) could not be read from core banking.`
+          ? `${failures} of ${scored.length} account(s) could not be read from core banking.`
           : null;
-    const keepOld = Boolean(lastError && existing?.fetchedAt);
+    const sameAccounts = existing !== null && sameBasis(existing, basis);
+    const keepOld = Boolean(lastError && existing?.fetchedAt && sameAccounts);
     const values =
-      keepOld || read.length === 0
+      keepOld || readForScoring.length === 0
         ? null
         : {
-            ...summarizeCustomer(read.map((r) => r.info), todayIso),
-            ...summarizeStatements(read.map((r) => r.statement), todayIso),
+            ...summarizeCustomer(readForScoring.map((r) => r.info), todayIso),
+            ...summarizeStatements(readForScoring.map((r) => r.statement ?? []), todayIso),
           };
+    const figures: { values?: string; accountCount?: number; basis?: string | null; fetchedAt?: Date | null } = {};
+    if (values) {
+      Object.assign(figures, { values: JSON.stringify(values), accountCount: readForScoring.length, basis });
+      if (!lastError) figures.fetchedAt = now;
+      // The answers of a new choice that came back in part: not a complete read.
+      else if (!sameAccounts) figures.fetchedAt = null;
+    } else if (!sameAccounts) {
+      // Figures of another account never decide a loan.
+      Object.assign(figures, { values: '{}', accountCount: 0, basis, fetchedAt: null });
+    }
     await this.noteBranch(borrowerId, read.map((r) => r.info));
-    await this.borrowers.saveCoreBankingProfile(borrowerId, {
-      ...(values ? { values: JSON.stringify(values), accountCount: read.length } : {}),
-      ...(values && !lastError ? { fetchedAt: now } : {}),
-      attemptedAt: now,
-      lastError,
-    });
+    await this.borrowers.saveCoreBankingProfile(borrowerId, { ...figures, attemptedAt: now, lastError });
   }
 
   // ── Home branch ───────────────────────────────────────────────────────────
@@ -301,10 +366,17 @@ export class BorrowerBanking implements OnApplicationShutdown {
     return borrowers.length;
   }
 
-  /** The figures a decision may use; null when there are none, or they are too old. */
+  /**
+   * The figures a decision may use; null when there are none, they are too
+   * old, or they were read from another account than the one chosen.
+   */
   async profileValues(borrowerId: string): Promise<CoreBankingValues | null> {
-    const [profile, policy] = await Promise.all([this.borrowers.coreBankingProfile(borrowerId), this.policy()]);
-    if (!profile || !figuresUsable(profile, new Date(), policy)) return null;
+    const [profile, policy, accounts] = await Promise.all([
+      this.borrowers.coreBankingProfile(borrowerId),
+      this.policy(),
+      this.borrowers.accounts(borrowerId),
+    ]);
+    if (!profile || !figuresUsable(profile, new Date(), policy, scoredAccount(accounts))) return null;
     try {
       const values = JSON.parse(profile.values) as CoreBankingValues;
       return Object.keys(values).length ? values : null;
