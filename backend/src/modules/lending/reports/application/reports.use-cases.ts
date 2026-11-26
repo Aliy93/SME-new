@@ -5,13 +5,21 @@ import { lp, type LendingArea } from '#modules/lending/domain/access/lending-per
 import { dayToIso, isoToDay, today, type Day } from '#modules/lending/domain/business-date.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
 import { normalizePhone } from '#modules/lending/domain/format.js';
+import { branchesOfUnits, type StaffUnit } from '#modules/lending/domain/branches.js';
 import { trendGranularity, type NbeClass } from '#modules/lending/domain/report-helpers.js';
+import {
+  BRANCH_DIRECTORY,
+  type BranchDirectory,
+} from '#modules/lending/kernel/application/ports/branch-directory.port.js';
 import { consolePages } from '#modules/lending/kernel/application/console-pages.js';
 import { LendingAuditTrail } from '#modules/lending/kernel/application/lending-audit-trail.js';
 import { LendingEnvironment } from '#modules/lending/kernel/application/lending-environment.js';
 import { StaffAccess } from '#modules/lending/kernel/application/staff-access.js';
-import { assertEveryBranch, providerScopeOf } from '#modules/lending/kernel/application/staff-scope.js';
+import { assertEveryBranch, providerScopeOf, unitsOf } from '#modules/lending/kernel/application/staff-scope.js';
+import { bookHeadline } from '../domain/book-figures.js';
+import { principalPositions } from '../domain/principal-series.js';
 import {
+  accruedThrough,
   aging,
   borrowerAging,
   classification,
@@ -20,6 +28,7 @@ import {
   fundUtilization,
   incomeRow,
   loanStatusSummary,
+  movementTotals,
   overview,
   portfolio,
   productPerformance,
@@ -29,7 +38,20 @@ import {
   type Allocation,
   type PortfolioRow,
 } from '../domain/report-figures.js';
-import { REPORT_QUERIES, type ReportQueries, type ReportScope } from './ports/report-queries.port.js';
+import { loanReportRow } from '../domain/report-rows.js';
+import {
+  REPORT_QUERIES,
+  type DISBURSEMENT_SORTS,
+  type DisbursementReportFilter,
+  type LOAN_SORTS,
+  type LoanReportFilter,
+  type REPAYMENT_SORTS,
+  type RepaymentReportFilter,
+  type ReportPaging,
+  type ReportQueries,
+  type ReportScope,
+  type ReportSort,
+} from './ports/report-queries.port.js';
 
 /** The longest range any report accepts. */
 export const MAX_RANGE_DAYS = 3660;
@@ -40,6 +62,14 @@ export interface ReportRange {
 }
 
 const EVERYTHING: ReportScope = { providerId: null, branches: null };
+
+/** A report filter as asked for: the search as typed, read as a phone number here. */
+type Searched<F extends { q: string | null; phone: string | null }> = Omit<F, 'phone'>;
+
+function searchOf<F extends { q: string | null }>(filter: F): F & { phone: string | null } {
+  const q = filter.q?.trim() || null;
+  return { ...filter, q, phone: q ? normalizePhone(q) || null : null };
+}
 
 const sumAllocation = (days: readonly Allocation[]) =>
   days.reduce(
@@ -69,11 +99,51 @@ export class ReportsUseCases {
     private readonly environment: LendingEnvironment,
     private readonly authorization: AuthorizationService,
     private readonly access: StaffAccess,
+    @Inject(BRANCH_DIRECTORY) private readonly branches: BranchDirectory,
   ) {}
 
-  async scope(principal: Principal, requested?: string | null): Promise<ReportScope> {
+  /**
+   * What a report covers. Provider staff get their own provider and branch
+   * staff their own branches, whatever they ask for; anyone may narrow a report
+   * to one branch or district, and it is cut down to the branches they see.
+   */
+  async scope(principal: Principal, requested?: string | null, unit?: StaffUnit | null): Promise<ReportScope> {
     const own = await this.access.scopeOf(principal);
-    return { ...own, providerId: own.providerId ?? (requested || null) };
+    const scope: ReportScope = { ...own, providerId: own.providerId ?? (requested || null) };
+    if (!unit) return scope;
+    const known = unit.kind === 'DISTRICT' ? await this.branches.branches() : [];
+    const wanted = branchesOfUnits([unit], known);
+    const seen = own.branches;
+    return { ...scope, branches: seen ? wanted.filter((code) => seen.includes(code)) : wanted };
+  }
+
+  /**
+   * What the report screen offers this person: their providers, the branches
+   * and districts they may narrow to, and the days the periods are counted from.
+   */
+  async options(principal: Principal, locale?: string) {
+    const own = await this.access.scopeOf(principal);
+    const [providers, branches, districts, first] = await Promise.all([
+      this.providerOptions(principal),
+      this.branches.branches(locale),
+      this.branches.districts(locale),
+      this.queries.firstDisbursementDay(own),
+    ]);
+    const seen = own.branches;
+    const myDistricts = new Set((unitsOf(principal) ?? []).filter((u) => u.kind === 'DISTRICT').map((u) => u.code));
+    return {
+      businessDate: dayToIso(today()),
+      firstDay: first === null ? null : dayToIso(first),
+      providers,
+      everyBranch: seen === null,
+      branches: (seen ? branches.filter((b) => seen.includes(b.code)) : branches).map((b) => ({
+        code: b.code,
+        name: b.name,
+        district: b.district,
+        active: b.active,
+      })),
+      districts: seen ? districts.filter((d) => myDistricts.has(d.code)) : districts,
+    };
   }
 
   /** For the reports drawn from a provider's accounts. */
@@ -103,21 +173,74 @@ export class ReportsUseCases {
     return portfolio(providers, loans, cash && new Map(cash.map((c) => [c.providerId, c.balance])));
   }
 
+  /** Money lent and received in the period, with a trend; the book today, and how it is classified. */
   async overview(scope: ReportScope, r: ReportRange) {
-    const [disbursed, borrowers, collected, book, providers, loans] = await Promise.all([
+    const [disbursed, borrowers, collected, providers, loans] = await Promise.all([
       this.queries.disbursedByDay(r.from, r.to, scope),
       this.queries.borrowersDisbursed(r, scope),
       this.queries.collectedByDay(r.from, r.to, scope),
-      this.portfolio(scope),
       this.queries.providers(scope),
       this.queries.activeLoans(scope),
     ]);
-    const classes = sumClassification(classification(providers, loans));
     return {
       ...overview(r.from, r.to, trendGranularity(r.from, r.to), disbursed, borrowers, collected),
-      portfolio: book,
-      classification: classes,
+      book: bookHeadline(loans),
+      classification: sumClassification(classification(providers, loans)),
+      accruedThrough: accruedThrough(loans),
     };
+  }
+
+  /** The figures above every report: lent and received in the period; outstanding, overdue and NPL today. */
+  async summary(scope: ReportScope, r: ReportRange) {
+    const [disbursed, borrowers, collected, loans] = await Promise.all([
+      this.queries.disbursedByDay(r.from, r.to, scope),
+      this.queries.borrowersDisbursed(r, scope),
+      this.queries.collectedByDay(r.from, r.to, scope),
+      this.queries.activeLoans(scope),
+    ]);
+    return {
+      ...movementTotals(disbursed, borrowers, collected),
+      book: bookHeadline(loans),
+      accruedThrough: accruedThrough(loans),
+    };
+  }
+
+  /** Loans paid out in the period, one page of them, with figures over all of them. */
+  async loans(
+    scope: ReportScope,
+    filter: Searched<LoanReportFilter>,
+    sort: ReportSort<(typeof LOAN_SORTS)[number]>,
+    page: ReportPaging,
+  ) {
+    const { rows, total, totals } = await this.queries.loanReport(scope, searchOf(filter), sort, page);
+    return {
+      rows: rows.map(loanReportRow),
+      total,
+      totals: {
+        ...totals,
+        totalOutstanding: totals.principal + totals.interest + totals.fee + totals.penalty + totals.tax,
+      },
+    };
+  }
+
+  /** Receipts with a value date in the period, posted or reversed. */
+  repayments(
+    scope: ReportScope,
+    filter: Searched<RepaymentReportFilter>,
+    sort: ReportSort<(typeof REPAYMENT_SORTS)[number]>,
+    page: ReportPaging,
+  ) {
+    return this.queries.repaymentReport(scope, searchOf(filter), sort, page);
+  }
+
+  /** Each loan's payout: paid out in the period, or asked for in it and not paid. */
+  disbursements(
+    scope: ReportScope,
+    filter: Searched<DisbursementReportFilter>,
+    sort: ReportSort<(typeof DISBURSEMENT_SORTS)[number]>,
+    page: ReportPaging,
+  ) {
+    return this.queries.disbursementReport(scope, searchOf(filter), sort, page);
   }
 
   /** Classification per provider and in total, DPD buckets, and borrowers by worst arrears. */
@@ -141,16 +264,21 @@ export class ReportsUseCases {
     return borrowerAging(loans, { classification: filter.classification, q, phone: q ? normalizePhone(q) : '' });
   }
 
+  /** Receipts per provider and value date, with the principal still owed at the end of each day. */
   async collections(scope: ReportScope, r: ReportRange) {
-    const [days, byChannel] = await Promise.all([
-      this.queries.collectedByDay(r.from, r.to, scope),
+    const providers = await this.queries.providers(scope);
+    const [perProvider, movements, byChannel] = await Promise.all([
+      Promise.all(
+        providers.map(async (provider) => ({
+          provider,
+          days: await this.queries.collectedByDay(r.from, r.to, { ...scope, providerId: provider.id }),
+        })),
+      ),
+      this.queries.principalMovements(scope, r.to),
       this.queries.collectedByChannel(r.from, r.to, scope),
     ]);
-    return { ...collections(days), byChannel };
-  }
-
-  receipts(scope: ReportScope, r: ReportRange) {
-    return this.queries.receipts(r.from, r.to, scope);
+    const asked = perProvider.flatMap(({ provider, days }) => days.map((d) => ({ providerId: provider.id, day: d.day })));
+    return { ...collections(perProvider, principalPositions(movements, asked)), byChannel };
   }
 
   async income(scope: ReportScope, r: ReportRange) {
@@ -164,10 +292,6 @@ export class ReportsUseCases {
         return incomeRow(p, earned, sumAllocation(collected));
       }),
     );
-  }
-
-  disbursements(scope: ReportScope, r: ReportRange) {
-    return this.queries.disbursementAttempts(r.from, r.to, scope);
   }
 
   async fundUtilization(scope: ReportScope, r: ReportRange) {
@@ -230,26 +354,34 @@ export class ReportsUseCases {
     return productPerformance(products, groups, active);
   }
 
-  loanBook(scope: ReportScope) {
-    return this.queries.loanBook(scope);
-  }
-
+  /** Every export is recorded: who took which reports, of what, with which filters. */
   recordExport(
     principal: Principal,
-    details: { report: string; scope: ReportScope; from: Day; to: Day; q?: string | null; classification?: string | null },
+    details: {
+      report: string;
+      /** The reports of a workbook. */
+      sheets?: readonly string[];
+      scope: ReportScope;
+      from: Day;
+      to: Day;
+      q?: string | null;
+      filters?: Record<string, string | null | undefined>;
+    },
   ): Promise<void> {
+    const filters = Object.fromEntries(Object.entries(details.filters ?? {}).filter(([, v]) => !!v));
     return this.audit.record({
       actorId: principal.userId,
       actorName: principal.username,
       action: 'REPORT_EXPORTED',
       details: {
         report: details.report,
+        ...(details.sheets ? { sheets: [...details.sheets] } : {}),
         providerId: details.scope.providerId,
-        ...(details.scope.branches ? { branches: details.scope.branches } : {}),
+        ...(details.scope.branches ? { branches: [...details.scope.branches] } : {}),
         from: dayToIso(details.from),
         to: dayToIso(details.to),
         ...(details.q ? { q: details.q } : {}),
-        ...(details.classification ? { classification: details.classification } : {}),
+        ...filters,
       },
     });
   }

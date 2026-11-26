@@ -152,13 +152,15 @@ const STYLES =
   '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>' +
   '</styleSheet>';
 
-export function buildXlsx(
-  header: readonly string[],
-  rows: ReadonlyArray<readonly XlsxCell[]>,
-  sheetName = 'Export',
-): Buffer {
+/** One sheet of a workbook: its tab name, a header row and the rows under it. */
+export interface XlsxSheet {
+  name: string;
+  header: readonly string[];
+  rows: ReadonlyArray<readonly XlsxCell[]>;
+}
+
+function worksheetXml(header: readonly string[], rows: ReadonlyArray<readonly XlsxCell[]>): string {
   const last = columnName(Math.max(0, header.length - 1));
-  const range = `${last}${rows.length + 1}`;
   const cols = header
     .map((title, i) => {
       const longest = rows.reduce((max, r) => Math.max(max, widthOf(r[i])), title.length);
@@ -170,13 +172,42 @@ export function buildXlsx(
     rowXml(1, header, STYLE.header),
     ...rows.map((r, i) => rowXml(i + 2, header.map((_, c) => r[c]))),
   ].join('');
-  const sheet =
+  return (
     `${HEAD}<worksheet xmlns="${MAIN}">` +
     '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' +
     `<cols>${cols}</cols><sheetData>${data}</sheetData>` +
-    (header.length ? `<autoFilter ref="A1:${range}"/>` : '') +
-    '</worksheet>';
-  const name = xml(sheetName.replaceAll(/[\\/?*[\]:']/g, ' ').trim().slice(0, 31) || 'Export');
+    (header.length ? `<autoFilter ref="A1:${last}${rows.length + 1}"/>` : '') +
+    '</worksheet>'
+  );
+}
+
+/** Tab names as Excel takes them: no \ / ? * [ ] : or quote, at most 31 characters, none twice (whatever the case). */
+function sheetNames(sheets: readonly XlsxSheet[]): string[] {
+  const used = new Set<string>();
+  return sheets.map((s) => {
+    const base = s.name.replaceAll(/[\\/?*[\]:']/g, ' ').trim().slice(0, 31) || 'Export';
+    let name = base;
+    for (let n = 2; used.has(name.toLowerCase()); n += 1) {
+      const suffix = ` (${n})`;
+      name = `${base.slice(0, 31 - suffix.length)}${suffix}`;
+    }
+    used.add(name.toLowerCase());
+    return name;
+  });
+}
+
+/** A workbook of one or more sheets, each with its own frozen, filterable header. */
+export function buildWorkbook(sheets: readonly XlsxSheet[]): Buffer {
+  if (sheets.length === 0) throw new Error('A workbook needs at least one sheet.');
+  const names = sheetNames(sheets).map(xml);
+  const n = sheets.length;
+  const filters = sheets.flatMap((s, i) =>
+    s.header.length
+      ? [
+          `<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">'${names[i]}'!$A$1:$${columnName(s.header.length - 1)}$${s.rows.length + 1}</definedName>`,
+        ]
+      : [],
+  );
   return zip([
     {
       name: '[Content_Types].xml',
@@ -184,7 +215,7 @@ export function buildXlsx(
         `${HEAD}<Types xmlns="${PACKAGE}/content-types">` +
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
         `<Override PartName="/xl/workbook.xml" ContentType="${SHEET_ML}.sheet.main+xml"/>` +
-        `<Override PartName="/xl/worksheets/sheet1.xml" ContentType="${SHEET_ML}.worksheet+xml"/>` +
+        sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="${SHEET_ML}.worksheet+xml"/>`).join('') +
         `<Override PartName="/xl/styles.xml" ContentType="${SHEET_ML}.styles+xml"/></Types>`,
     },
     {
@@ -194,20 +225,29 @@ export function buildXlsx(
     {
       name: 'xl/workbook.xml',
       text:
-        `${HEAD}<workbook xmlns="${MAIN}" xmlns:r="${OFFICE}"><sheets><sheet name="${name}" sheetId="1" r:id="rId1"/></sheets>` +
-        (header.length
-          ? `<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${name}'!$A$1:$${last}$${rows.length + 1}</definedName></definedNames>`
-          : '') +
+        `${HEAD}<workbook xmlns="${MAIN}" xmlns:r="${OFFICE}"><sheets>` +
+        names.map((name, i) => `<sheet name="${name}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('') +
+        '</sheets>' +
+        (filters.length ? `<definedNames>${filters.join('')}</definedNames>` : '') +
         '</workbook>',
     },
     {
       name: 'xl/_rels/workbook.xml.rels',
       text:
         `${HEAD}<Relationships xmlns="${PACKAGE}/relationships">` +
-        `<Relationship Id="rId1" Type="${OFFICE}/worksheet" Target="worksheets/sheet1.xml"/>` +
-        `<Relationship Id="rId2" Type="${OFFICE}/styles" Target="styles.xml"/></Relationships>`,
+        sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${OFFICE}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('') +
+        `<Relationship Id="rId${n + 1}" Type="${OFFICE}/styles" Target="styles.xml"/></Relationships>`,
     },
-    { name: 'xl/worksheets/sheet1.xml', text: sheet },
+    ...sheets.map((s, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, text: worksheetXml(s.header, s.rows) })),
     { name: 'xl/styles.xml', text: STYLES },
   ]);
+}
+
+/** A workbook of one sheet. */
+export function buildXlsx(
+  header: readonly string[],
+  rows: ReadonlyArray<readonly XlsxCell[]>,
+  sheetName = 'Export',
+): Buffer {
+  return buildWorkbook([{ name: sheetName, header, rows }]);
 }

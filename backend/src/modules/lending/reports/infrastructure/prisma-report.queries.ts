@@ -2,9 +2,11 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '#generated/prisma/client.js';
 import { PrismaService } from '#core/infrastructure/prisma/prisma.service.js';
 import { isDebitNormal } from '#modules/lending/domain/accounting/chart.js';
-import { dateFromDay, dayFromDate, type Day } from '#modules/lending/domain/business-date.js';
+import { dateFromDay, dayFromDate, dayStart, type Day } from '#modules/lending/domain/business-date.js';
 import { toCents } from '#modules/lending/domain/money.js';
 import { borrowersIn, recordsIn } from '#modules/lending/kernel/infrastructure/staff-scope.where.js';
+import { standingRule, type LoanStanding } from '../domain/book-figures.js';
+import type { PrincipalMovement } from '../domain/principal-series.js';
 import type {
   ActiveLoanRow,
   CollectedDay,
@@ -12,13 +14,33 @@ import type {
   RegulatoryLoan,
   ReportProvider,
 } from '../domain/report-figures.js';
+import {
+  outcomeStatuses,
+  payoutOutcome,
+  PAYOUT_OUTCOMES,
+  type LoanReportRecord,
+  type PayoutOutcome,
+} from '../domain/report-rows.js';
 import type {
   DashboardCounts,
+  DISBURSEMENT_SORTS,
+  DisbursementReportFilter,
   DisbursementReportRow,
-  LoanBookRow,
-  ReportScope,
-  ReceiptReportRow,
+  DisbursementReportTotals,
+  LOAN_SORTS,
+  LoanReportFilter,
+  LoanReportTotals,
+  REPAYMENT_SORTS,
+  RepaymentReportFilter,
+  RepaymentReportRow,
+  RepaymentReportTotals,
+  ReportPage,
+  ReportPaging,
   ReportQueries,
+  ReportScope,
+  ReportSearch,
+  ReportSort,
+  SortDir,
 } from '../application/ports/report-queries.port.js';
 
 /** SQL Server refuses a statement with more than ~2100 parameters, so long `IN` lists are split. */
@@ -38,7 +60,135 @@ const ofProvider = (scope: ReportScope) => (scope.providerId ? { providerId: sco
 const scoped = (scope: ReportScope) => recordsIn(scope);
 const loanScoped = (scope: ReportScope) => ({ loan: recordsIn(scope) });
 const period = (from: Day, to: Day) => ({ gte: dateFromDay(from), lte: dateFromDay(to) });
+/** A timestamp column within business days `from`–`to`. */
+const instants = (from: Day, to: Day) => ({ gte: dayStart(from), lt: dayStart(to + 1) });
 const dayOrNull = (d: Date | null) => (d ? dayFromDate(d) : null);
+const and = <T>(...conditions: Array<T | null | undefined | false>): { AND: T[] } => ({
+  AND: conditions.filter((c): c is T => !!c),
+});
+
+/**
+ * A borrower by name, any phone number they ever signed in with, or any
+ * account the bank confirmed is theirs: a loan paid to an old account, or a
+ * borrower who changed SIM, is still found.
+ */
+function borrowerSearch(search: ReportSearch): Prisma.BorrowerWhereInput[] {
+  if (!search.q) return [];
+  const phone = search.phone || search.q;
+  return [
+    { fullName: { contains: search.q } },
+    { phoneNumber: { contains: phone } },
+    { phones: { some: { phoneNumber: { contains: phone } } } },
+    { accounts: { some: { accountNumber: { contains: search.q } } } },
+  ];
+}
+
+/** Loans by number, the account they were paid to, or their borrower. */
+function loanSearch(search: ReportSearch): Prisma.LoanWhereInput | null {
+  if (!search.q) return null;
+  return {
+    OR: [
+      { loanNumber: { contains: search.q } },
+      { disbursementAccount: { contains: search.q } },
+      ...borrowerSearch(search).map((borrower) => ({ borrower })),
+    ],
+  };
+}
+
+/** The loans a standing holds, each provider by its own NPL threshold. */
+function standingWhere(standing: LoanStanding, providers: readonly ReportProvider[]): Prisma.LoanWhereInput {
+  if (standing === 'PAID_OFF' || standing === 'WRITTEN_OFF') return { status: standing };
+  return {
+    OR: providers.map((p) => {
+      const rule = standingRule(standing, p.nplThresholdDays);
+      return {
+        providerId: p.id,
+        status: rule.status,
+        daysPastDue: {
+          ...(rule.minDays === undefined ? {} : { gte: rule.minDays }),
+          ...(rule.maxDays === undefined ? {} : { lt: rule.maxDays }),
+        },
+      };
+    }),
+  };
+}
+
+type LoanSort = (typeof LOAN_SORTS)[number];
+type RepaymentSort = (typeof REPAYMENT_SORTS)[number];
+type DisbursementSort = (typeof DISBURSEMENT_SORTS)[number];
+
+/** The order of a report, then a unique column: SQL Server returns ties in any order, and pages would overlap. */
+function loanOrder(sort: ReportSort<LoanSort>): Prisma.LoanOrderByWithRelationInput[] {
+  const dir: SortDir = sort.dir;
+  const first: Record<LoanSort, Prisma.LoanOrderByWithRelationInput> = {
+    disbursed: { disbursementDate: dir },
+    maturity: { maturityDate: dir },
+    principal: { principalAmount: dir },
+    outstanding: { principalOutstanding: dir },
+    dpd: { daysPastDue: dir },
+    loan: { loanNumber: dir },
+    provider: { provider: { name: dir } },
+    borrower: { borrower: { fullName: dir } },
+  };
+  return sort.field === 'loan' ? [first.loan] : [first[sort.field], { loanNumber: 'desc' }];
+}
+
+function repaymentOrder(sort: ReportSort<RepaymentSort>): Prisma.RepaymentOrderByWithRelationInput[] {
+  const dir = sort.dir;
+  switch (sort.field) {
+    case 'amount':
+      return [{ amount: dir }, { receiptNo: 'desc' }];
+    case 'loan':
+      return [{ loan: { loanNumber: dir } }, { valueDate: 'desc' }, { receiptNo: 'desc' }];
+    case 'receipt':
+      return [{ receiptNo: dir }];
+    default:
+      return [{ valueDate: dir }, { receivedAt: dir }, { receiptNo: dir }];
+  }
+}
+
+function disbursementOrder(sort: ReportSort<DisbursementSort>): Prisma.LoanOrderByWithRelationInput[] {
+  const dir = sort.dir;
+  switch (sort.field) {
+    case 'principal':
+      return [{ principalAmount: dir }, { loanNumber: 'desc' }];
+    case 'loan':
+      return [{ loanNumber: dir }];
+    case 'provider':
+      return [{ provider: { name: dir } }, { loanNumber: 'desc' }];
+    default:
+      return [{ createdAt: dir }, { loanNumber: dir }];
+  }
+}
+
+/** What a report reads of a loan: never the product or provider rows whole (a provider's logo runs to hundreds of KB). */
+const LOAN_REPORT_SELECT = {
+  id: true,
+  loanNumber: true,
+  status: true,
+  providerId: true,
+  disbursementAccount: true,
+  disbursementDate: true,
+  maturityDate: true,
+  principalAmount: true,
+  principalOutstanding: true,
+  interestOutstanding: true,
+  feeOutstanding: true,
+  penaltyOutstanding: true,
+  taxOutstanding: true,
+  creditBalance: true,
+  daysPastDue: true,
+  interestAccrued: true,
+  feeCharged: true,
+  penaltyAccrued: true,
+  principalPaid: true,
+  writtenOff: true,
+  accruedThrough: true,
+  provider: { select: { name: true, nplThresholdDays: true } },
+  product: { select: { name: true } },
+  borrowerId: true,
+  borrower: { select: { fullName: true, phoneNumber: true } },
+} satisfies Prisma.LoanSelect;
 
 @Injectable()
 export class PrismaReportQueries implements ReportQueries {
@@ -211,79 +361,366 @@ export class PrismaReportQueries implements ReportQueries {
     };
   }
 
-  async disbursementAttempts(from: Day, to: Day, scope: ReportScope): Promise<DisbursementReportRow[]> {
-    const attempts = await this.db.disbursementAttempt.findMany({
-      where: { createdAt: { gte: dateFromDay(from), lt: dateFromDay(to + 1) }, ...loanScoped(scope) },
-      include: {
-        loan: {
-          select: {
-            loanNumber: true,
-            status: true,
-            provider: { select: { name: true } },
-            product: { select: { name: true } },
-            borrower: { select: { phoneNumber: true, fullName: true } },
+  async loanReport(
+    scope: ReportScope,
+    filter: LoanReportFilter,
+    sort: ReportSort<LoanSort>,
+    page: ReportPaging,
+  ): Promise<ReportPage<LoanReportRecord, LoanReportTotals>> {
+    const providers = filter.standing ? await this.providers(scope) : [];
+    const where: Prisma.LoanWhereInput = and<Prisma.LoanWhereInput>(
+      DISBURSED,
+      { disbursementDate: period(filter.from, filter.to) },
+      scoped(scope),
+      loanSearch(filter),
+      filter.standing && standingWhere(filter.standing, providers),
+    );
+    const [loans, all, active] = await Promise.all([
+      this.db.loan.findMany({
+        where,
+        select: LOAN_REPORT_SELECT,
+        orderBy: loanOrder(sort),
+        skip: page.skip,
+        take: page.take,
+      }),
+      this.db.loan.aggregate({
+        where,
+        _count: { _all: true },
+        _sum: { principalAmount: true, creditBalance: true },
+      }),
+      // A closed loan's stored balances are not counted, as its row shows none.
+      this.db.loan.aggregate({
+        where: and<Prisma.LoanWhereInput>(where, { status: 'ACTIVE' }),
+        _sum: {
+          principalOutstanding: true,
+          interestOutstanding: true,
+          feeOutstanding: true,
+          penaltyOutstanding: true,
+          taxOutstanding: true,
+        },
+      }),
+    ]);
+    return {
+      total: all._count._all,
+      totals: {
+        loans: all._count._all,
+        principalAmount: toCents(all._sum.principalAmount),
+        principal: toCents(active._sum.principalOutstanding),
+        interest: toCents(active._sum.interestOutstanding),
+        fee: toCents(active._sum.feeOutstanding),
+        penalty: toCents(active._sum.penaltyOutstanding),
+        tax: toCents(active._sum.taxOutstanding),
+        credit: toCents(all._sum.creditBalance),
+      },
+      rows: loans.map((l) => ({
+        id: l.id,
+        loanNumber: l.loanNumber,
+        status: l.status,
+        providerId: l.providerId,
+        providerName: l.provider.name,
+        nplThresholdDays: l.provider.nplThresholdDays,
+        productName: l.product.name,
+        borrowerId: l.borrowerId,
+        borrowerName: l.borrower.fullName,
+        borrowerPhone: l.borrower.phoneNumber,
+        account: l.disbursementAccount,
+        disbursementDay: dayOrNull(l.disbursementDate),
+        maturityDay: dayOrNull(l.maturityDate),
+        principalAmount: toCents(l.principalAmount),
+        principal: toCents(l.principalOutstanding),
+        interest: toCents(l.interestOutstanding),
+        fee: toCents(l.feeOutstanding),
+        penalty: toCents(l.penaltyOutstanding),
+        tax: toCents(l.taxOutstanding),
+        credit: toCents(l.creditBalance),
+        daysPastDue: l.daysPastDue,
+        interestAccrued: toCents(l.interestAccrued),
+        feeCharged: toCents(l.feeCharged),
+        penaltyAccrued: toCents(l.penaltyAccrued),
+        principalPaid: toCents(l.principalPaid),
+        writtenOff: toCents(l.writtenOff),
+        accruedThroughDay: dayOrNull(l.accruedThrough),
+      })),
+    };
+  }
+
+  async repaymentReport(
+    scope: ReportScope,
+    filter: RepaymentReportFilter,
+    sort: ReportSort<RepaymentSort>,
+    page: ReportPaging,
+  ): Promise<ReportPage<RepaymentReportRow, RepaymentReportTotals>> {
+    const search: Prisma.RepaymentWhereInput | null = filter.q
+      ? {
+          OR: [
+            { receiptNo: { contains: filter.q } },
+            { externalReference: { contains: filter.q } },
+            { loan: { loanNumber: { contains: filter.q } } },
+            ...borrowerSearch(filter).map((borrower) => ({ loan: { borrower } })),
+          ],
+        }
+      : null;
+    const where: Prisma.RepaymentWhereInput = and<Prisma.RepaymentWhereInput>(
+      { valueDate: period(filter.from, filter.to) },
+      loanScoped(scope),
+      filter.channel ? { channel: filter.channel } : null,
+      filter.status ? { status: filter.status } : null,
+      search,
+    );
+    const portions = {
+      amount: true,
+      principalPortion: true,
+      interestPortion: true,
+      feePortion: true,
+      penaltyPortion: true,
+      taxPortion: true,
+      excessPortion: true,
+    } as const;
+    const [rows, total, posted, reversed] = await Promise.all([
+      this.db.repayment.findMany({
+        where,
+        select: {
+          id: true,
+          receiptNo: true,
+          valueDate: true,
+          receivedAt: true,
+          channel: true,
+          paymentSource: true,
+          externalReference: true,
+          ...portions,
+          status: true,
+          reversedAt: true,
+          reversalReason: true,
+          paymentIntent: { select: { collectionAccountNo: true } },
+          loan: {
+            select: {
+              id: true,
+              loanNumber: true,
+              status: true,
+              maturityDate: true,
+              disbursementAccount: true,
+              borrowerId: true,
+              provider: { select: { name: true, collectionAccountNo: true } },
+              product: { select: { name: true } },
+              borrower: { select: { fullName: true, phoneNumber: true } },
+            },
           },
         },
+        orderBy: repaymentOrder(sort),
+        skip: page.skip,
+        take: page.take,
+      }),
+      this.db.repayment.count({ where }),
+      this.db.repayment.aggregate({
+        where: and<Prisma.RepaymentWhereInput>(where, { status: 'POSTED' }),
+        _count: { _all: true },
+        _sum: portions,
+      }),
+      this.db.repayment.aggregate({
+        where: and<Prisma.RepaymentWhereInput>(where, { status: 'REVERSED' }),
+        _count: { _all: true },
+        _sum: { amount: true },
+      }),
+    ]);
+    return {
+      total,
+      totals: {
+        receipts: posted._count._all,
+        amount: toCents(posted._sum.amount),
+        principal: toCents(posted._sum.principalPortion),
+        interest: toCents(posted._sum.interestPortion),
+        fee: toCents(posted._sum.feePortion),
+        penalty: toCents(posted._sum.penaltyPortion),
+        tax: toCents(posted._sum.taxPortion),
+        excess: toCents(posted._sum.excessPortion),
+        reversed: { receipts: reversed._count._all, amount: toCents(reversed._sum.amount) },
       },
-      orderBy: { createdAt: 'desc' },
-      take: 20_000,
+      rows: rows.map((r) => ({
+        id: r.id,
+        receiptNo: r.receiptNo,
+        valueDay: dayFromDate(r.valueDate),
+        receivedAt: r.receivedAt,
+        loanId: r.loan.id,
+        loanNumber: r.loan.loanNumber,
+        loanStatus: r.loan.status,
+        maturityDay: dayOrNull(r.loan.maturityDate),
+        provider: r.loan.provider.name,
+        product: r.loan.product.name,
+        borrowerId: r.loan.borrowerId,
+        borrowerPhone: r.loan.borrower.phoneNumber,
+        borrowerName: r.loan.borrower.fullName,
+        account: r.loan.disbursementAccount,
+        collectionAccount: r.paymentIntent?.collectionAccountNo ?? r.loan.provider.collectionAccountNo,
+        channel: r.channel,
+        source: r.paymentSource,
+        externalReference: r.externalReference,
+        amount: toCents(r.amount),
+        principal: toCents(r.principalPortion),
+        interest: toCents(r.interestPortion),
+        fee: toCents(r.feePortion),
+        penalty: toCents(r.penaltyPortion),
+        tax: toCents(r.taxPortion),
+        excess: toCents(r.excessPortion),
+        status: r.status,
+        reversedAt: r.reversedAt,
+        reversalReason: r.reversalReason,
+      })),
+    };
+  }
+
+  async disbursementReport(
+    scope: ReportScope,
+    filter: DisbursementReportFilter,
+    sort: ReportSort<DisbursementSort>,
+    page: ReportPaging,
+  ): Promise<ReportPage<DisbursementReportRow, DisbursementReportTotals>> {
+    // A paid-out loan belongs to the day it was paid out; one that was not, to the day it was first asked for.
+    const when: Prisma.LoanWhereInput = {
+      OR: [
+        { disbursementDate: period(filter.from, filter.to) },
+        {
+          disbursementDate: null,
+          disbursements: { some: { attemptNo: 1, createdAt: instants(filter.from, filter.to) } },
+        },
+      ],
+    };
+    const base = and<Prisma.LoanWhereInput>(when, scoped(scope), loanSearch(filter));
+    const where = and<Prisma.LoanWhereInput>(
+      base,
+      filter.outcome ? { status: { in: [...outcomeStatuses(filter.outcome)] } } : null,
+    );
+    const [loans, total, groups] = await Promise.all([
+      this.db.loan.findMany({
+        where,
+        select: {
+          id: true,
+          loanNumber: true,
+          status: true,
+          disbursementAccount: true,
+          disbursementDate: true,
+          maturityDate: true,
+          principalAmount: true,
+          createdAt: true,
+          borrowerId: true,
+          provider: { select: { name: true, fundingAccountNo: true } },
+          product: { select: { name: true } },
+          borrower: { select: { fullName: true, phoneNumber: true } },
+          disbursements: {
+            select: {
+              attemptNo: true,
+              status: true,
+              creditAccount: true,
+              amount: true,
+              cbsReference: true,
+              httpStatus: true,
+              errorMessage: true,
+              returnReference: true,
+              returnedAt: true,
+              createdAt: true,
+              completedAt: true,
+            },
+            orderBy: { attemptNo: 'asc' },
+          },
+        },
+        orderBy: disbursementOrder(sort),
+        skip: page.skip,
+        take: page.take,
+      }),
+      this.db.loan.count({ where }),
+      this.db.loan.groupBy({ by: ['status'], where, _count: { _all: true }, _sum: { principalAmount: true } }),
+    ]);
+
+    const byOutcome = Object.fromEntries(PAYOUT_OUTCOMES.map((o) => [o, { loans: 0, principal: 0 }])) as Record<
+      PayoutOutcome,
+      { loans: number; principal: number }
+    >;
+    for (const g of groups) {
+      const cell = byOutcome[payoutOutcome(g.status)];
+      cell.loans += g._count._all;
+      cell.principal += toCents(g._sum.principalAmount);
+    }
+    const credited = await this.creditedFor(where);
+    return {
+      total,
+      totals: {
+        loans: total,
+        principal: PAYOUT_OUTCOMES.reduce((sum, o) => sum + byOutcome[o].principal, 0),
+        credited,
+        byOutcome,
+      },
+      rows: loans.map((l) => {
+        const attempts = l.disbursements;
+        const last = attempts.at(-1);
+        const succeeded = attempts.find((a) => a.status === 'SUCCEEDED');
+        return {
+          loanId: l.id,
+          loanNumber: l.loanNumber,
+          loanStatus: l.status,
+          outcome: payoutOutcome(l.status),
+          provider: l.provider.name,
+          product: l.product.name,
+          borrowerId: l.borrowerId,
+          borrowerPhone: l.borrower.phoneNumber,
+          borrowerName: l.borrower.fullName,
+          debitAccount: l.provider.fundingAccountNo,
+          creditAccount: last?.creditAccount ?? l.disbursementAccount,
+          requestedAt: attempts[0]?.createdAt ?? l.createdAt,
+          completedAt: last?.completedAt ?? null,
+          disbursementDay: dayOrNull(l.disbursementDate),
+          maturityDay: dayOrNull(l.maturityDate),
+          attempts: attempts.length,
+          status: last?.status ?? null,
+          principal: toCents(l.principalAmount),
+          credited: succeeded ? toCents(succeeded.amount) : 0,
+          cbsReference: succeeded?.cbsReference ?? last?.cbsReference ?? null,
+          httpStatus: last?.httpStatus ?? null,
+          error: last?.errorMessage ?? null,
+          returnReference: last?.returnReference ?? null,
+          returnedAt: last?.returnedAt ?? null,
+        };
+      }),
+    };
+  }
+
+  /** What core banking confirmed it credited for the loans (a returned payout counts nothing). */
+  private async creditedFor(loans: Prisma.LoanWhereInput): Promise<number> {
+    const sum = await this.db.disbursementAttempt.aggregate({
+      where: { status: 'SUCCEEDED', loan: loans },
+      _sum: { amount: true },
     });
-    return attempts.map((a) => ({
-      id: a.id,
-      loanId: a.loanId,
-      requestedAt: a.createdAt,
-      completedAt: a.completedAt,
-      loanNumber: a.loan.loanNumber,
-      provider: a.loan.provider.name,
-      product: a.loan.product.name,
-      borrowerPhone: a.loan.borrower.phoneNumber,
-      borrowerName: a.loan.borrower.fullName,
-      account: a.creditAccount,
-      amount: toCents(a.amount),
-      status: a.status,
-      loanStatus: a.loan.status,
-      cbsReference: a.cbsReference,
-      httpStatus: a.httpStatus,
-      error: a.errorMessage,
+    return toCents(sum._sum.amount);
+  }
+
+  async principalMovements(scope: ReportScope, to: Day): Promise<PrincipalMovement[]> {
+    const accounts = await this.db.ledgerAccount.findMany({
+      where: { systemKey: 'LOANS_RECEIVABLE', ...ofProvider(scope) },
+      select: { id: true, providerId: true },
+    });
+    if (accounts.length === 0) return [];
+    const providerOf = new Map(accounts.map((a) => [a.id, a.providerId]));
+    const groups = await this.db.ledgerLine.groupBy({
+      by: ['accountId', 'loanId', 'businessDate'],
+      where: {
+        accountId: { in: accounts.map((a) => a.id) },
+        businessDate: { lte: dateFromDay(to) },
+        ...(scope.branches ? { journal: { loan: recordsIn({ branches: scope.branches }) } } : {}),
+      },
+      _sum: { debit: true, credit: true },
+    });
+    return groups.map((g) => ({
+      providerId: providerOf.get(g.accountId) ?? '',
+      loanId: g.loanId,
+      day: dayFromDate(g.businessDate),
+      amount: toCents(g._sum.debit) - toCents(g._sum.credit),
     }));
   }
 
-  async receipts(from: Day, to: Day, scope: ReportScope): Promise<ReceiptReportRow[]> {
-    const rows = await this.db.repayment.findMany({
-      where: { valueDate: period(from, to), ...loanScoped(scope) },
-      include: {
-        loan: {
-          select: {
-            loanNumber: true,
-            provider: { select: { name: true } },
-            borrower: { select: { phoneNumber: true, fullName: true } },
-          },
-        },
-      },
-      orderBy: [{ valueDate: 'asc' }, { receivedAt: 'asc' }],
-      take: 50_000,
+  async firstDisbursementDay(scope: ReportScope): Promise<Day | null> {
+    const first = await this.db.loan.aggregate({
+      where: { ...DISBURSED, ...scoped(scope) },
+      _min: { disbursementDate: true },
     });
-    return rows.map((r) => ({
-      receiptNo: r.receiptNo,
-      valueDay: dayFromDate(r.valueDate),
-      receivedAt: r.receivedAt,
-      loanNumber: r.loan.loanNumber,
-      provider: r.loan.provider.name,
-      borrowerPhone: r.loan.borrower.phoneNumber,
-      borrowerName: r.loan.borrower.fullName,
-      channel: r.channel,
-      externalReference: r.externalReference,
-      amount: toCents(r.amount),
-      principal: toCents(r.principalPortion),
-      interest: toCents(r.interestPortion),
-      fee: toCents(r.feePortion),
-      penalty: toCents(r.penaltyPortion),
-      tax: toCents(r.taxPortion),
-      excess: toCents(r.excessPortion),
-      status: r.status,
-      reversedAt: r.reversedAt,
-      reversalReason: r.reversalReason,
-    }));
+    return dayOrNull(first._min.disbursementDate);
   }
 
   async regulatoryLoans(
@@ -293,15 +730,12 @@ export class PrismaReportQueries implements ReportQueries {
     search: { q: string | null; phone: string | null },
     page: { skip?: number; take?: number },
   ): Promise<{ loans: RegulatoryLoan[]; total: number }> {
-    const where: Prisma.LoanWhereInput = { ...DISBURSED, disbursementDate: period(from, to), ...scoped(scope) };
-    if (search.q) {
-      where.OR = [
-        { loanNumber: { contains: search.q } },
-        { disbursementAccount: { contains: search.q } },
-        { borrower: { phoneNumber: { contains: search.phone || search.q } } },
-        { borrower: { fullName: { contains: search.q } } },
-      ];
-    }
+    const where = and<Prisma.LoanWhereInput>(
+      DISBURSED,
+      { disbursementDate: period(from, to) },
+      scoped(scope),
+      loanSearch(search),
+    );
     const [loans, total] = await Promise.all([
       this.db.loan.findMany({
         where,
@@ -428,41 +862,6 @@ export class PrismaReportQueries implements ReportQueries {
   async loanStatusCounts(scope: ReportScope) {
     const groups = await this.db.loan.groupBy({ by: ['status'], where: scoped(scope), _count: { _all: true } });
     return new Map(groups.map((g) => [g.status, g._count._all]));
-  }
-
-  async loanBook(scope: ReportScope): Promise<LoanBookRow[]> {
-    const loans = await this.db.loan.findMany({
-      where: scoped(scope),
-      include: {
-        provider: { select: { name: true } },
-        product: { select: { name: true } },
-        borrower: { select: { phoneNumber: true, fullName: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 50_000,
-    });
-    return loans.map((l) => ({
-      loanNumber: l.loanNumber,
-      status: l.status,
-      provider: l.provider.name,
-      product: l.product.name,
-      borrowerPhone: l.borrower.phoneNumber,
-      borrowerName: l.borrower.fullName,
-      principalAmount: toCents(l.principalAmount),
-      disbursementDay: dayOrNull(l.disbursementDate),
-      maturityDay: dayOrNull(l.maturityDate),
-      principal: toCents(l.principalOutstanding),
-      interest: toCents(l.interestOutstanding),
-      fee: toCents(l.feeOutstanding),
-      penalty: toCents(l.penaltyOutstanding),
-      tax: toCents(l.taxOutstanding),
-      credit: toCents(l.creditBalance),
-      daysPastDue: l.daysPastDue,
-      interestAccrued: toCents(l.interestAccrued),
-      principalPaid: toCents(l.principalPaid),
-      writtenOff: toCents(l.writtenOff),
-      accruedThroughDay: dayOrNull(l.accruedThrough),
-    }));
   }
 
   async dashboardCounts(scope: ReportScope, documentReviewer: string | null): Promise<DashboardCounts> {

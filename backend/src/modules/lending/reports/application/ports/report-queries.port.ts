@@ -1,6 +1,8 @@
 import type { Day } from '#modules/lending/domain/business-date.js';
 import type { Cents } from '#modules/lending/domain/money.js';
 import type { StaffScope } from '#modules/lending/kernel/application/staff-access.js';
+import type { LoanStanding } from '#modules/lending/reports/domain/book-figures.js';
+import type { PrincipalMovement } from '#modules/lending/reports/domain/principal-series.js';
 import type {
   ActiveLoanRow,
   Allocation,
@@ -9,65 +11,148 @@ import type {
   RegulatoryLoan,
   ReportProvider,
 } from '#modules/lending/reports/domain/report-figures.js';
+import type { LoanReportRecord, PayoutOutcome } from '#modules/lending/reports/domain/report-rows.js';
+
+export type { LoanReportRecord, PayoutOutcome };
 
 /** One provider, or every one; the borrowers of some branches, or of every one. */
 export type ReportScope = StaffScope;
 
-export interface DisbursementReportRow {
-  id: string;
-  loanId: string;
-  requestedAt: Date;
-  completedAt: Date | null;
-  loanNumber: string;
-  provider: string;
-  product: string;
-  borrowerPhone: string;
-  borrowerName: string | null;
-  account: string;
-  amount: Cents;
-  status: string;
-  loanStatus: string;
-  cbsReference: string | null;
-  httpStatus: number | null;
-  error: string | null;
+export type SortDir = 'asc' | 'desc';
+
+/** A column to order a report by; every report adds its own tiebreaker, so pages never overlap. */
+export interface ReportSort<F extends string = string> {
+  field: F;
+  dir: SortDir;
 }
 
-export interface ReceiptReportRow extends Allocation {
-  receiptNo: string;
-  valueDay: Day;
-  receivedAt: Date;
-  loanNumber: string;
-  provider: string;
-  borrowerPhone: string;
-  borrowerName: string | null;
-  channel: string;
-  externalReference: string | null;
-  status: string;
-  reversedAt: Date | null;
-  reversalReason: string | null;
+/** A slice of a report: `take` rows after `skip`. */
+export interface ReportPaging {
+  skip: number;
+  take: number;
 }
 
-export interface LoanBookRow {
-  loanNumber: string;
-  status: string;
-  provider: string;
-  product: string;
-  borrowerPhone: string;
-  borrowerName: string | null;
+/** The report's search, and the same text read as a phone number ('' when it is not one). */
+export interface ReportSearch {
+  q: string | null;
+  phone: string | null;
+}
+
+export const LOAN_SORTS = ['disbursed', 'maturity', 'principal', 'outstanding', 'dpd', 'loan', 'provider', 'borrower'] as const;
+export const REPAYMENT_SORTS = ['date', 'amount', 'loan', 'receipt'] as const;
+export const DISBURSEMENT_SORTS = ['date', 'principal', 'loan', 'provider'] as const;
+
+/** The loan report's figures over every loan it lists, not only one page. */
+export interface LoanReportTotals {
+  loans: number;
   principalAmount: Cents;
-  disbursementDay: Day | null;
-  maturityDay: Day | null;
   principal: Cents;
   interest: Cents;
   fee: Cents;
   penalty: Cents;
   tax: Cents;
   credit: Cents;
-  daysPastDue: number;
-  interestAccrued: Cents;
-  principalPaid: Cents;
-  writtenOff: Cents;
-  accruedThroughDay: Day | null;
+}
+
+export interface LoanReportFilter extends ReportSearch {
+  /** Disbursement dates. */
+  from: Day;
+  to: Day;
+  standing: LoanStanding | null;
+}
+
+export interface RepaymentReportRow extends Allocation {
+  id: string;
+  receiptNo: string;
+  valueDay: Day;
+  receivedAt: Date;
+  loanId: string;
+  loanNumber: string;
+  loanStatus: string;
+  maturityDay: Day | null;
+  provider: string;
+  product: string;
+  borrowerId: string;
+  borrowerPhone: string;
+  borrowerName: string | null;
+  /** The borrower's account the loan was paid to. */
+  account: string;
+  /** The account the money was collected into: the one the payment was requested into, else the provider's. */
+  collectionAccount: string | null;
+  channel: string;
+  /** Manual receipts: cash, bank transfer, cheque or other. */
+  source: string | null;
+  externalReference: string | null;
+  status: string;
+  reversedAt: Date | null;
+  reversalReason: string | null;
+}
+
+export interface RepaymentReportFilter extends ReportSearch {
+  /** Value dates. */
+  from: Day;
+  to: Day;
+  channel: string | null;
+  status: 'POSTED' | 'REVERSED' | null;
+}
+
+/** Receipts posted, and receipts reversed since, among those the report lists. */
+export interface RepaymentReportTotals extends Allocation {
+  receipts: number;
+  reversed: { receipts: number; amount: Cents };
+}
+
+/** One loan's payout: its last attempt, and how many it took. */
+export interface DisbursementReportRow {
+  loanId: string;
+  loanNumber: string;
+  loanStatus: string;
+  outcome: PayoutOutcome;
+  provider: string;
+  product: string;
+  borrowerId: string;
+  borrowerPhone: string;
+  borrowerName: string | null;
+  /** The provider's funding account the payout is debited from. */
+  debitAccount: string | null;
+  creditAccount: string;
+  /** When the first attempt was made. */
+  requestedAt: Date | null;
+  completedAt: Date | null;
+  disbursementDay: Day | null;
+  maturityDay: Day | null;
+  attempts: number;
+  /** The last attempt's status. */
+  status: string | null;
+  principal: Cents;
+  /** What core banking confirmed it credited (0 until it does, and for a payout it returned). */
+  credited: Cents;
+  cbsReference: string | null;
+  httpStatus: number | null;
+  error: string | null;
+  returnReference: string | null;
+  returnedAt: Date | null;
+}
+
+export interface DisbursementReportFilter extends ReportSearch {
+  /** Disbursement dates of loans paid out; the first request of the others. */
+  from: Day;
+  to: Day;
+  outcome: PayoutOutcome | null;
+}
+
+export interface DisbursementReportTotals {
+  loans: number;
+  principal: Cents;
+  credited: Cents;
+  /** Loans and principal per payout outcome. */
+  byOutcome: Record<PayoutOutcome, { loans: number; principal: Cents }>;
+}
+
+export interface ReportPage<R, T> {
+  rows: R[];
+  total: number;
+  totals: T;
 }
 
 export interface DashboardCounts {
@@ -106,9 +191,31 @@ export interface ReportQueries {
     to: Day,
     providerId: string,
   ): Promise<{ interest: Cents; fee: Cents; penalty: Cents; writeOffs: Cents; taxCharged: Cents }>;
-  disbursementAttempts(from: Day, to: Day, scope: ReportScope): Promise<DisbursementReportRow[]>;
-  /** Every receipt in the period, posted or reversed. */
-  receipts(from: Day, to: Day, scope: ReportScope): Promise<ReceiptReportRow[]>;
+  /** Loans disbursed in the period (not returned by the bank), a page of them, and figures over all of them. */
+  loanReport(
+    scope: ReportScope,
+    filter: LoanReportFilter,
+    sort: ReportSort<(typeof LOAN_SORTS)[number]>,
+    page: ReportPaging,
+  ): Promise<ReportPage<LoanReportRecord, LoanReportTotals>>;
+  /** Receipts with a value date in the period, posted or reversed. */
+  repaymentReport(
+    scope: ReportScope,
+    filter: RepaymentReportFilter,
+    sort: ReportSort<(typeof REPAYMENT_SORTS)[number]>,
+    page: ReportPaging,
+  ): Promise<ReportPage<RepaymentReportRow, RepaymentReportTotals>>;
+  /** Loans paid out in the period, and loans whose payout was first asked for in it and has not been paid. */
+  disbursementReport(
+    scope: ReportScope,
+    filter: DisbursementReportFilter,
+    sort: ReportSort<(typeof DISBURSEMENT_SORTS)[number]>,
+    page: ReportPaging,
+  ): Promise<ReportPage<DisbursementReportRow, DisbursementReportTotals>>;
+  /** Net movements on the loans' principal (Loans receivable) per loan and business date, up to `to`. */
+  principalMovements(scope: ReportScope, to: Day): Promise<PrincipalMovement[]>;
+  /** The first disbursement date in scope; null before the first loan. */
+  firstDisbursementDay(scope: ReportScope): Promise<Day | null>;
   regulatoryLoans(
     from: Day,
     to: Day,
@@ -132,7 +239,6 @@ export interface ReportQueries {
     scope: ReportScope,
   ): Promise<Array<{ productId: string; status: string; loans: number; amount: Cents }>>;
   loanStatusCounts(scope: ReportScope): Promise<Map<string, number>>;
-  loanBook(scope: ReportScope): Promise<LoanBookRow[]>;
   dashboardCounts(scope: ReportScope, documentReviewer: string | null): Promise<DashboardCounts>;
 }
 

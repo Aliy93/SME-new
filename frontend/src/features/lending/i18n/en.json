@@ -1089,8 +1089,12 @@
     },
     "reports": {
       "title": "Reports",
-      "description": "Management, regulatory and accounting reports. Balances are current to the last accrual run; every export is recorded in the audit trail.",
+      "description": "Management, regulatory and accounting reports for the period, provider and branch you choose. Balances are current to the last accrual run; every export is recorded in the audit trail.",
       "total": "Total",
+      "totalLoans": "Total · {count} loans",
+      "totalReceipts": "Total posted · {count} receipts",
+      "balancesAsOf": "Balances are current to {date}, the last accrual run.",
+      "snapshot": "The book today: the period does not change this report.",
       "parts": {
         "principal": "Principal",
         "interest": "Interest",
@@ -1101,81 +1105,151 @@
       },
       "tabs": {
         "overview": "Overview",
-        "portfolio": "Portfolio",
-        "aging": "Aging & classification",
-        "collections": "Collections",
-        "income": "Income",
-        "disbursements": "Disbursements",
-        "funds": "Fund utilization",
-        "products": "Products",
-        "regulatory": "NBE loan register"
-      },
-      "exports": {
-        "portfolio": "Export",
-        "classification": "Export classification",
-        "aging": "Export DPD buckets",
-        "borrower-aging": "Export borrowers",
-        "collections": "Export daily totals",
-        "receipts": "Export receipts",
-        "income": "Export",
-        "disbursements": "Export",
-        "fund-utilization": "Export",
-        "regulatory": "Export register"
-      },
-      "cols": {
-        "provider": "Provider",
-        "activeLoans": "Active loans",
-        "outstanding": "Outstanding",
-        "overdue": "Overdue principal",
-        "nplBorrowers": "NPL borrowers",
-        "cash": "Fund cash",
-        "accruedThrough": "Accrued through",
-        "borrower": "Borrower",
         "loans": "Loans",
-        "loan": "Loan",
-        "dpd": "Days past due",
-        "class": "Classification",
-        "date": "Date",
-        "receipts": "Receipts",
-        "amount": "Amount",
-        "requested": "Requested",
-        "product": "Product",
-        "status": "Status",
-        "loanStatus": "Loan",
-        "detail": "Reference / detail"
+        "disbursements": "Disbursements",
+        "repayments": "Repayments",
+        "collections": "Collections",
+        "funds": "Fund utilization",
+        "aging": "Aging & classification",
+        "regulatory": "NBE report",
+        "portfolio": "Portfolio",
+        "income": "Income",
+        "products": "Products"
       },
-      "classes": {
-        "PASS": "Pass",
-        "SPECIAL_MENTION": "Special mention",
-        "SUBSTANDARD": "Substandard",
-        "DOUBTFUL": "Doubtful",
-        "LOSS": "Loss"
+      "period": {
+        "label": "Period",
+        "today": "Today",
+        "week": "This week",
+        "month": "This month",
+        "lastMonth": "Last month",
+        "pickMonth": "Choose a month",
+        "quarter": "This quarter",
+        "half": "This half-year",
+        "year": "This year",
+        "last30": "Last 30 days",
+        "all": "All time",
+        "custom": "Custom range",
+        "showing": "{from} – {to}",
+        "monthPicker": "Month"
+      },
+      "filters": {
+        "unit": "Branch or district",
+        "allUnits": "All branches",
+        "district": "District: {name}",
+        "search": "Name, phone, account, loan or receipt number"
+      },
+      "summary": {
+        "disbursed": "Disbursed",
+        "collected": "Collected",
+        "outstanding": "Outstanding today",
+        "overdue": "Overdue today",
+        "npl": "NPL (90+ days)",
+        "loans": "{count} loans",
+        "receipts": "{count} receipts",
+        "overdueHint": "{count} loans · PAR {par}",
+        "nplHint": "{count} loans · {ratio} of principal"
       },
       "overview": {
         "disbursed": "Disbursed",
         "collected": "Collected",
         "book": "Outstanding today",
-        "nplRatio": "NPL ratio",
         "loans": "{count} loans · {borrowers} borrowers",
         "receipts": "{count} receipts",
+        "ratio": "Collections vs disbursements",
+        "ratioHint": "Over 100%: older loans are repaying",
+        "borrowers": "Borrowers served",
+        "borrowersHint": "With a loan paid out in the period",
+        "average": "Average loan size",
+        "averageHint": "Disbursed ÷ loans",
+        "par": "Portfolio at risk",
+        "parHint": "Principal 1+ days past due ÷ principal outstanding",
         "trend": "Lent and received",
-        "collectedSplit": "What was collected"
+        "daily": "Daily totals",
+        "monthly": "Monthly totals",
+        "period": "Period",
+        "showTable": "Table",
+        "showChart": "Chart",
+        "classification": "Aging distribution",
+        "classificationHelp": "Outstanding today by National Bank class · NPL ratio {ratio}",
+        "share": "Share",
+        "income": "Collected income",
+        "incomeHelp": "The period’s receipts, as they were applied",
+        "totalIncome": "Total income",
+        "taxCollected": "Tax collected",
+        "principalRecovered": "Principal recovered",
+        "overpaid": "Overpayments received"
+      },
+      "standing": {
+        "label": "Standing",
+        "all": "Every standing",
+        "CURRENT": "Current",
+        "OVERDUE": "Overdue",
+        "NPL": "Non-performing",
+        "PAID_OFF": "Paid off",
+        "WRITTEN_OFF": "Written off"
+      },
+      "outcome": {
+        "label": "Payout",
+        "all": "Every payout",
+        "PAID_OUT": "Paid out",
+        "FAILED": "Failed",
+        "AWAITING": "Awaiting the bank",
+        "RETURNED": "Returned by the bank"
+      },
+      "loans": {
+        "none": "No loan was paid out in this period.",
+        "noneMatch": "No loan of this period matches."
+      },
+      "disbursements": {
+        "requested": "Asked {at}",
+        "debit": "Debit account",
+        "credit": "Customer account",
+        "credited": "Credited by the bank",
+        "difference": "Difference",
+        "lastAttempt": "Last attempt",
+        "attempts": "{count} attempts",
+        "none": "No payout in this period.",
+        "help": "One row a loan: paid out in the period, or asked for in it and not paid. Credited is what core banking confirmed; the difference is what has not reached the borrower."
+      },
+      "repayments": {
+        "collectedInto": "Collected into",
+        "receipt": "Receipt",
+        "none": "No receipt in this period.",
+        "allChannels": "Every channel",
+        "allStatuses": "Posted and reversed",
+        "channels": {
+          "SUPERAPP": "Wallet",
+          "MANUAL": "Recorded by staff",
+          "TEST": "Test",
+          "CASH": "Cash at a branch",
+          "BANK_TRANSFER": "Bank transfer",
+          "CHEQUE": "Cheque",
+          "OTHER": "Another channel"
+        },
+        "statuses": {
+          "POSTED": "Posted",
+          "REVERSED": "Reversed"
+        },
+        "help": "Every receipt with a value date in the period, split as it was applied. The totals count posted receipts.",
+        "reversedNote": "{count} reversed receipts ({amount}) are listed but not counted."
+      },
+      "collections": {
+        "channel": "{channel}: {receipts} receipts, {amount}",
+        "none": "No receipts in this period.",
+        "outstanding": "Principal outstanding",
+        "outstandingLoans": "Loans outstanding",
+        "outstandingHelp": "Principal outstanding and loans outstanding are as at the end of each day, from the ledger."
       },
       "aging": {
         "classification": "Asset classification (NBE)",
-        "classificationHelp": "Every active loan by days past due: count · principal.",
+        "classificationHelp": "Every active loan by days past due: count · outstanding.",
         "buckets": "Days past due",
         "borrowers": "Borrowers by worst arrears",
-        "search": "Name, phone, loan or account",
         "pastDue": "Past due",
         "nonePastDue": "No borrower is past due.",
         "noneInClass": "No borrowers in this class.",
         "nplRatio": "NPL ratio",
-        "footnote": "a borrower is classified by their most overdue loan."
-      },
-      "collections": {
-        "channel": "{channel}: {receipts} receipts, {amount}",
-        "none": "No receipts in this period."
+        "footnote": "A borrower is classified by their most overdue loan."
       },
       "income": {
         "interestEarned": "Interest earned",
@@ -1206,11 +1280,81 @@
         "writtenOff": "Written off"
       },
       "regulatory": {
-        "help": "Every loan disbursed in the period, in the National Bank register shape.",
-        "search": "Loan, phone, name or account",
+        "help": "Every loan disbursed in the period. The export follows the National Bank’s template column for column, ready to submit; what the platform does not keep (gender, zone, woreda, kebele, house number) is left blank.",
         "approved": "Approved",
         "cycle": "Loan cycle",
-        "region": "Region"
+        "region": "Region",
+        "facilities": {
+          "PERSONAL": "Personal loan",
+          "WORKING_CAPITAL": "Working capital",
+          "BNPL": "Buy now pay later",
+          "REVOLVING": "Revolving credit",
+          "MSME": "MSME loan",
+          "OTHER": "Other"
+        }
+      },
+      "cols": {
+        "provider": "Provider",
+        "activeLoans": "Active loans",
+        "outstanding": "Outstanding",
+        "overdue": "Overdue principal",
+        "nplBorrowers": "NPL borrowers",
+        "cash": "Fund cash",
+        "accruedThrough": "Accrued through",
+        "borrower": "Borrower",
+        "loans": "Loans",
+        "loan": "Loan",
+        "dpd": "Days past due",
+        "class": "Classification",
+        "date": "Date",
+        "receipts": "Receipts",
+        "amount": "Amount",
+        "product": "Product",
+        "status": "Status",
+        "detail": "Reference / detail",
+        "account": "Account",
+        "disbursed": "Disbursed",
+        "maturity": "Maturity",
+        "principalAmount": "Principal",
+        "principalOutstanding": "Principal outstanding",
+        "totalOutstanding": "Total outstanding"
+      },
+      "classes": {
+        "PASS": "Pass",
+        "SPECIAL_MENTION": "Special Mention",
+        "SUBSTANDARD": "Substandard",
+        "DOUBTFUL": "Doubtful",
+        "LOSS": "Loss"
+      },
+      "exports": {
+        "button": "Export",
+        "regulatory": "Export NBE return"
+      },
+      "workbook": {
+        "open": "Excel workbook",
+        "title": "Export reports to one workbook",
+        "description": "Each report becomes a sheet. The period, provider, branch and search on screen apply to all of them; a tab’s own filters and order go with its own Export.",
+        "selectAll": "Select all",
+        "clear": "Clear",
+        "thisTab": "This tab only",
+        "export": "Export {count} reports",
+        "done": "The workbook is downloaded.",
+        "everyBranchOnly": "Income and fund utilization cover every branch: staff of every branch add them with no branch chosen."
+      },
+      "sheets": {
+        "summary": "Summary",
+        "loans": "Loans",
+        "disbursements": "Disbursements",
+        "repayments": "Repayments",
+        "collections": "Collections",
+        "fund-utilization": "Fund utilization",
+        "classification": "NBE classification",
+        "aging": "Days past due",
+        "borrower-aging": "Borrower aging",
+        "regulatory": "NBE loan return",
+        "portfolio": "Portfolio",
+        "income": "Income",
+        "products": "Products"
       }
     },
     "dashboard": {

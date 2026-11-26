@@ -51,6 +51,8 @@ export interface DataTableColumn<T> {
   hideable?: boolean;
   /** Columns-menu label when `header` is not plain text. */
   menuLabel?: string;
+  /** Totals row under the rows (e.g. a report's figures over every page); shown when any column has one. */
+  footer?: ReactNode;
 }
 
 export interface DataTableSelection<T> {
@@ -311,6 +313,27 @@ export function DataTable<T>(props: Readonly<DataTableProps<T>>) {
               renderRows={renderRows}
             />
           </tbody>
+          {!loading && !error && data.length > 0 && columns.some((c) => c.footer !== undefined) ? (
+            <tfoot className="border-t-2 border-border bg-muted/60 font-semibold">
+              <tr>
+                {selection ? <td /> : null}
+                {expansion ? <td /> : null}
+                {columns.map((col) => (
+                  <td
+                    key={col.id}
+                    className={cn(
+                      'px-3 py-2.5 text-sm',
+                      alignClass[col.align ?? 'start'],
+                      col.hideOnMobile && 'hidden md:table-cell',
+                    )}
+                  >
+                    {col.footer}
+                  </td>
+                ))}
+                {rowActions ? <td /> : null}
+              </tr>
+            </tfoot>
+          ) : null}
         </table>
       </div>
 

@@ -2,6 +2,8 @@ import { dayToIso, type Day } from '#modules/lending/domain/business-date.js';
 import type { Cents } from '#modules/lending/domain/money.js';
 import { parseTerms, type LoanTerms } from '#modules/lending/domain/terms.js';
 import { parseJson } from '#modules/lending/domain/validation.js';
+import { facilityType, type FacilityType } from './nbe-return.js';
+import { positionKey, type PrincipalPosition } from './principal-series.js';
 import {
   classifyNbe,
   describeInterest,
@@ -208,18 +210,46 @@ export function aging(loans: readonly ActiveLoanRow[]): AgingRow[] {
 
 export interface CollectionsRow extends Allocation {
   date: string;
+  providerId: string;
+  providerName: string;
+  receipts: number;
+  /** Principal still owed at the end of the day, read from the ledger. */
+  outstandingPrincipal: Cents;
+  /** Loans still owing principal at the end of the day. */
+  outstandingLoans: number;
+}
+
+export interface CollectionsTotal extends Allocation {
   receipts: number;
 }
 
-export function collections(days: readonly CollectedDay[]): { rows: CollectionsRow[]; total: CollectionsRow } {
-  const rows = [...days]
-    .sort((a, b) => a.day - b.day)
-    .map(({ day, ...rest }) => ({ ...rest, date: dayToIso(day) }));
-  const total: CollectionsRow = { date: 'Total', receipts: 0, ...emptyAllocation() };
-  for (const r of rows) {
-    total.receipts += r.receipts;
-    addAllocation(total, r);
+/**
+ * Receipts per provider and value date, latest day first, each next to the
+ * principal the provider's loans still owed at the end of that day. The total
+ * adds up the money received; balances are as of a day, so they are not added.
+ */
+export function collections(
+  perProvider: ReadonlyArray<{ provider: { id: string; name: string }; days: readonly CollectedDay[] }>,
+  positions: ReadonlyMap<string, PrincipalPosition>,
+): { rows: CollectionsRow[]; total: CollectionsTotal } {
+  const rows: CollectionsRow[] = [];
+  const total: CollectionsTotal = { receipts: 0, ...emptyAllocation() };
+  for (const { provider, days } of perProvider) {
+    for (const { day, ...received } of days) {
+      const position = positions.get(positionKey(provider.id, day));
+      rows.push({
+        ...received,
+        date: dayToIso(day),
+        providerId: provider.id,
+        providerName: provider.name,
+        outstandingPrincipal: position?.principal ?? 0,
+        outstandingLoans: position?.loans ?? 0,
+      });
+      total.receipts += received.receipts;
+      addAllocation(total, received);
+    }
   }
+  rows.sort((a, b) => b.date.localeCompare(a.date) || a.providerName.localeCompare(b.providerName));
   return { rows, total };
 }
 
@@ -277,6 +307,25 @@ export interface OverviewReport {
   trend: TrendPoint[];
 }
 
+/** Money lent and money received in the period. */
+export function movementTotals(
+  disbursed: readonly DisbursedDay[],
+  borrowers: number,
+  collected: readonly CollectedDay[],
+): Pick<OverviewReport, 'disbursed' | 'collected'> {
+  const lent = { amount: 0, loans: 0, borrowers };
+  for (const d of disbursed) {
+    lent.amount += d.amount;
+    lent.loans += d.loans;
+  }
+  const received = { receipts: 0, ...emptyAllocation() };
+  for (const c of collected) {
+    received.receipts += c.receipts;
+    addAllocation(received, c);
+  }
+  return { disbursed: lent, collected: received };
+}
+
 /** What moved in the period: money lent and money received, with a trend. */
 export function overview(
   from: Day,
@@ -289,26 +338,28 @@ export function overview(
   const series = new Map(
     trendKeys(from, to, granularity).map((period) => [period, { period, disbursed: 0, collected: 0 }]),
   );
-  const totals = { amount: 0, loans: 0 };
   for (const d of disbursed) {
-    totals.amount += d.amount;
-    totals.loans += d.loans;
     const point = series.get(trendKey(d.day, granularity));
     if (point) point.disbursed += d.amount;
   }
-  const received = { receipts: 0, ...emptyAllocation() };
   for (const c of collected) {
-    received.receipts += c.receipts;
-    addAllocation(received, c);
     const point = series.get(trendKey(c.day, granularity));
     if (point) point.collected += c.amount;
   }
   return {
-    disbursed: { ...totals, borrowers },
-    collected: received,
+    ...movementTotals(disbursed, borrowers, collected),
     granularity,
     trend: [...series.values()],
   };
+}
+
+/** The oldest day any of the loans is accrued through: balances are current to it. */
+export function accruedThrough(loans: readonly ActiveLoanRow[]): string | null {
+  let oldest: Day | null = null;
+  for (const loan of loans) {
+    if (loan.accruedThrough !== null) oldest = oldest === null ? loan.accruedThrough : Math.min(oldest, loan.accruedThrough);
+  }
+  return oldest === null ? null : dayToIso(oldest);
 }
 
 // ── NBE classification ──────────────────────────────────────────────────────
@@ -684,6 +735,8 @@ export interface RegulatoryRow {
   status: string;
   provider: string;
   product: string;
+  /** The facility type the National Bank's return reports the loan under. */
+  facility: FacilityType;
   firstName: string;
   middleName: string;
   lastName: string;
@@ -748,6 +801,7 @@ export function regulatoryRow(
     status: loan.status,
     provider: loan.providerName,
     product: loan.productName,
+    facility: facilityType(loan.productName),
     firstName,
     middleName,
     lastName,

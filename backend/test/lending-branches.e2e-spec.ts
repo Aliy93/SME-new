@@ -423,7 +423,7 @@ describe('reports and exports', () => {
     expect(await home(officer)).toMatchObject({ totals: { loans: 1, available: null }, fund: null, canSeeAccounting: false });
   });
 
-  it.each(['loans', 'receipts', 'disbursements', 'regulatory', 'borrower-aging', 'portfolio', 'aging', 'classification', 'collections'])(
+  it.each(['loans', 'repayments', 'disbursements', 'regulatory', 'borrower-aging', 'portfolio', 'aging', 'classification', 'collections', 'summary', 'products'])(
     'export %s, as CSV and Excel, with nothing of another branch',
     async (report) => {
       for (const format of ['csv', 'xlsx']) {
@@ -438,7 +438,7 @@ describe('reports and exports', () => {
         expect(mentions(own, piassa), path).toEqual([]);
         expect(mentions(own, bahirDar), path).toEqual([]);
         expect(mentions(district, bahirDar), path).toEqual([]);
-        if (['loans', 'receipts', 'disbursements', 'regulatory'].includes(report)) {
+        if (['loans', 'repayments', 'disbursements', 'regulatory'].includes(report)) {
           expect(mentions(all, bahirDar).length, path).toBeGreaterThan(0);
           expect(mentions(own, bole).length, path).toBeGreaterThan(0);
           expect(mentions(district, piassa).length, path).toBeGreaterThan(0);
@@ -446,6 +446,38 @@ describe('reports and exports', () => {
       }
     },
   );
+
+  it('narrow to one branch or district, never beyond the person’s own', async () => {
+    const loansOf = async (client: ApiClient, unit: string) => {
+      const reply = await client.get<{ rows: Array<{ loanNumber: string }> }>(
+        `${L}/reports/loans?providerId=${providerId}&from=${today}&to=${today}&unit=${unit}`,
+      );
+      expect(reply.status, JSON.stringify(reply.body.error)).toBe(200);
+      return reply.body.data.rows.map((r) => r.loanNumber).sort();
+    };
+    expect(await loansOf(admin, 'BRANCH:ADD02')).toEqual([piassa.loanNumber]);
+    expect(await loansOf(admin, 'DISTRICT:AA')).toEqual([bole.loanNumber, piassa.loanNumber].sort());
+    expect(await loansOf(manager, 'BRANCH:ADD01')).toEqual([bole.loanNumber]);
+    // Outside what they see: nothing, rather than the branch asked for.
+    expect(await loansOf(manager, 'BRANCH:BHD01')).toEqual([]);
+    expect(await loansOf(officer, 'DISTRICT:AA')).toEqual([bole.loanNumber]);
+
+    const options = async (client: ApiClient) =>
+      (await client.get<{ everyBranch: boolean; branches: Array<{ code: string }>; districts: Array<{ code: string }> }>(
+        `${L}/reports/options`,
+      )).body.data;
+    const mine = await options(manager);
+    expect(mine.everyBranch).toBe(false);
+    expect(mine.branches.map((b) => b.code)).toEqual(expect.arrayContaining(['ADD01', 'ADD02']));
+    expect(mine.branches.map((b) => b.code)).not.toContain('BHD01');
+    expect(mine.districts.map((d) => d.code)).toEqual(['AA']);
+    expect((await options(officer)).branches.map((b) => b.code)).toEqual(['ADD01']);
+    expect((await options(admin)).everyBranch).toBe(true);
+
+    expect((await admin.get(`${L}/reports/loans?unit=NOT-A-UNIT`)).status).toBe(400);
+    // What has no branch cannot be cut down to one.
+    expect((await admin.get(`${L}/reports/export?report=income&unit=BRANCH:ADD01`)).status).toBe(400);
+  });
 
   it.each(['income', 'fund-utilization'])('of %s, drawn from a provider’s accounts, are not for staff of some branches', async (report) => {
     const range = `providerId=${providerId}&from=${today}&to=${today}`;

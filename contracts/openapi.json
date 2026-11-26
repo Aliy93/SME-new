@@ -6654,84 +6654,283 @@
         ],
         "type": "object"
       },
-      "LendingDisbursementReportRow": {
+      "LendingDisbursementReport": {
         "additionalProperties": false,
         "properties": {
-          "account": {
-            "type": "string"
-          },
-          "amount": {
+          "page": {
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "type": "integer"
           },
-          "borrowerName": {
-            "nullable": true,
-            "type": "string"
-          },
-          "borrowerPhone": {
-            "type": "string"
-          },
-          "cbsReference": {
-            "nullable": true,
-            "type": "string"
-          },
-          "completedAt": {
-            "nullable": true,
-            "type": "string"
-          },
-          "error": {
-            "nullable": true,
-            "type": "string"
-          },
-          "httpStatus": {
+          "pageSize": {
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
-            "nullable": true,
             "type": "integer"
           },
-          "id": {
-            "type": "string"
+          "rows": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "attempts": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "borrowerId": {
+                  "type": "string"
+                },
+                "borrowerName": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "borrowerPhone": {
+                  "type": "string"
+                },
+                "cbsReference": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "completedAt": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "creditAccount": {
+                  "type": "string"
+                },
+                "credited": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "debitAccount": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "disbursementDate": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "error": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "httpStatus": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "nullable": true,
+                  "type": "integer"
+                },
+                "loanId": {
+                  "type": "string"
+                },
+                "loanNumber": {
+                  "type": "string"
+                },
+                "loanStatus": {
+                  "type": "string"
+                },
+                "maturityDate": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "outcome": {
+                  "enum": [
+                    "PAID_OUT",
+                    "FAILED",
+                    "AWAITING",
+                    "RETURNED"
+                  ],
+                  "type": "string"
+                },
+                "principal": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "product": {
+                  "type": "string"
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "requestedAt": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "returnedAt": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "returnReference": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "status": {
+                  "nullable": true,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "loanId",
+                "loanNumber",
+                "loanStatus",
+                "outcome",
+                "provider",
+                "product",
+                "borrowerId",
+                "borrowerPhone",
+                "borrowerName",
+                "debitAccount",
+                "creditAccount",
+                "requestedAt",
+                "completedAt",
+                "disbursementDate",
+                "maturityDate",
+                "attempts",
+                "status",
+                "principal",
+                "credited",
+                "cbsReference",
+                "httpStatus",
+                "error",
+                "returnReference",
+                "returnedAt"
+              ],
+              "type": "object"
+            },
+            "type": "array"
           },
-          "loanId": {
-            "type": "string"
+          "total": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
           },
-          "loanNumber": {
-            "type": "string"
-          },
-          "loanStatus": {
-            "type": "string"
-          },
-          "product": {
-            "type": "string"
-          },
-          "provider": {
-            "type": "string"
-          },
-          "requestedAt": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
+          "totals": {
+            "additionalProperties": false,
+            "properties": {
+              "byOutcome": {
+                "additionalProperties": false,
+                "properties": {
+                  "AWAITING": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "loans": {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      },
+                      "principal": {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "loans",
+                      "principal"
+                    ],
+                    "type": "object"
+                  },
+                  "FAILED": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "loans": {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      },
+                      "principal": {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "loans",
+                      "principal"
+                    ],
+                    "type": "object"
+                  },
+                  "PAID_OUT": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "loans": {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      },
+                      "principal": {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "loans",
+                      "principal"
+                    ],
+                    "type": "object"
+                  },
+                  "RETURNED": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "loans": {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      },
+                      "principal": {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "loans",
+                      "principal"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "PAID_OUT",
+                  "FAILED",
+                  "AWAITING",
+                  "RETURNED"
+                ],
+                "type": "object"
+              },
+              "credited": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "loans": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "principal": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "loans",
+              "principal",
+              "credited",
+              "byOutcome"
+            ],
+            "type": "object"
           }
         },
         "required": [
-          "id",
-          "loanId",
-          "requestedAt",
-          "completedAt",
-          "loanNumber",
-          "provider",
-          "product",
-          "borrowerPhone",
-          "borrowerName",
-          "account",
-          "amount",
-          "status",
-          "loanStatus",
-          "cbsReference",
-          "httpStatus",
-          "error"
+          "rows",
+          "totals",
+          "total",
+          "page",
+          "pageSize"
         ],
         "type": "object"
       },
@@ -8434,6 +8633,264 @@
           "disbursementDate",
           "maturityDate",
           "createdAt"
+        ],
+        "type": "object"
+      },
+      "LendingLoanReport": {
+        "additionalProperties": false,
+        "properties": {
+          "page": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "pageSize": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "account": {
+                  "type": "string"
+                },
+                "accruedThrough": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "borrowerId": {
+                  "type": "string"
+                },
+                "borrowerName": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "borrowerPhone": {
+                  "type": "string"
+                },
+                "classification": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "daysPastDue": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "disbursementDate": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "fee": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "feeCharged": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "interest": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "interestAccrued": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "loanId": {
+                  "type": "string"
+                },
+                "loanNumber": {
+                  "type": "string"
+                },
+                "maturityDate": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "overpayment": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "penalty": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "penaltyAccrued": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "principal": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "principalAmount": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "principalPaid": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "product": {
+                  "type": "string"
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "providerId": {
+                  "type": "string"
+                },
+                "standing": {
+                  "enum": [
+                    "CURRENT",
+                    "OVERDUE",
+                    "NPL",
+                    "PAID_OFF",
+                    "WRITTEN_OFF"
+                  ],
+                  "nullable": true,
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "tax": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "totalOutstanding": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "writtenOff": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "loanId",
+                "loanNumber",
+                "status",
+                "standing",
+                "classification",
+                "providerId",
+                "provider",
+                "product",
+                "borrowerId",
+                "borrowerName",
+                "borrowerPhone",
+                "account",
+                "disbursementDate",
+                "maturityDate",
+                "principalAmount",
+                "principal",
+                "interest",
+                "fee",
+                "penalty",
+                "tax",
+                "totalOutstanding",
+                "overpayment",
+                "daysPastDue",
+                "interestAccrued",
+                "feeCharged",
+                "penaltyAccrued",
+                "principalPaid",
+                "writtenOff",
+                "accruedThrough"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "total": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "totals": {
+            "additionalProperties": false,
+            "properties": {
+              "credit": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "fee": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "interest": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "loans": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "penalty": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "principal": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "principalAmount": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "tax": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "totalOutstanding": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "loans",
+              "principalAmount",
+              "principal",
+              "interest",
+              "fee",
+              "penalty",
+              "tax",
+              "totalOutstanding",
+              "credit"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "rows",
+          "totals",
+          "total",
+          "page",
+          "pageSize"
         ],
         "type": "object"
       },
@@ -10374,6 +10831,17 @@
                   "nullable": true,
                   "type": "integer"
                 },
+                "facility": {
+                  "enum": [
+                    "PERSONAL",
+                    "WORKING_CAPITAL",
+                    "BNPL",
+                    "REVOLVING",
+                    "MSME",
+                    "OTHER"
+                  ],
+                  "type": "string"
+                },
                 "firstName": {
                   "type": "string"
                 },
@@ -10445,6 +10913,7 @@
                 "status",
                 "provider",
                 "product",
+                "facility",
                 "firstName",
                 "middleName",
                 "lastName",
@@ -10512,6 +10981,255 @@
           "fileName",
           "mimeType",
           "sizeBytes"
+        ],
+        "type": "object"
+      },
+      "LendingRepaymentReport": {
+        "additionalProperties": false,
+        "properties": {
+          "page": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "pageSize": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "account": {
+                  "type": "string"
+                },
+                "amount": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "borrowerId": {
+                  "type": "string"
+                },
+                "borrowerName": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "borrowerPhone": {
+                  "type": "string"
+                },
+                "channel": {
+                  "type": "string"
+                },
+                "collectionAccount": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "excess": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "externalReference": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "fee": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "interest": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "loanId": {
+                  "type": "string"
+                },
+                "loanNumber": {
+                  "type": "string"
+                },
+                "loanStatus": {
+                  "type": "string"
+                },
+                "maturityDate": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "penalty": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "principal": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "product": {
+                  "type": "string"
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "receiptNo": {
+                  "type": "string"
+                },
+                "receivedAt": {
+                  "type": "string"
+                },
+                "reversalReason": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "reversedAt": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "source": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "tax": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "valueDate": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "amount",
+                "principal",
+                "interest",
+                "fee",
+                "penalty",
+                "tax",
+                "excess",
+                "id",
+                "receiptNo",
+                "valueDate",
+                "receivedAt",
+                "loanId",
+                "loanNumber",
+                "loanStatus",
+                "maturityDate",
+                "provider",
+                "product",
+                "borrowerId",
+                "borrowerPhone",
+                "borrowerName",
+                "account",
+                "collectionAccount",
+                "channel",
+                "source",
+                "externalReference",
+                "status",
+                "reversedAt",
+                "reversalReason"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "total": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "totals": {
+            "additionalProperties": false,
+            "properties": {
+              "amount": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "excess": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "fee": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "interest": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "penalty": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "principal": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "receipts": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "reversed": {
+                "additionalProperties": false,
+                "properties": {
+                  "amount": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "receipts": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "receipts",
+                  "amount"
+                ],
+                "type": "object"
+              },
+              "tax": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "amount",
+              "principal",
+              "interest",
+              "fee",
+              "penalty",
+              "tax",
+              "excess",
+              "receipts",
+              "reversed"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "rows",
+          "totals",
+          "total",
+          "page",
+          "pageSize"
         ],
         "type": "object"
       },
@@ -11179,6 +11897,16 @@
                   "minimum": -9007199254740991,
                   "type": "integer"
                 },
+                "outstandingLoans": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "outstandingPrincipal": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
                 "penalty": {
                   "maximum": 9007199254740991,
                   "minimum": -9007199254740991,
@@ -11188,6 +11916,12 @@
                   "maximum": 9007199254740991,
                   "minimum": -9007199254740991,
                   "type": "integer"
+                },
+                "providerId": {
+                  "type": "string"
+                },
+                "providerName": {
+                  "type": "string"
                 },
                 "receipts": {
                   "maximum": 9007199254740991,
@@ -11208,8 +11942,12 @@
                 "penalty",
                 "tax",
                 "excess",
+                "receipts",
                 "date",
-                "receipts"
+                "providerId",
+                "providerName",
+                "outstandingPrincipal",
+                "outstandingLoans"
               ],
               "type": "object"
             },
@@ -11222,9 +11960,6 @@
                 "maximum": 9007199254740991,
                 "minimum": -9007199254740991,
                 "type": "integer"
-              },
-              "date": {
-                "type": "string"
               },
               "excess": {
                 "maximum": 9007199254740991,
@@ -11270,7 +12005,6 @@
               "penalty",
               "tax",
               "excess",
-              "date",
               "receipts"
             ],
             "type": "object"
@@ -11283,9 +12017,192 @@
         ],
         "type": "object"
       },
+      "LendingReportOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "branches": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "active": {
+                  "type": "boolean"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "district": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "name",
+                "district",
+                "active"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "businessDate": {
+            "type": "string"
+          },
+          "districts": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "name"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "everyBranch": {
+            "type": "boolean"
+          },
+          "firstDay": {
+            "nullable": true,
+            "type": "string"
+          },
+          "providers": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "businessDate",
+          "firstDay",
+          "providers",
+          "everyBranch",
+          "branches",
+          "districts"
+        ],
+        "type": "object"
+      },
       "LendingReportOverview": {
         "additionalProperties": false,
         "properties": {
+          "accruedThrough": {
+            "nullable": true,
+            "type": "string"
+          },
+          "book": {
+            "additionalProperties": false,
+            "properties": {
+              "npl": {
+                "additionalProperties": false,
+                "properties": {
+                  "amount": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "loans": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "principal": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "principal",
+                  "loans"
+                ],
+                "type": "object"
+              },
+              "outstanding": {
+                "additionalProperties": false,
+                "properties": {
+                  "amount": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "loans": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "principal": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "principal",
+                  "loans"
+                ],
+                "type": "object"
+              },
+              "overdue": {
+                "additionalProperties": false,
+                "properties": {
+                  "amount": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "loans": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "principal": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "principal",
+                  "loans"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "outstanding",
+              "overdue",
+              "npl"
+            ],
+            "type": "object"
+          },
           "classification": {
             "additionalProperties": false,
             "properties": {
@@ -11554,116 +12471,6 @@
             ],
             "type": "string"
           },
-          "portfolio": {
-            "items": {
-              "additionalProperties": false,
-              "properties": {
-                "accruedThrough": {
-                  "nullable": true,
-                  "type": "string"
-                },
-                "activeLoans": {
-                  "maximum": 9007199254740991,
-                  "minimum": -9007199254740991,
-                  "type": "integer"
-                },
-                "cash": {
-                  "maximum": 9007199254740991,
-                  "minimum": -9007199254740991,
-                  "nullable": true,
-                  "type": "integer"
-                },
-                "fee": {
-                  "maximum": 9007199254740991,
-                  "minimum": -9007199254740991,
-                  "type": "integer"
-                },
-                "interest": {
-                  "maximum": 9007199254740991,
-                  "minimum": -9007199254740991,
-                  "type": "integer"
-                },
-                "nplBorrowers": {
-                  "maximum": 9007199254740991,
-                  "minimum": -9007199254740991,
-                  "type": "integer"
-                },
-                "overduePrincipal": {
-                  "maximum": 9007199254740991,
-                  "minimum": -9007199254740991,
-                  "type": "integer"
-                },
-                "par1": {
-                  "maximum": 9007199254740991,
-                  "minimum": -9007199254740991,
-                  "type": "integer"
-                },
-                "par30": {
-                  "maximum": 9007199254740991,
-                  "minimum": -9007199254740991,
-                  "type": "integer"
-                },
-                "par90": {
-                  "maximum": 9007199254740991,
-                  "minimum": -9007199254740991,
-                  "type": "integer"
-                },
-                "penalty": {
-                  "maximum": 9007199254740991,
-                  "minimum": -9007199254740991,
-                  "type": "integer"
-                },
-                "principal": {
-                  "maximum": 9007199254740991,
-                  "minimum": -9007199254740991,
-                  "type": "integer"
-                },
-                "providerId": {
-                  "type": "string"
-                },
-                "providerName": {
-                  "type": "string"
-                },
-                "reserved": {
-                  "maximum": 9007199254740991,
-                  "minimum": -9007199254740991,
-                  "nullable": true,
-                  "type": "integer"
-                },
-                "tax": {
-                  "maximum": 9007199254740991,
-                  "minimum": -9007199254740991,
-                  "type": "integer"
-                },
-                "totalOutstanding": {
-                  "maximum": 9007199254740991,
-                  "minimum": -9007199254740991,
-                  "type": "integer"
-                }
-              },
-              "required": [
-                "providerId",
-                "providerName",
-                "activeLoans",
-                "principal",
-                "interest",
-                "fee",
-                "penalty",
-                "tax",
-                "totalOutstanding",
-                "overduePrincipal",
-                "par1",
-                "par30",
-                "par90",
-                "nplBorrowers",
-                "cash",
-                "reserved",
-                "accruedThrough"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          },
           "trend": {
             "items": {
               "additionalProperties": false,
@@ -11697,8 +12504,9 @@
           "collected",
           "granularity",
           "trend",
-          "portfolio",
-          "classification"
+          "book",
+          "classification",
+          "accruedThrough"
         ],
         "type": "object"
       },
@@ -11715,6 +12523,193 @@
         "required": [
           "id",
           "name"
+        ],
+        "type": "object"
+      },
+      "LendingReportSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "accruedThrough": {
+            "nullable": true,
+            "type": "string"
+          },
+          "book": {
+            "additionalProperties": false,
+            "properties": {
+              "npl": {
+                "additionalProperties": false,
+                "properties": {
+                  "amount": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "loans": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "principal": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "principal",
+                  "loans"
+                ],
+                "type": "object"
+              },
+              "outstanding": {
+                "additionalProperties": false,
+                "properties": {
+                  "amount": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "loans": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "principal": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "principal",
+                  "loans"
+                ],
+                "type": "object"
+              },
+              "overdue": {
+                "additionalProperties": false,
+                "properties": {
+                  "amount": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "loans": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "principal": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "principal",
+                  "loans"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "outstanding",
+              "overdue",
+              "npl"
+            ],
+            "type": "object"
+          },
+          "collected": {
+            "additionalProperties": false,
+            "properties": {
+              "amount": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "excess": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "fee": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "interest": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "penalty": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "principal": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "receipts": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "tax": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "amount",
+              "principal",
+              "interest",
+              "fee",
+              "penalty",
+              "tax",
+              "excess",
+              "receipts"
+            ],
+            "type": "object"
+          },
+          "disbursed": {
+            "additionalProperties": false,
+            "properties": {
+              "amount": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "borrowers": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "loans": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "amount",
+              "loans",
+              "borrowers"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "disbursed",
+          "collected",
+          "book",
+          "accruedThrough"
         ],
         "type": "object"
       },
@@ -62159,7 +63154,7 @@
             "description": "Internal error"
           }
         },
-        "summary": "Posted receipts per value date, with totals and channels",
+        "summary": "Posted receipts per provider and value date, with the principal still owed each day",
         "tags": [
           "Lending — Reports"
         ]
@@ -62179,10 +63174,7 @@
                       "type": "string"
                     },
                     "data": {
-                      "items": {
-                        "$ref": "#/components/schemas/LendingDisbursementReportRow"
-                      },
-                      "type": "array"
+                      "$ref": "#/components/schemas/LendingDisbursementReport"
                     },
                     "message": {
                       "nullable": true,
@@ -62419,7 +63411,7 @@
             "description": "Internal error"
           }
         },
-        "summary": "Disbursement attempts in the period, with what the bank did",
+        "summary": "Each loan's payout in the period: what was asked, what core banking credited",
         "tags": [
           "Lending — Reports"
         ]
@@ -62676,7 +63668,7 @@
             "description": "Internal error"
           }
         },
-        "summary": "A report as CSV or Excel (audited)",
+        "summary": "A report as CSV or Excel, with the filters on screen (audited)",
         "tags": [
           "Lending — Reports"
         ]
@@ -63197,6 +64189,520 @@
           }
         },
         "summary": "Income earned (ledger) against collected (receipts), per provider",
+        "tags": [
+          "Lending — Reports"
+        ]
+      }
+    },
+    "/api/v1/lending/reports/loans": {
+      "get": {
+        "operationId": "ReportsController_loans_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/LendingLoanReport"
+                    },
+                    "message": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "meta": {
+                      "type": "object"
+                    },
+                    "success": {
+                      "example": true,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data",
+                    "message",
+                    "correlationId",
+                    "timestamp"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Loans"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unauthenticated / service auth failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Internal error"
+          }
+        },
+        "summary": "Loans paid out in the period, with what each still owes and where it stands",
+        "tags": [
+          "Lending — Reports"
+        ]
+      }
+    },
+    "/api/v1/lending/reports/options": {
+      "get": {
+        "operationId": "ReportsController_options_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/LendingReportOptions"
+                    },
+                    "message": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "meta": {
+                      "type": "object"
+                    },
+                    "success": {
+                      "example": true,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data",
+                    "message",
+                    "correlationId",
+                    "timestamp"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Options"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unauthenticated / service auth failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Internal error"
+          }
+        },
+        "summary": "What the report screen offers: providers, branches and districts, and the business date",
         "tags": [
           "Lending — Reports"
         ]
@@ -63979,266 +65485,6 @@
         ]
       }
     },
-    "/api/v1/lending/reports/providers": {
-      "get": {
-        "operationId": "ReportsController_providers_v1",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "correlationId": {
-                      "type": "string"
-                    },
-                    "data": {
-                      "items": {
-                        "$ref": "#/components/schemas/LendingReportProvider"
-                      },
-                      "type": "array"
-                    },
-                    "message": {
-                      "nullable": true,
-                      "type": "string"
-                    },
-                    "meta": {
-                      "type": "object"
-                    },
-                    "success": {
-                      "example": true,
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "success",
-                    "data",
-                    "message",
-                    "correlationId",
-                    "timestamp"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Providers"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "correlationId": {
-                      "type": "string"
-                    },
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "example": "VALIDATION_FAILED",
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "message": {
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    },
-                    "path": {
-                      "type": "string"
-                    },
-                    "success": {
-                      "example": false,
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Validation failed"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "correlationId": {
-                      "type": "string"
-                    },
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "example": "VALIDATION_FAILED",
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "message": {
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    },
-                    "path": {
-                      "type": "string"
-                    },
-                    "success": {
-                      "example": false,
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Unauthenticated / service auth failed"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "correlationId": {
-                      "type": "string"
-                    },
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "example": "VALIDATION_FAILED",
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "message": {
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    },
-                    "path": {
-                      "type": "string"
-                    },
-                    "success": {
-                      "example": false,
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "correlationId": {
-                      "type": "string"
-                    },
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "example": "VALIDATION_FAILED",
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "message": {
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    },
-                    "path": {
-                      "type": "string"
-                    },
-                    "success": {
-                      "example": false,
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Rate limited"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "correlationId": {
-                      "type": "string"
-                    },
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "example": "VALIDATION_FAILED",
-                          "type": "string"
-                        },
-                        "details": {
-                          "type": "object"
-                        },
-                        "message": {
-                          "type": "string"
-                        }
-                      },
-                      "type": "object"
-                    },
-                    "path": {
-                      "type": "string"
-                    },
-                    "success": {
-                      "example": false,
-                      "type": "boolean"
-                    },
-                    "timestamp": {
-                      "format": "date-time",
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Internal error"
-          }
-        },
-        "summary": "Providers to filter by (empty for provider staff)",
-        "tags": [
-          "Lending — Reports"
-        ]
-      }
-    },
     "/api/v1/lending/reports/regulatory": {
       "get": {
         "operationId": "ReportsController_regulatory_v1",
@@ -64491,6 +65737,777 @@
           }
         },
         "summary": "The National Bank's loan register for loans disbursed in the period",
+        "tags": [
+          "Lending — Reports"
+        ]
+      }
+    },
+    "/api/v1/lending/reports/repayments": {
+      "get": {
+        "operationId": "ReportsController_repayments_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/LendingRepaymentReport"
+                    },
+                    "message": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "meta": {
+                      "type": "object"
+                    },
+                    "success": {
+                      "example": true,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data",
+                    "message",
+                    "correlationId",
+                    "timestamp"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Repayments"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unauthenticated / service auth failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Internal error"
+          }
+        },
+        "summary": "Receipts with a value date in the period, split as they were applied",
+        "tags": [
+          "Lending — Reports"
+        ]
+      }
+    },
+    "/api/v1/lending/reports/summary": {
+      "get": {
+        "operationId": "ReportsController_summary_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/LendingReportSummary"
+                    },
+                    "message": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "meta": {
+                      "type": "object"
+                    },
+                    "success": {
+                      "example": true,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data",
+                    "message",
+                    "correlationId",
+                    "timestamp"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Summary"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unauthenticated / service auth failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Internal error"
+          }
+        },
+        "summary": "Lent and received in the period; outstanding, overdue and NPL today",
+        "tags": [
+          "Lending — Reports"
+        ]
+      }
+    },
+    "/api/v1/lending/reports/workbook": {
+      "get": {
+        "operationId": "ReportsController_workbook_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/LendingFile"
+                    },
+                    "message": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "meta": {
+                      "type": "object"
+                    },
+                    "success": {
+                      "example": true,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data",
+                    "message",
+                    "correlationId",
+                    "timestamp"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "File"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Validation failed"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unauthenticated / service auth failed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "correlationId": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "properties": {
+                        "code": {
+                          "example": "VALIDATION_FAILED",
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "success": {
+                      "example": false,
+                      "type": "boolean"
+                    },
+                    "timestamp": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Internal error"
+          }
+        },
+        "summary": "Several reports as one Excel workbook, a sheet each (audited)",
         "tags": [
           "Lending — Reports"
         ]

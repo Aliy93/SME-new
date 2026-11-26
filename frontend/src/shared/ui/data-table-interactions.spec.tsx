@@ -151,6 +151,38 @@ const openFilter = async (label: string) => {
   return screen.findByRole('dialog');
 };
 
+describe('DataTable totals', () => {
+  function TotalsTable({ data }: Readonly<{ data: Row[] }>) {
+    const labels = useDataTableLabels();
+    return (
+      <DataTable
+        caption="Loans"
+        columns={[
+          { id: 'name', header: 'Name', cell: (r) => r.name, footer: 'Total' },
+          { id: 'count', header: 'Count', align: 'end', cell: () => 1, footer: data.length },
+        ]}
+        data={data}
+        getRowId={(r) => r.id}
+        labels={labels}
+        selection={{ selectedIds: [], onChange: () => {} }}
+      />
+    );
+  }
+
+  it('adds a totals row under the rows, in line with their columns', () => {
+    renderApp(<TotalsTable data={rows} />);
+    const footer = screen.getByRole('table').querySelector('tfoot')!;
+    const cells = within(footer).getAllByRole('cell');
+    // The selection column keeps its place, empty.
+    expect(cells.map((c) => c.textContent)).toEqual(['', 'Total', '3']);
+  });
+
+  it('leaves it out while there are no rows', () => {
+    renderApp(<TotalsTable data={[]} />);
+    expect(screen.getByRole('table').querySelector('tfoot')).toBeNull();
+  });
+});
+
 describe('DataTableFilters', () => {
   it('builds each kind of filter', async () => {
     renderApp(<FilterBar />);

@@ -51,6 +51,7 @@
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
     "test:security": "vitest run --config vitest.e2e.config.ts test/security.e2e-spec.ts",
     "test:e2e:cov": "vitest run --config vitest.e2e.config.ts --coverage",
+    "test:stress": "node test/stress/stress.mjs",
     "check": "npm run typecheck && npm run lint && npm test && npm run contract:check",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",

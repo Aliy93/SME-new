@@ -1,7 +1,7 @@
 import { inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { readXlsxRows } from '#modules/lending/kernel/infrastructure/xlsx-reader.js';
-import { AmountCell, buildXlsx, columnName } from './xlsx-writer.js';
+import { AmountCell, buildWorkbook, buildXlsx, columnName } from './xlsx-writer.js';
 
 /** One entry of a workbook, as text. */
 function part(workbook: Buffer, name: string): string {
@@ -61,6 +61,30 @@ describe('an Excel export', () => {
     const name = /<sheet name="([^"]*)"/.exec(workbook)![1]!;
     expect(name.length).toBeLessThanOrEqual(31);
     expect(name).not.toMatch(/[\\/?*[\]:']/);
+  });
+
+  it('writes several reports into one workbook, a tab each, with names Excel accepts once', () => {
+    const workbook = buildWorkbook([
+      { name: 'Loans', header: ['Loan', 'Amount'], rows: [['LN-1', new AmountCell('100.00')]] },
+      { name: 'Collections', header: ['Date'], rows: [['2026-11-01'], ['2026-11-02']] },
+      { name: 'loans', header: ['Again'], rows: [] },
+    ]);
+    const book = part(workbook, 'xl/workbook.xml');
+    expect([...book.matchAll(/<sheet name="([^"]*)" sheetId="(\d+)" r:id="(rId\d+)"\/>/g)].map((m) => m.slice(1))).toEqual([
+      ['Loans', '1', 'rId1'],
+      ['Collections', '2', 'rId2'],
+      ['loans (2)', '3', 'rId3'],
+    ]);
+    expect(book).toContain(`localSheetId="1" hidden="1">'Collections'!$A$1:$A$3<`);
+    expect(part(workbook, 'xl/_rels/workbook.xml.rels')).toContain('Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"');
+    expect(part(workbook, '[Content_Types].xml')).toContain('/xl/worksheets/sheet3.xml');
+    expect(part(workbook, 'xl/worksheets/sheet2.xml')).toContain('2026-11-02');
+    // The first tab is what a reader of one sheet sees.
+    expect(readXlsxRows(workbook)).toEqual([
+      ['Loan', 'Amount'],
+      ['LN-1', '100.00'],
+    ]);
+    expect(() => buildWorkbook([])).toThrow();
   });
 
   it('numbers columns as Excel does', () => {

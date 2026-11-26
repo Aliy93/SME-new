@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Hash of the contract this file was generated from. */
-export const CONTRACT_HASH = '784423f1bbfad514';
+export const CONTRACT_HASH = '301a779497f1d76b';
 
 export interface ApprovalPolicyEntry {
   action: string;
@@ -1337,23 +1337,59 @@ export interface LendingDisbursementQueueRun {
   results: Record<string, number>;
 }
 
-export interface LendingDisbursementReportRow {
-  account: string;
-  amount: number;
-  borrowerName: string | null;
-  borrowerPhone: string;
-  cbsReference: string | null;
-  completedAt: string | null;
-  error: string | null;
-  httpStatus: number | null;
-  id: string;
-  loanId: string;
-  loanNumber: string;
-  loanStatus: string;
-  product: string;
-  provider: string;
-  requestedAt: string;
-  status: string;
+export interface LendingDisbursementReport {
+  page: number;
+  pageSize: number;
+  rows: Array<{
+    attempts: number;
+    borrowerId: string;
+    borrowerName: string | null;
+    borrowerPhone: string;
+    cbsReference: string | null;
+    completedAt: string | null;
+    creditAccount: string;
+    credited: number;
+    debitAccount: string | null;
+    disbursementDate: string | null;
+    error: string | null;
+    httpStatus: number | null;
+    loanId: string;
+    loanNumber: string;
+    loanStatus: string;
+    maturityDate: string | null;
+    outcome: "PAID_OUT" | "FAILED" | "AWAITING" | "RETURNED";
+    principal: number;
+    product: string;
+    provider: string;
+    requestedAt: string | null;
+    returnedAt: string | null;
+    returnReference: string | null;
+    status: string | null;
+  }>;
+  total: number;
+  totals: {
+    byOutcome: {
+      AWAITING: {
+        loans: number;
+        principal: number;
+      };
+      FAILED: {
+        loans: number;
+        principal: number;
+      };
+      PAID_OUT: {
+        loans: number;
+        principal: number;
+      };
+      RETURNED: {
+        loans: number;
+        principal: number;
+      };
+    };
+    credited: number;
+    loans: number;
+    principal: number;
+  };
 }
 
 export interface LendingDisbursementRow {
@@ -1714,6 +1750,54 @@ export interface LendingLoanListItem {
   productName: string;
   providerName: string;
   status: string;
+}
+
+export interface LendingLoanReport {
+  page: number;
+  pageSize: number;
+  rows: Array<{
+    account: string;
+    accruedThrough: string | null;
+    borrowerId: string;
+    borrowerName: string | null;
+    borrowerPhone: string;
+    classification: string | null;
+    daysPastDue: number;
+    disbursementDate: string | null;
+    fee: number;
+    feeCharged: number;
+    interest: number;
+    interestAccrued: number;
+    loanId: string;
+    loanNumber: string;
+    maturityDate: string | null;
+    overpayment: number;
+    penalty: number;
+    penaltyAccrued: number;
+    principal: number;
+    principalAmount: number;
+    principalPaid: number;
+    product: string;
+    provider: string;
+    providerId: string;
+    standing: "CURRENT" | "OVERDUE" | "NPL" | "PAID_OFF" | "WRITTEN_OFF" | null;
+    status: string;
+    tax: number;
+    totalOutstanding: number;
+    writtenOff: number;
+  }>;
+  total: number;
+  totals: {
+    credit: number;
+    fee: number;
+    interest: number;
+    loans: number;
+    penalty: number;
+    principal: number;
+    principalAmount: number;
+    tax: number;
+    totalOutstanding: number;
+  };
 }
 
 export interface LendingMaintenanceSummary {
@@ -2118,6 +2202,7 @@ export interface LendingRegulatoryRegister {
     disbursementDate: string;
     documents: Record<string, string>;
     durationDays: number | null;
+    facility: "PERSONAL" | "WORKING_CAPITAL" | "BNPL" | "REVOLVING" | "MSME" | "OTHER";
     firstName: string;
     interestRate: string;
     lastName: string;
@@ -2146,6 +2231,56 @@ export interface LendingRepaymentEvidence {
   id: string;
   mimeType: string;
   sizeBytes: number;
+}
+
+export interface LendingRepaymentReport {
+  page: number;
+  pageSize: number;
+  rows: Array<{
+    account: string;
+    amount: number;
+    borrowerId: string;
+    borrowerName: string | null;
+    borrowerPhone: string;
+    channel: string;
+    collectionAccount: string | null;
+    excess: number;
+    externalReference: string | null;
+    fee: number;
+    id: string;
+    interest: number;
+    loanId: string;
+    loanNumber: string;
+    loanStatus: string;
+    maturityDate: string | null;
+    penalty: number;
+    principal: number;
+    product: string;
+    provider: string;
+    receiptNo: string;
+    receivedAt: string;
+    reversalReason: string | null;
+    reversedAt: string | null;
+    source: string | null;
+    status: string;
+    tax: number;
+    valueDate: string;
+  }>;
+  total: number;
+  totals: {
+    amount: number;
+    excess: number;
+    fee: number;
+    interest: number;
+    penalty: number;
+    principal: number;
+    receipts: number;
+    reversed: {
+      amount: number;
+      receipts: number;
+    };
+    tax: number;
+  };
 }
 
 export interface LendingRepaymentRow {
@@ -2282,14 +2417,17 @@ export interface LendingReportCollections {
     excess: number;
     fee: number;
     interest: number;
+    outstandingLoans: number;
+    outstandingPrincipal: number;
     penalty: number;
     principal: number;
+    providerId: string;
+    providerName: string;
     receipts: number;
     tax: number;
   }[];
   total: {
     amount: number;
-    date: string;
     excess: number;
     fee: number;
     interest: number;
@@ -2300,7 +2438,45 @@ export interface LendingReportCollections {
   };
 }
 
+export interface LendingReportOptions {
+  branches: Array<{
+    active: boolean;
+    code: string;
+    district: string | null;
+    name: string;
+  }>;
+  businessDate: string;
+  districts: {
+    code: string;
+    name: string;
+  }[];
+  everyBranch: boolean;
+  firstDay: string | null;
+  providers: {
+    id: string;
+    name: string;
+  }[];
+}
+
 export interface LendingReportOverview {
+  accruedThrough: string | null;
+  book: {
+    npl: {
+      amount: number;
+      loans: number;
+      principal: number;
+    };
+    outstanding: {
+      amount: number;
+      loans: number;
+      principal: number;
+    };
+    overdue: {
+      amount: number;
+      loans: number;
+      principal: number;
+    };
+  };
   classification: {
     classes: {
       DOUBTFUL: {
@@ -2351,25 +2527,6 @@ export interface LendingReportOverview {
     loans: number;
   };
   granularity: "day" | "month";
-  portfolio: Array<{
-    accruedThrough: string | null;
-    activeLoans: number;
-    cash: number | null;
-    fee: number;
-    interest: number;
-    nplBorrowers: number;
-    overduePrincipal: number;
-    par1: number;
-    par30: number;
-    par90: number;
-    penalty: number;
-    principal: number;
-    providerId: string;
-    providerName: string;
-    reserved: number | null;
-    tax: number;
-    totalOutstanding: number;
-  }>;
   trend: {
     collected: number;
     disbursed: number;
@@ -2380,6 +2537,42 @@ export interface LendingReportOverview {
 export interface LendingReportProvider {
   id: string;
   name: string;
+}
+
+export interface LendingReportSummary {
+  accruedThrough: string | null;
+  book: {
+    npl: {
+      amount: number;
+      loans: number;
+      principal: number;
+    };
+    outstanding: {
+      amount: number;
+      loans: number;
+      principal: number;
+    };
+    overdue: {
+      amount: number;
+      loans: number;
+      principal: number;
+    };
+  };
+  collected: {
+    amount: number;
+    excess: number;
+    fee: number;
+    interest: number;
+    penalty: number;
+    principal: number;
+    receipts: number;
+    tax: number;
+  };
+  disbursed: {
+    amount: number;
+    borrowers: number;
+    loans: number;
+  };
 }
 
 export interface LendingScorePreview {
@@ -2882,7 +3075,7 @@ export interface ApiSchemas {
   LendingDataUploadResult: LendingDataUploadResult;
   LendingDisbursementCounts: LendingDisbursementCounts;
   LendingDisbursementQueueRun: LendingDisbursementQueueRun;
-  LendingDisbursementReportRow: LendingDisbursementReportRow;
+  LendingDisbursementReport: LendingDisbursementReport;
   LendingDisbursementRow: LendingDisbursementRow;
   LendingDocumentSubmitted: LendingDocumentSubmitted;
   LendingDocumentType: LendingDocumentType;
@@ -2899,6 +3092,7 @@ export interface ApiSchemas {
   LendingListImport: LendingListImport;
   LendingLoanDetail: LendingLoanDetail;
   LendingLoanListItem: LendingLoanListItem;
+  LendingLoanReport: LendingLoanReport;
   LendingMaintenanceSummary: LendingMaintenanceSummary;
   LendingNotificationLog: LendingNotificationLog;
   LendingNotificationSummary: LendingNotificationSummary;
@@ -2918,13 +3112,16 @@ export interface ApiSchemas {
   LendingQuote: LendingQuote;
   LendingRegulatoryRegister: LendingRegulatoryRegister;
   LendingRepaymentEvidence: LendingRepaymentEvidence;
+  LendingRepaymentReport: LendingRepaymentReport;
   LendingRepaymentRow: LendingRepaymentRow;
   LendingRepaymentStarted: LendingRepaymentStarted;
   LendingRepaymentTotals: LendingRepaymentTotals;
   LendingReportAging: LendingReportAging;
   LendingReportCollections: LendingReportCollections;
+  LendingReportOptions: LendingReportOptions;
   LendingReportOverview: LendingReportOverview;
   LendingReportProvider: LendingReportProvider;
+  LendingReportSummary: LendingReportSummary;
   LendingScorePreview: LendingScorePreview;
   LendingSmsCampaign: LendingSmsCampaign;
   LendingSmsCampaignCreated: LendingSmsCampaignCreated;
@@ -4634,7 +4831,7 @@ export interface ApiOperations {
     paginated: true;
   };
   "GET /lending/reports/collections": {
-    /** Posted receipts per value date, with totals and channels */
+    /** Posted receipts per provider and value date, with the principal still owed each day */
     params: never;
     query: never;
     body: never;
@@ -4642,15 +4839,15 @@ export interface ApiOperations {
     paginated: false;
   };
   "GET /lending/reports/disbursements": {
-    /** Disbursement attempts in the period, with what the bank did */
+    /** Each loan's payout in the period: what was asked, what core banking credited */
     params: never;
     query: never;
     body: never;
-    data: LendingDisbursementReportRow[];
+    data: LendingDisbursementReport;
     paginated: false;
   };
   "GET /lending/reports/export": {
-    /** A report as CSV or Excel (audited) */
+    /** A report as CSV or Excel, with the filters on screen (audited) */
     params: never;
     query: never;
     body: never;
@@ -4671,6 +4868,22 @@ export interface ApiOperations {
     query: never;
     body: never;
     data: LendingIncomeRow[];
+    paginated: false;
+  };
+  "GET /lending/reports/loans": {
+    /** Loans paid out in the period, with what each still owes and where it stands */
+    params: never;
+    query: never;
+    body: never;
+    data: LendingLoanReport;
+    paginated: false;
+  };
+  "GET /lending/reports/options": {
+    /** What the report screen offers: providers, branches and districts, and the business date */
+    params: never;
+    query: never;
+    body: never;
+    data: LendingReportOptions;
     paginated: false;
   };
   "GET /lending/reports/overview": {
@@ -4697,20 +4910,36 @@ export interface ApiOperations {
     data: LendingProductPerformanceRow[];
     paginated: false;
   };
-  "GET /lending/reports/providers": {
-    /** Providers to filter by (empty for provider staff) */
-    params: never;
-    query: never;
-    body: never;
-    data: LendingReportProvider[];
-    paginated: false;
-  };
   "GET /lending/reports/regulatory": {
     /** The National Bank's loan register for loans disbursed in the period */
     params: never;
     query: never;
     body: never;
     data: LendingRegulatoryRegister;
+    paginated: false;
+  };
+  "GET /lending/reports/repayments": {
+    /** Receipts with a value date in the period, split as they were applied */
+    params: never;
+    query: never;
+    body: never;
+    data: LendingRepaymentReport;
+    paginated: false;
+  };
+  "GET /lending/reports/summary": {
+    /** Lent and received in the period; outstanding, overdue and NPL today */
+    params: never;
+    query: never;
+    body: never;
+    data: LendingReportSummary;
+    paginated: false;
+  };
+  "GET /lending/reports/workbook": {
+    /** Several reports as one Excel workbook, a sheet each (audited) */
+    params: never;
+    query: never;
+    body: never;
+    data: LendingFile;
     paginated: false;
   };
   "GET /lending/staff-scopes": {

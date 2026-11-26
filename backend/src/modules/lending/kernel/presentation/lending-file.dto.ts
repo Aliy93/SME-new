@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { AmountCell, buildXlsx, type XlsxCell } from '#core/infrastructure/export/xlsx-writer.js';
+import {
+  AmountCell,
+  buildWorkbook,
+  buildXlsx,
+  type XlsxCell,
+  type XlsxSheet,
+} from '#core/infrastructure/export/xlsx-writer.js';
 import { apiSchema, type ApiDto } from '#core/presentation/openapi/api-schema.js';
 import { toCsv } from '#modules/lending/domain/format.js';
 import { centsToDecimal, type Cents } from '#modules/lending/domain/money.js';
@@ -33,18 +39,27 @@ const safeName = (name: string): string => name.replace(/[^\w.-]+/g, '_');
 export function tableFile(
   format: ExportFormat,
   name: string,
-  header: string[],
-  rows: XlsxCell[][],
+  header: readonly string[],
+  rows: ReadonlyArray<readonly XlsxCell[]>,
 ): LendingFile {
   return format === 'xlsx'
     ? binaryFile(safeName(`${name}.xlsx`), XLSX, buildXlsx(header, rows, name))
     : csvFile(`${name}.csv`, header, rows);
 }
 
+/** Several tables as one Excel workbook, a sheet each; `name` is without its extension. */
+export function workbookFile(name: string, sheets: readonly XlsxSheet[]): LendingFile {
+  return binaryFile(safeName(`${name}.xlsx`), XLSX, buildWorkbook(sheets));
+}
+
 /** A CSV export (cells guarded against spreadsheet formula injection). */
-export function csvFile(filename: string, header: string[], rows: XlsxCell[][]): LendingFile {
+export function csvFile(
+  filename: string,
+  header: readonly string[],
+  rows: ReadonlyArray<readonly XlsxCell[]>,
+): LendingFile {
   const cells = rows.map((row) => row.map((c) => (c instanceof AmountCell ? c.decimal : c)));
-  const bytes = Buffer.from(`${BOM}${toCsv(header, cells)}`, 'utf8');
+  const bytes = Buffer.from(`${BOM}${toCsv([...header], cells)}`, 'utf8');
   return {
     filename: safeName(filename),
     contentType: 'text/csv; charset=utf-8',

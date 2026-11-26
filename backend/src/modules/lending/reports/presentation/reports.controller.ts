@@ -11,15 +11,16 @@ import type { ApiDto } from '#core/presentation/openapi/api-schema.js';
 import { zod } from '#core/presentation/pipes/zod-validation.pipe.js';
 import { RequirePermissions } from '#modules/authorization/presentation/authorization.decorators.js';
 import { lp } from '#modules/lending/domain/access/lending-permissions.js';
-import { dayToIso, today } from '#modules/lending/domain/business-date.js';
-import { NBE_CLASSES, nbeLabel } from '#modules/lending/domain/report-helpers.js';
+import { dayToIso } from '#modules/lending/domain/business-date.js';
+import { ApiError } from '#modules/lending/domain/errors.js';
 import {
-  amountCell,
   type LendingFile,
   LendingFileDto,
   tableFile,
+  workbookFile,
 } from '#modules/lending/kernel/presentation/lending-file.dto.js';
 import { ReportsUseCases } from '../application/reports.use-cases.js';
+import { NO_FILTERS, reportSheet, type ReportSheet } from './report-sheets.js';
 import {
   AgingDto,
   AgingQuery,
@@ -27,27 +28,42 @@ import {
   BorrowerAgingRowDto,
   CollectionsDto,
   DashboardDto,
-  DisbursementReportRowDto,
+  DisbursementReportDto,
+  DisbursementReportQuery,
+  EVERY_BRANCH_REPORTS,
   ExportQuery,
   FundUtilizationRowDto,
   IncomeRowDto,
+  LoanReportDto,
+  LoanReportQuery,
+  OptionsQuery,
   OverviewDto,
   PortfolioRowDto,
   ProductPerformanceRowDto,
+  ProviderRangeQuery,
   RangeQuery,
   RegulatoryDto,
   RegulatoryQuery,
-  ReportProviderDto,
+  RepaymentReportDto,
+  RepaymentReportQuery,
+  ReportOptionsDto,
+  type ReportKey,
   ScopeQuery,
+  SummaryDto,
+  WorkbookQuery,
 } from './reports.dto.js';
 
 const iso = (d: Date | null) => d?.toISOString() ?? null;
+const isoDay = (d: number | null) => (d === null ? null : dayToIso(d));
 const list = <T>(dto: { ref: T }) => ({ type: 'array', items: dto.ref });
+const paging = (q: { page: number; pageSize: number }) => ({ skip: (q.page - 1) * q.pageSize, take: q.pageSize });
 
 /**
  * Management, regulatory and accounting reports (JSON for the console's tabs,
- * CSV or Excel for export) and the console dashboard. Provider staff always get
- * their own provider and branch staff their branches, whatever the query says.
+ * CSV or Excel for export, several at once as one workbook) and the console
+ * dashboard. Provider staff always get their own provider and branch staff
+ * their branches, whatever the query says; a branch or district chosen on the
+ * screen only narrows that.
  */
 @ApiTags('Lending — Reports')
 @ApiStandardErrors()
@@ -68,14 +84,27 @@ export class ReportsController extends BaseController {
     return this.ok(await this.reports.dashboard(principal, query.providerId ?? null));
   }
 
-  @Get('reports/providers')
+  @Get('reports/options')
   @RequirePermissions(lp('reports', 'read'))
-  @ApiOperation({ summary: 'Providers to filter by (empty for provider staff)' })
-  @ApiEnvelope(200, 'Providers', list(ReportProviderDto))
-  async providers(
+  @ApiOperation({ summary: 'What the report screen offers: providers, branches and districts, and the business date' })
+  @ApiEnvelope(200, 'Options', ReportOptionsDto)
+  async options(
     @CurrentPrincipal() principal: Principal,
-  ): Promise<ApiResult<Array<ApiDto<typeof ReportProviderDto>>>> {
-    return this.ok(await this.reports.providerOptions(principal));
+    @Query(zod(OptionsQuery)) query: z.infer<typeof OptionsQuery>,
+  ): Promise<ApiResult<ApiDto<typeof ReportOptionsDto>>> {
+    return this.ok(await this.reports.options(principal, query.locale));
+  }
+
+  @Get('reports/summary')
+  @RequirePermissions(lp('reports', 'read'))
+  @ApiOperation({ summary: 'Lent and received in the period; outstanding, overdue and NPL today' })
+  @ApiEnvelope(200, 'Summary', SummaryDto)
+  async summary(
+    @CurrentPrincipal() principal: Principal,
+    @Query(zod(RangeQuery)) query: z.infer<typeof RangeQuery>,
+  ): Promise<ApiResult<ApiDto<typeof SummaryDto>>> {
+    const scope = await this.reports.scope(principal, query.providerId, query.unit);
+    return this.ok(await this.reports.summary(scope, this.reports.range(query.from, query.to)));
   }
 
   @Get('reports/overview')
@@ -86,8 +115,88 @@ export class ReportsController extends BaseController {
     @CurrentPrincipal() principal: Principal,
     @Query(zod(RangeQuery)) query: z.infer<typeof RangeQuery>,
   ): Promise<ApiResult<ApiDto<typeof OverviewDto>>> {
-    const scope = await this.reports.scope(principal, query.providerId);
+    const scope = await this.reports.scope(principal, query.providerId, query.unit);
     return this.ok(await this.reports.overview(scope, this.reports.range(query.from, query.to)));
+  }
+
+  @Get('reports/loans')
+  @RequirePermissions(lp('reports', 'read'))
+  @ApiOperation({ summary: 'Loans paid out in the period, with what each still owes and where it stands' })
+  @ApiEnvelope(200, 'Loans', LoanReportDto)
+  async loans(
+    @CurrentPrincipal() principal: Principal,
+    @Query(zod(LoanReportQuery)) query: z.infer<typeof LoanReportQuery>,
+  ): Promise<ApiResult<ApiDto<typeof LoanReportDto>>> {
+    const scope = await this.reports.scope(principal, query.providerId, query.unit);
+    const r = this.reports.range(query.from, query.to);
+    const report = await this.reports.loans(
+      scope,
+      { from: r.from, to: r.to, q: query.q, standing: query.standing },
+      query.sort,
+      paging(query),
+    );
+    return this.ok({ ...report, page: query.page, pageSize: query.pageSize });
+  }
+
+  @Get('reports/disbursements')
+  @RequirePermissions(lp('reports', 'read'))
+  @ApiOperation({ summary: "Each loan's payout in the period: what was asked, what core banking credited" })
+  @ApiEnvelope(200, 'Disbursements', DisbursementReportDto)
+  async disbursements(
+    @CurrentPrincipal() principal: Principal,
+    @Query(zod(DisbursementReportQuery)) query: z.infer<typeof DisbursementReportQuery>,
+  ): Promise<ApiResult<ApiDto<typeof DisbursementReportDto>>> {
+    const scope = await this.reports.scope(principal, query.providerId, query.unit);
+    const r = this.reports.range(query.from, query.to);
+    const report = await this.reports.disbursements(
+      scope,
+      { from: r.from, to: r.to, q: query.q, outcome: query.outcome },
+      query.sort,
+      paging(query),
+    );
+    return this.ok({
+      ...report,
+      rows: report.rows.map(({ disbursementDay, maturityDay, ...x }) => ({
+        ...x,
+        requestedAt: iso(x.requestedAt),
+        completedAt: iso(x.completedAt),
+        returnedAt: iso(x.returnedAt),
+        disbursementDate: isoDay(disbursementDay),
+        maturityDate: isoDay(maturityDay),
+      })),
+      page: query.page,
+      pageSize: query.pageSize,
+    });
+  }
+
+  @Get('reports/repayments')
+  @RequirePermissions(lp('reports', 'read'))
+  @ApiOperation({ summary: 'Receipts with a value date in the period, split as they were applied' })
+  @ApiEnvelope(200, 'Repayments', RepaymentReportDto)
+  async repayments(
+    @CurrentPrincipal() principal: Principal,
+    @Query(zod(RepaymentReportQuery)) query: z.infer<typeof RepaymentReportQuery>,
+  ): Promise<ApiResult<ApiDto<typeof RepaymentReportDto>>> {
+    const scope = await this.reports.scope(principal, query.providerId, query.unit);
+    const r = this.reports.range(query.from, query.to);
+    const report = await this.reports.repayments(
+      scope,
+      { from: r.from, to: r.to, q: query.q, channel: query.channel, status: query.status },
+      query.sort,
+      paging(query),
+    );
+    return this.ok({
+      ...report,
+      rows: report.rows.map(({ valueDay, maturityDay, ...x }) => ({
+        ...x,
+        valueDate: dayToIso(valueDay),
+        maturityDate: isoDay(maturityDay),
+        receivedAt: x.receivedAt.toISOString(),
+        reversedAt: iso(x.reversedAt),
+      })),
+      page: query.page,
+      pageSize: query.pageSize,
+    });
   }
 
   @Get('reports/portfolio')
@@ -98,7 +207,7 @@ export class ReportsController extends BaseController {
     @CurrentPrincipal() principal: Principal,
     @Query(zod(ScopeQuery)) query: z.infer<typeof ScopeQuery>,
   ): Promise<ApiResult<Array<ApiDto<typeof PortfolioRowDto>>>> {
-    return this.ok(await this.reports.portfolio(await this.reports.scope(principal, query.providerId)));
+    return this.ok(await this.reports.portfolio(await this.reports.scope(principal, query.providerId, query.unit)));
   }
 
   @Get('reports/aging')
@@ -109,10 +218,8 @@ export class ReportsController extends BaseController {
     @CurrentPrincipal() principal: Principal,
     @Query(zod(AgingQuery)) query: z.infer<typeof AgingQuery>,
   ): Promise<ApiResult<ApiDto<typeof AgingDto>>> {
-    const { borrowers: _, ...report } = await this.reports.aging(await this.reports.scope(principal, query.providerId), {
-      classification: query.class,
-      q: query.q,
-    });
+    const scope = await this.reports.scope(principal, query.providerId, query.unit);
+    const { borrowers: _, ...report } = await this.reports.aging(scope, { classification: query.class, q: query.q });
     return this.ok(report);
   }
 
@@ -124,23 +231,21 @@ export class ReportsController extends BaseController {
     @CurrentPrincipal() principal: Principal,
     @Query(zod(BorrowerAgingQuery)) query: z.infer<typeof BorrowerAgingQuery>,
   ): Promise<ApiResult<Array<ApiDto<typeof BorrowerAgingRowDto>>>> {
-    const rows = await this.reports.borrowerAging(await this.reports.scope(principal, query.providerId), {
-      classification: query.class,
-      q: query.q,
-    });
+    const scope = await this.reports.scope(principal, query.providerId, query.unit);
+    const rows = await this.reports.borrowerAging(scope, { classification: query.class, q: query.q });
     const start = (query.page - 1) * query.pageSize;
     return this.paginated(createPage(rows.slice(start, start + query.pageSize), rows.length, query));
   }
 
   @Get('reports/collections')
   @RequirePermissions(lp('reports', 'read'))
-  @ApiOperation({ summary: 'Posted receipts per value date, with totals and channels' })
+  @ApiOperation({ summary: 'Posted receipts per provider and value date, with the principal still owed each day' })
   @ApiEnvelope(200, 'Collections', CollectionsDto)
   async collections(
     @CurrentPrincipal() principal: Principal,
     @Query(zod(RangeQuery)) query: z.infer<typeof RangeQuery>,
   ): Promise<ApiResult<ApiDto<typeof CollectionsDto>>> {
-    const scope = await this.reports.scope(principal, query.providerId);
+    const scope = await this.reports.scope(principal, query.providerId, query.unit);
     return this.ok(await this.reports.collections(scope, this.reports.range(query.from, query.to)));
   }
 
@@ -150,26 +255,11 @@ export class ReportsController extends BaseController {
   @ApiEnvelope(200, 'Income', list(IncomeRowDto))
   async income(
     @CurrentPrincipal() principal: Principal,
-    @Query(zod(RangeQuery)) query: z.infer<typeof RangeQuery>,
+    @Query(zod(ProviderRangeQuery)) query: z.infer<typeof ProviderRangeQuery>,
   ): Promise<ApiResult<Array<ApiDto<typeof IncomeRowDto>>>> {
     this.reports.assertEveryBranch(principal);
     const scope = await this.reports.scope(principal, query.providerId);
     return this.ok(await this.reports.income(scope, this.reports.range(query.from, query.to)));
-  }
-
-  @Get('reports/disbursements')
-  @RequirePermissions(lp('reports', 'read'))
-  @ApiOperation({ summary: 'Disbursement attempts in the period, with what the bank did' })
-  @ApiEnvelope(200, 'Disbursements', list(DisbursementReportRowDto))
-  async disbursements(
-    @CurrentPrincipal() principal: Principal,
-    @Query(zod(RangeQuery)) query: z.infer<typeof RangeQuery>,
-  ): Promise<ApiResult<Array<ApiDto<typeof DisbursementReportRowDto>>>> {
-    const scope = await this.reports.scope(principal, query.providerId);
-    const rows = await this.reports.disbursements(scope, this.reports.range(query.from, query.to));
-    return this.ok(
-      rows.map((r) => ({ ...r, requestedAt: r.requestedAt.toISOString(), completedAt: iso(r.completedAt) })),
-    );
   }
 
   @Get('reports/fund-utilization')
@@ -178,7 +268,7 @@ export class ReportsController extends BaseController {
   @ApiEnvelope(200, 'Fund utilization', list(FundUtilizationRowDto))
   async fundUtilization(
     @CurrentPrincipal() principal: Principal,
-    @Query(zod(RangeQuery)) query: z.infer<typeof RangeQuery>,
+    @Query(zod(ProviderRangeQuery)) query: z.infer<typeof ProviderRangeQuery>,
   ): Promise<ApiResult<Array<ApiDto<typeof FundUtilizationRowDto>>>> {
     this.reports.assertEveryBranch(principal);
     const scope = await this.reports.scope(principal, query.providerId);
@@ -193,11 +283,10 @@ export class ReportsController extends BaseController {
     @CurrentPrincipal() principal: Principal,
     @Query(zod(RegulatoryQuery)) query: z.infer<typeof RegulatoryQuery>,
   ): Promise<ApiResult<ApiDto<typeof RegulatoryDto>>> {
-    const scope = await this.reports.scope(principal, query.providerId);
+    const scope = await this.reports.scope(principal, query.providerId, query.unit);
     const report = await this.reports.regulatory(scope, this.reports.range(query.from, query.to), {
       q: query.q,
-      skip: (query.page - 1) * query.pageSize,
-      take: query.pageSize,
+      ...paging(query),
     });
     return this.ok({ ...report, page: query.page, pageSize: query.pageSize });
   }
@@ -210,160 +299,85 @@ export class ReportsController extends BaseController {
     @CurrentPrincipal() principal: Principal,
     @Query(zod(ScopeQuery)) query: z.infer<typeof ScopeQuery>,
   ): Promise<ApiResult<Array<ApiDto<typeof ProductPerformanceRowDto>>>> {
-    return this.ok(await this.reports.productPerformance(await this.reports.scope(principal, query.providerId)));
+    return this.ok(
+      await this.reports.productPerformance(await this.reports.scope(principal, query.providerId, query.unit)),
+    );
   }
 
   @Get('reports/export')
   @RequirePermissions(lp('reports', 'read'))
-  @ApiOperation({ summary: 'A report as CSV or Excel (audited)' })
+  @ApiOperation({ summary: 'A report as CSV or Excel, with the filters on screen (audited)' })
   @ApiEnvelope(200, 'File', LendingFileDto)
   async export(
     @CurrentPrincipal() principal: Principal,
     @Query(zod(ExportQuery)) query: z.infer<typeof ExportQuery>,
   ): Promise<ApiResult<LendingFile>> {
-    const scope = await this.reports.scope(principal, query.providerId);
-    const r = this.reports.range(query.from, query.to);
-    if (query.report === 'income' || query.report === 'fund-utilization') this.reports.assertEveryBranch(principal);
+    this.assertBranchesFit(principal, [query.report], query.unit);
+    const scope = await this.reports.scope(principal, query.providerId, query.unit);
+    const range = this.reports.range(query.from, query.to);
+    const filters = {
+      q: query.q,
+      classification: query.class,
+      standing: query.standing,
+      outcome: query.outcome,
+      channel: query.channel,
+      status: query.status,
+      sort: query.sort ?? null,
+    };
+    const sheet = await reportSheet(query.report, { reports: this.reports, scope, range, filters });
     await this.reports.recordExport(principal, {
       report: query.report,
       scope,
-      from: r.from,
-      to: r.to,
+      from: range.from,
+      to: range.to,
       q: query.q,
-      classification: query.class,
+      filters: {
+        format: query.format,
+        classification: query.class,
+        standing: query.standing,
+        outcome: query.outcome,
+        channel: query.channel,
+        status: query.status,
+        sort: query.sort,
+      },
     });
-    const stamp = `${dayToIso(r.from)}_${dayToIso(r.to)}`;
-    const now = dayToIso(today());
+    return this.ok(tableFile(query.format, sheet.fileName, sheet.header, sheet.rows));
+  }
 
-    switch (query.report) {
-      case 'portfolio': {
-        const rows = await this.reports.portfolio(scope);
-        return this.ok(
-          tableFile(
-            query.format,
-            `portfolio_${now}`,
-            ['Provider', 'Active loans', 'Principal', 'Interest', 'Fees', 'Penalties', 'Tax', 'Total outstanding', 'Overdue principal', 'PAR 1+', 'PAR 30+', 'PAR 90+', 'NPL borrowers', 'Fund cash', 'Reserved', 'Accrued through'],
-            rows.map((x) => [x.providerName, x.activeLoans, amountCell(x.principal), amountCell(x.interest), amountCell(x.fee), amountCell(x.penalty), amountCell(x.tax), amountCell(x.totalOutstanding), amountCell(x.overduePrincipal), amountCell(x.par1), amountCell(x.par30), amountCell(x.par90), x.nplBorrowers, x.cash === null ? '' : amountCell(x.cash), x.reserved === null ? '' : amountCell(x.reserved), x.accruedThrough ?? '']),
-          ),
-        );
-      }
-      case 'aging': {
-        const { buckets } = await this.reports.aging(scope, { classification: null, q: null });
-        return this.ok(
-          tableFile(
-            query.format,
-            `aging_${now}`,
-            ['Days past due', 'Loans', 'Principal', 'Total outstanding'],
-            buckets.map((x) => [x.bucket, x.loans, amountCell(x.principal), amountCell(x.totalOutstanding)]),
-          ),
-        );
-      }
-      case 'collections': {
-        const { rows, total } = await this.reports.collections(scope, r);
-        return this.ok(
-          tableFile(
-            query.format,
-            `collections_${stamp}`,
-            ['Date', 'Receipts', 'Amount', 'Principal', 'Interest', 'Fees', 'Penalties', 'Tax', 'Overpayment'],
-            [...rows, total].map((x) => [x.date, x.receipts, amountCell(x.amount), amountCell(x.principal), amountCell(x.interest), amountCell(x.fee), amountCell(x.penalty), amountCell(x.tax), amountCell(x.excess)]),
-          ),
-        );
-      }
-      case 'income': {
-        const rows = await this.reports.income(scope, r);
-        return this.ok(
-          tableFile(
-            query.format,
-            `income_${stamp}`,
-            ['Provider', 'Interest earned', 'Fees earned', 'Penalties earned', 'Write-offs', 'Net income', 'Interest collected', 'Fees collected', 'Penalties collected', 'Tax charged', 'Tax collected'],
-            rows.map((x) => [x.providerName, amountCell(x.interestEarned), amountCell(x.feeEarned), amountCell(x.penaltyEarned), amountCell(x.writeOffs), amountCell(x.netIncome), amountCell(x.interestCollected), amountCell(x.feeCollected), amountCell(x.penaltyCollected), amountCell(x.taxCharged), amountCell(x.taxCollected)]),
-          ),
-        );
-      }
-      case 'disbursements': {
-        const rows = await this.reports.disbursements(scope, r);
-        return this.ok(
-          tableFile(
-            query.format,
-            `disbursements_${stamp}`,
-            ['Requested at', 'Completed at', 'Loan', 'Provider', 'Product', 'Borrower phone', 'Borrower name', 'Credit account', 'Amount', 'Disbursement status', 'Loan status', 'CBS reference', 'HTTP status', 'Error'],
-            rows.map((x) => [x.requestedAt.toISOString(), iso(x.completedAt) ?? '', x.loanNumber, x.provider, x.product, x.borrowerPhone, x.borrowerName ?? '', x.account, amountCell(x.amount), x.status, x.loanStatus, x.cbsReference ?? '', x.httpStatus ?? '', x.error ?? '']),
-          ),
-        );
-      }
-      case 'classification': {
-        const { classification } = await this.reports.aging(scope, { classification: null, q: null });
-        return this.ok(
-          tableFile(
-            query.format,
-            `nbe-classification_${now}`,
-            ['Provider', ...NBE_CLASSES.flatMap((c) => [`${c.label} loans`, `${c.label} principal`, `${c.label} outstanding`]), 'Total loans', 'Total principal', 'Total outstanding'],
-            classification.map((x) => [
-              x.providerName,
-              ...NBE_CLASSES.flatMap((c) => [x.classes[c.key].loans, amountCell(x.classes[c.key].principal), amountCell(x.classes[c.key].outstanding)]),
-              x.total.loans,
-              amountCell(x.total.principal),
-              amountCell(x.total.outstanding),
-            ]),
-          ),
-        );
-      }
-      case 'borrower-aging': {
-        const rows = await this.reports.borrowerAging(scope, { classification: query.class, q: query.q });
-        return this.ok(
-          tableFile(
-            query.format,
-            `borrower-aging_${now}`,
-            ['Borrower name', 'Phone', 'Accounts', 'Providers', 'Loans', 'Days past due', 'Classification', 'Principal', 'Interest', 'Fees', 'Penalties', 'Tax', 'Overdue principal', 'Total outstanding'],
-            rows.map((x) => [x.borrowerName ?? '', x.phoneNumber, x.accounts.join(' '), x.providers.join('; '), x.loanNumbers.join(' '), x.daysPastDue, nbeLabel(x.classification), amountCell(x.principal), amountCell(x.interest), amountCell(x.fee), amountCell(x.penalty), amountCell(x.tax), amountCell(x.overduePrincipal), amountCell(x.totalOutstanding)]),
-          ),
-        );
-      }
-      case 'fund-utilization': {
-        const rows = await this.reports.fundUtilization(scope, r);
-        return this.ok(
-          tableFile(
-            query.format,
-            `fund-utilization_${stamp}`,
-            ['Provider', 'Capital', 'Loan fund (cash)', 'Reserved for pending disbursements', 'Available to lend', 'Principal outstanding', 'Utilization %', 'Disbursed in period', 'Principal recovered in period'],
-            rows.map((x) => [x.providerName, amountCell(x.capital), amountCell(x.cash), amountCell(x.reserved), amountCell(x.available), amountCell(x.principalOutstanding), x.utilization === null ? '' : (x.utilization * 100).toFixed(2), amountCell(x.disbursed), amountCell(x.principalRecovered)]),
-          ),
-        );
-      }
-      case 'regulatory': {
-        const { rows, documentTypes } = await this.reports.regulatory(scope, r, { q: query.q });
-        return this.ok(
-          tableFile(
-            query.format,
-            `nbe-loan-register_${stamp}`,
-            ['First name', 'Middle name', 'Last name', 'Phone', 'Account', 'Region', 'City', 'Occupation', 'Net monthly income', ...documentTypes.map((t) => t.name), 'Loan account ref no', 'Provider', 'Loan product', 'Application amount', 'Approved/disbursed amount', 'Disbursement date', 'Maturity date', 'Duration (days)', 'Repayment frequency', 'Interest rate', 'Service charge', 'Outstanding balance', 'Days past due', 'Loan classification', 'Settlement date', 'Loan cycle', 'Credit score'],
-            rows.map((x) => [x.firstName, x.middleName, x.lastName, x.phoneNumber, x.account, x.region, x.city, x.occupation, x.monthlyIncome ?? '', ...documentTypes.map((t) => x.documents[t.id] ?? ''), x.loanNumber, x.provider, x.product, amountCell(x.applicationAmount), amountCell(x.approvedAmount), x.disbursementDate, x.maturityDate ?? '', x.durationDays ?? '', x.repaymentFrequency, x.interestRate, x.serviceCharge, amountCell(x.outstanding), x.daysPastDue, x.classification, x.settlementDate ?? '', x.loanCycle, x.creditScore ?? '']),
-          ),
-        );
-      }
-      case 'receipts': {
-        const rows = await this.reports.receipts(scope, r);
-        return this.ok(
-          tableFile(
-            query.format,
-            `receipts_${stamp}`,
-            ['Receipt', 'Value date', 'Received at', 'Loan', 'Provider', 'Borrower phone', 'Borrower name', 'Channel', 'External reference', 'Amount', 'Principal', 'Interest', 'Fees', 'Penalties', 'Tax', 'Overpayment', 'Status', 'Reversed at', 'Reversal reason'],
-            rows.map((x) => [x.receiptNo, dayToIso(x.valueDay), x.receivedAt.toISOString(), x.loanNumber, x.provider, x.borrowerPhone, x.borrowerName ?? '', x.channel, x.externalReference ?? '', amountCell(x.amount), amountCell(x.principal), amountCell(x.interest), amountCell(x.fee), amountCell(x.penalty), amountCell(x.tax), amountCell(x.excess), x.status, iso(x.reversedAt) ?? '', x.reversalReason ?? '']),
-          ),
-        );
-      }
-      case 'loans': {
-        const rows = await this.reports.loanBook(scope);
-        const day = (d: number | null) => (d === null ? '' : dayToIso(d));
-        return this.ok(
-          tableFile(
-            query.format,
-            `loan-book_${now}`,
-            ['Loan', 'Status', 'Provider', 'Product', 'Borrower phone', 'Borrower name', 'Principal', 'Disbursed', 'Maturity', 'Principal outstanding', 'Interest outstanding', 'Fee outstanding', 'Penalty outstanding', 'Tax outstanding', 'Overpayment held', 'Days past due', 'Interest accrued', 'Principal paid', 'Written off', 'Accrued through'],
-            rows.map((x) => [x.loanNumber, x.status, x.provider, x.product, x.borrowerPhone, x.borrowerName ?? '', amountCell(x.principalAmount), day(x.disbursementDay), day(x.maturityDay), amountCell(x.principal), amountCell(x.interest), amountCell(x.fee), amountCell(x.penalty), amountCell(x.tax), amountCell(x.credit), x.daysPastDue, amountCell(x.interestAccrued), amountCell(x.principalPaid), amountCell(x.writtenOff), day(x.accruedThroughDay)]),
-          ),
-        );
-      }
+  @Get('reports/workbook')
+  @RequirePermissions(lp('reports', 'read'))
+  @ApiOperation({ summary: 'Several reports as one Excel workbook, a sheet each (audited)' })
+  @ApiEnvelope(200, 'File', LendingFileDto)
+  async workbook(
+    @CurrentPrincipal() principal: Principal,
+    @Query(zod(WorkbookQuery)) query: z.infer<typeof WorkbookQuery>,
+  ): Promise<ApiResult<LendingFile>> {
+    this.assertBranchesFit(principal, query.reports, query.unit);
+    const scope = await this.reports.scope(principal, query.providerId, query.unit);
+    const range = this.reports.range(query.from, query.to);
+    const sheets: ReportSheet[] = [];
+    // One after another: a workbook should not take every database connection at once.
+    for (const report of query.reports) {
+      sheets.push(
+        await reportSheet(report, { reports: this.reports, scope, range, filters: { ...NO_FILTERS, q: query.q } }),
+      );
     }
+    await this.reports.recordExport(principal, {
+      report: 'workbook',
+      sheets: query.reports,
+      scope,
+      from: range.from,
+      to: range.to,
+      q: query.q,
+    });
+    return this.ok(workbookFile(`reports_${dayToIso(range.from)}_${dayToIso(range.to)}`, sheets));
+  }
+
+  /** The reports drawn from a provider's accounts cover every branch: refused to branch staff, and not narrowed to one. */
+  private assertBranchesFit(principal: Principal, reports: readonly ReportKey[], unit: unknown): void {
+    if (!reports.some((r) => EVERY_BRANCH_REPORTS.includes(r))) return;
+    this.reports.assertEveryBranch(principal);
+    if (unit) throw new ApiError(400, 'Income and fund utilization cover every branch: clear the branch to export them.', 'unit');
   }
 }
+

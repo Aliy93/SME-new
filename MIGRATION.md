@@ -180,6 +180,53 @@ under one item of the list the `branches` list points to.
   a branch and its district. Checkers outside them neither see it nor are
   told about it.
 
+### Reports
+
+*Reports* follows what the business team asked of the SME-L report page over
+the nine months of the pilot (the `Soltony/Loan` repository, remote `main`
+8bae47d of 7 November 2026), built on this platform's ledger and stored
+balances instead of replaying each loan.
+
+- **One view for every tab**, kept in the URL so it can be shared: a period
+  (today, this week, this month, last month, a chosen month, this quarter,
+  this half-year, this year, the last 30 days, all time since the first
+  loan, or a range of days), a provider, a branch or district, and a search
+  by name, phone number (any the borrower has used), account, loan or receipt
+  number. Periods end on the business date, never in the future. Tabs that
+  show the book today (aging, portfolio, products) say the period does not
+  apply.
+- **Headline figures above every tab**: disbursed and collected in the
+  period; outstanding, overdue (with PAR) and non-performing (90+ days)
+  today.
+- **The tabs**, in the pilot's order: overview, loans, disbursements,
+  repayments, collections, fund utilization, aging and classification, the
+  NBE report; then portfolio, income and products. Long lists are paged and
+  ordered by the server, and their totals row covers every page.
+- **Loans** lists every loan paid out in the period with what it still owes
+  and where it stands: current, overdue, non-performing (from the provider's
+  NPL threshold), paid off or written off. The pilot's "Provider loans" and
+  "Borrower performance" listed the same loans and are this one tab.
+- **Disbursements** has one row a loan, however many attempts it took: the
+  debit and customer accounts, what was asked, what core banking confirmed it
+  credited, and the difference.
+- **Collections** has a row per provider and day, next to the principal still
+  owed at the end of that day and the loans owing it, read from the ledger's
+  Loans receivable (exact for any day, whatever happened since).
+- **Exports**: each tab as Excel or CSV with its filters and order; any set of
+  reports as one Excel workbook, a sheet each (`GET /lending/reports/workbook`,
+  audited like every export). An export that would pass 50,000 rows is refused
+  rather than cut short.
+- **The NBE report's export is the National Bank's template**, column for
+  column (see [Decisions](#decisions)).
+- Income and fund utilization come from a provider's accounts, which have no
+  branches: staff of some branches do not see them, and they cannot be
+  narrowed to a branch.
+
+Changed for API callers: `reports/providers` is now `reports/options` (with the
+branches and districts, and the business date); the `receipts` export is
+`repayments`; `reports/disbursements` answers one page of loans with totals
+instead of every attempt.
+
 ## Architecture
 
 ### Backend (`backend/src/modules/lending`)
@@ -206,7 +253,7 @@ presentation/    controllers: Zod DTOs, permission decorators, OpenAPI
 | `campaigns/` | SMS campaigns: groups, preview, approval, sending, opt-out |
 | `borrower-app/` | The borrower API, behind its own session guard |
 | `operations/` | Maintenance pass, cron tick, payment callback, manual accruals |
-| `reports/` | Dashboard and the nine reports (pure figures over a query port), CSV and Excel exports |
+| `reports/` | Dashboard and the eleven reports (pure figures over a query port), CSV and Excel exports, several reports as one workbook (see [Reports](#reports)) |
 | `staff/` | Provider, branches and districts of staff accounts |
 | `adoption/` | The one-off steps for an SME database (CLI) |
 
@@ -272,6 +319,9 @@ out once.
 | Unknown payout outcomes | A core-banking answer that is neither a clear success nor a clear failure is `UNKNOWN`: the money stays reserved until staff resolve it (maker–checker) |
 | Collected income | Set aside on the ledger with each repayment, so the transfer register can never move more than was collected |
 | Request body limit | `BODY_LIMIT=16mb`: uploads (documents, customer lists, data sets) travel as base64 JSON |
+| A loan's standing | The pilot read "defaulted" as more than 60 days past due. Here a loan is non-performing from its provider's NPL threshold (`nplThresholdDays`, 90 by default), the setting that already marks NPL borrowers, so a loan reads the same on every screen |
+| NBE loan return | The export keeps the regulator's template column for column, as the pilot submitted it. What the platform does not keep is blank (gender, zone, woreda, kebele, house number); the facility type comes from the product's name (the pilot's rule); National ID and TIN from the bank's typed documents by their names; "Other ID No" from the other documents, else the account the loan was paid to, as the pilot reported |
+| End-of-day principal | From the ledger's Loans receivable per loan and business date, not worked out from repayments |
 
 Framework changes made for lending, all general: principal attributes (a
 feature contributes scoping attributes such as `providerId` to the token),
@@ -305,6 +355,14 @@ from the migration.
 | Browser-level smoke through the BFF (`node tools/migration/e2e-smoke.mjs`), backend and `next start` against a throwaway `*_test` database with `lending:seed-demo` | 76/76: every console and borrower page, maker–checker round trip with presentation rows and self-approval refused, capital, product activation, borrower sign-in, documents, apply → disbursed, repay, CSV export, CSRF refusal, access denials, sign-out, machine endpoints |
 | On the existing `SME_L` database (read-only), at the migration | Migrations up to date; `lending:ledger-verify` 40/40; `lending:migrate-staff --dry-run` clean |
 | Demo seed through the real services (`lending:seed-demo`), at the migration | 12 loans in every state; ledger 40/40 |
+
+The [reports](#reports) taken from the pilot, on 26 Nov 2026: backend typecheck,
+lint, unit tests (84 files, 791 tests) and contract drift pass; the API e2e
+suite passes (15 files, 278 tests), with the reports spec on a provider and
+loan of its own and the branch walk over every staff `GET`, the new reports
+included; the frontend checks pass (79 files, 1295 tests, translations
+complete) and so does its production build. The screens have not yet been
+opened in a browser.
 
 ## Migration tooling
 

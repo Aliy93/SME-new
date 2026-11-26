@@ -14,7 +14,8 @@ import type { LoanTerms } from './terms.js';
  */
 export const NBE_CLASSES = [
   { key: 'PASS', label: 'Pass', range: '0–29 days', min: 0, max: 29 },
-  { key: 'SPECIAL_MENTION', label: 'Special mention', range: '30–89 days', min: 30, max: 89 },
+  // The National Bank's own wording: the return is submitted as exported.
+  { key: 'SPECIAL_MENTION', label: 'Special Mention', range: '30–89 days', min: 30, max: 89 },
   { key: 'SUBSTANDARD', label: 'Substandard', range: '90–179 days', min: 90, max: 179 },
   { key: 'DOUBTFUL', label: 'Doubtful', range: '180–359 days', min: 180, max: 359 },
   { key: 'LOSS', label: 'Loss', range: '360+ days', min: 360, max: Number.POSITIVE_INFINITY },

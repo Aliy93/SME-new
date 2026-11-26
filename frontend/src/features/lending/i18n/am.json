@@ -1089,8 +1089,12 @@
     },
     "reports": {
       "title": "ሪፖርቶች",
-      "description": "የአስተዳደር፣ የቁጥጥርና የሂሳብ ሪፖርቶች። ቀሪ ሂሳቦች እስከ መጨረሻው የወለድ ስሌት ወቅታዊ ናቸው፤ እያንዳንዱ ማውጣት በኦዲት መዝገብ ይመዘገባል።",
+      "description": "ለመረጡት ጊዜ፣ አበዳሪና ቅርንጫፍ የአስተዳደር፣ የቁጥጥርና የሂሳብ ሪፖርቶች። ቀሪ ሂሳቦች እስከ መጨረሻው የወለድ ስሌት ወቅታዊ ናቸው፤ እያንዳንዱ ማውጣት በኦዲት መዝገብ ይመዘገባል።",
       "total": "ድምር",
+      "totalLoans": "ድምር · {count} ብድሮች",
+      "totalReceipts": "የተመዘገቡት ድምር · {count} ደረሰኞች",
+      "balancesAsOf": "ቀሪ ሂሳቦች እስከ {date} ወቅታዊ ናቸው (መጨረሻው የወለድ ስሌት)።",
+      "snapshot": "የዛሬው የብድር ሁኔታ፦ የተመረጠው ጊዜ ይህን ሪፖርት አይለውጥም።",
       "parts": {
         "principal": "ዋና ገንዘብ",
         "interest": "ወለድ",
@@ -1101,81 +1105,151 @@
       },
       "tabs": {
         "overview": "አጠቃላይ",
-        "portfolio": "ፖርትፎሊዮ",
-        "aging": "እርጅናና ምደባ",
-        "collections": "ስብሰባዎች",
-        "income": "ገቢ",
-        "disbursements": "ክፍያዎች",
-        "funds": "የፈንድ አጠቃቀም",
-        "products": "የብድር ዓይነቶች",
-        "regulatory": "የብሔራዊ ባንክ የብድር መዝገብ"
-      },
-      "exports": {
-        "portfolio": "ላክ",
-        "classification": "ምደባውን ላክ",
-        "aging": "የቀናት ክልሎችን ላክ",
-        "borrower-aging": "ተበዳሪዎችን ላክ",
-        "collections": "የዕለት ድምሮችን ላክ",
-        "receipts": "ደረሰኞችን ላክ",
-        "income": "ላክ",
-        "disbursements": "ላክ",
-        "fund-utilization": "ላክ",
-        "regulatory": "መዝገቡን ላክ"
-      },
-      "cols": {
-        "provider": "አበዳሪ",
-        "activeLoans": "ንቁ ብድሮች",
-        "outstanding": "ያልተከፈለ",
-        "overdue": "ጊዜው ያለፈ ዋና ገንዘብ",
-        "nplBorrowers": "የተበላሹ ተበዳሪዎች",
-        "cash": "የፈንድ ጥሬ ገንዘብ",
-        "accruedThrough": "የተሰላው እስከ",
-        "borrower": "ተበዳሪ",
         "loans": "ብድሮች",
-        "loan": "ብድር",
-        "dpd": "ያለፉ ቀናት",
-        "class": "ምደባ",
-        "date": "ቀን",
-        "receipts": "ደረሰኞች",
-        "amount": "መጠን",
-        "requested": "የተጠየቀበት",
-        "product": "የብድር ዓይነት",
-        "status": "ሁኔታ",
-        "loanStatus": "ብድር",
-        "detail": "ማጣቀሻ / ዝርዝር"
+        "disbursements": "የብድር ክፍያዎች",
+        "repayments": "የብድር ተመላሾች",
+        "collections": "ስብሰባዎች",
+        "funds": "የፈንድ አጠቃቀም",
+        "aging": "እርጅናና ምደባ",
+        "regulatory": "የብሔራዊ ባንክ ሪፖርት",
+        "portfolio": "ፖርትፎሊዮ",
+        "income": "ገቢ",
+        "products": "የብድር ዓይነቶች"
       },
-      "classes": {
-        "PASS": "መደበኛ",
-        "SPECIAL_MENTION": "ልዩ ትኩረት",
-        "SUBSTANDARD": "ከደረጃ በታች",
-        "DOUBTFUL": "አጠራጣሪ",
-        "LOSS": "ኪሳራ"
+      "period": {
+        "label": "ጊዜ",
+        "today": "ዛሬ",
+        "week": "በዚህ ሳምንት",
+        "month": "በዚህ ወር",
+        "lastMonth": "ያለፈው ወር",
+        "pickMonth": "ወር ይምረጡ",
+        "quarter": "በዚህ ሩብ ዓመት",
+        "half": "በዚህ ግማሽ ዓመት",
+        "year": "በዚህ ዓመት",
+        "last30": "ያለፉት 30 ቀናት",
+        "all": "ከመጀመሪያው ጀምሮ",
+        "custom": "የራስ ምርጫ ጊዜ",
+        "showing": "{from} – {to}",
+        "monthPicker": "ወር"
+      },
+      "filters": {
+        "unit": "ቅርንጫፍ ወይም ዲስትሪክት",
+        "allUnits": "ሁሉም ቅርንጫፎች",
+        "district": "ዲስትሪክት፦ {name}",
+        "search": "ስም፣ ስልክ፣ ሂሳብ፣ የብድር ወይም የደረሰኝ ቁጥር"
+      },
+      "summary": {
+        "disbursed": "የተከፈለ ብድር",
+        "collected": "የተሰበሰበ",
+        "outstanding": "የዛሬ ያልተከፈለ",
+        "overdue": "የዛሬ ጊዜው ያለፈ",
+        "npl": "የተበላሸ ብድር (90+ ቀናት)",
+        "loans": "{count} ብድሮች",
+        "receipts": "{count} ደረሰኞች",
+        "overdueHint": "{count} ብድሮች · PAR {par}",
+        "nplHint": "{count} ብድሮች · ከዋና ገንዘቡ {ratio}"
       },
       "overview": {
-        "disbursed": "የተከፈለ",
+        "disbursed": "የተከፈለ ብድር",
         "collected": "የተሰበሰበ",
         "book": "የዛሬ ያልተከፈለ",
-        "nplRatio": "የተበላሸ ብድር መጠን",
         "loans": "{count} ብድሮች · {borrowers} ተበዳሪዎች",
         "receipts": "{count} ደረሰኞች",
+        "ratio": "ስብሰባ ከክፍያ ጋር ሲነጻጸር",
+        "ratioHint": "ከ100% በላይ፦ የቆዩ ብድሮች እየተመለሱ ነው",
+        "borrowers": "የተስተናገዱ ተበዳሪዎች",
+        "borrowersHint": "በጊዜው ብድር የተከፈላቸው",
+        "average": "አማካይ የብድር መጠን",
+        "averageHint": "የተከፈለ ÷ ብድሮች",
+        "par": "ለአደጋ የተጋለጠ ፖርትፎሊዮ",
+        "parHint": "ከ1 ቀን በላይ ያለፈበት ዋና ገንዘብ ÷ ያልተከፈለ ዋና ገንዘብ",
         "trend": "የተበደረና የተቀበለ",
-        "collectedSplit": "የተሰበሰበው"
+        "daily": "የዕለት ድምሮች",
+        "monthly": "የወር ድምሮች",
+        "period": "ጊዜ",
+        "showTable": "ሰንጠረዥ",
+        "showChart": "ገበታ",
+        "classification": "የእርጅና ስርጭት",
+        "classificationHelp": "የዛሬ ያልተከፈለ በብሔራዊ ባንክ ምድብ · የተበላሸ ብድር መጠን {ratio}",
+        "share": "ድርሻ",
+        "income": "የተሰበሰበ ገቢ",
+        "incomeHelp": "የጊዜው ደረሰኞች፣ እንደተደለደሉት",
+        "totalIncome": "ጠቅላላ ገቢ",
+        "taxCollected": "የተሰበሰበ ግብር",
+        "principalRecovered": "የተመለሰ ዋና ገንዘብ",
+        "overpaid": "የተቀበለ ትርፍ ክፍያ"
+      },
+      "standing": {
+        "label": "ሁኔታ",
+        "all": "ሁሉም ሁኔታዎች",
+        "CURRENT": "በወቅቱ",
+        "OVERDUE": "ጊዜው ያለፈ",
+        "NPL": "የተበላሸ",
+        "PAID_OFF": "ተከፍሎ አልቋል",
+        "WRITTEN_OFF": "ከመዝገብ ተሰርዟል"
+      },
+      "outcome": {
+        "label": "ክፍያ",
+        "all": "ሁሉም ክፍያዎች",
+        "PAID_OUT": "ተከፍሏል",
+        "FAILED": "አልተሳካም",
+        "AWAITING": "ባንኩን በመጠበቅ ላይ",
+        "RETURNED": "ባንኩ መልሶታል"
+      },
+      "loans": {
+        "none": "በዚህ ጊዜ የተከፈለ ብድር የለም።",
+        "noneMatch": "ከዚህ ጊዜ ብድሮች የሚዛመድ የለም።"
+      },
+      "disbursements": {
+        "requested": "የተጠየቀው {at}",
+        "debit": "ወጪ ሂሳብ",
+        "credit": "የደንበኛ ሂሳብ",
+        "credited": "ባንኩ ያስገባው",
+        "difference": "ልዩነት",
+        "lastAttempt": "የመጨረሻ ሙከራ",
+        "attempts": "{count} ሙከራዎች",
+        "none": "በዚህ ጊዜ ክፍያ የለም።",
+        "help": "ለእያንዳንዱ ብድር አንድ ረድፍ፦ በጊዜው የተከፈለ፣ ወይም የተጠየቀና ያልተከፈለ። ባንኩ ያስገባው ኮር ባንኪንግ ያረጋገጠው ነው፤ ልዩነቱ ለተበዳሪው ያልደረሰው ነው።"
+      },
+      "repayments": {
+        "collectedInto": "የገባበት ሂሳብ",
+        "receipt": "ደረሰኝ",
+        "none": "በዚህ ጊዜ ደረሰኝ የለም።",
+        "allChannels": "ሁሉም መንገዶች",
+        "allStatuses": "የተመዘገቡና የተቀለበሱ",
+        "channels": {
+          "SUPERAPP": "ዋሌት",
+          "MANUAL": "በሰራተኛ የተመዘገበ",
+          "TEST": "ሙከራ",
+          "CASH": "በቅርንጫፍ ጥሬ ገንዘብ",
+          "BANK_TRANSFER": "የባንክ ዝውውር",
+          "CHEQUE": "ቼክ",
+          "OTHER": "ሌላ መንገድ"
+        },
+        "statuses": {
+          "POSTED": "ተመዝግቧል",
+          "REVERSED": "ተቀልብሷል"
+        },
+        "help": "የዋጋ ቀኑ በጊዜው ውስጥ ያለ እያንዳንዱ ደረሰኝ፣ እንደተደለደለው። ድምሮቹ የተመዘገቡትን ደረሰኞች ብቻ ይቆጥራሉ።",
+        "reversedNote": "{count} የተቀለበሱ ደረሰኞች ({amount}) ተዘርዝረዋል ግን አልተቆጠሩም።"
+      },
+      "collections": {
+        "channel": "{channel}፦ {receipts} ደረሰኞች፣ {amount}",
+        "none": "በዚህ ጊዜ ደረሰኝ የለም።",
+        "outstanding": "ያልተከፈለ ዋና ገንዘብ",
+        "outstandingLoans": "ያልተከፈሉ ብድሮች",
+        "outstandingHelp": "ያልተከፈለ ዋና ገንዘብና ያልተከፈሉ ብድሮች በእያንዳንዱ ቀን መጨረሻ ያሉት ናቸው፣ ከሂሳብ መዝገቡ።"
       },
       "aging": {
         "classification": "የሀብት ምደባ (ብሔራዊ ባንክ)",
-        "classificationHelp": "እያንዳንዱ ንቁ ብድር በያለፉ ቀናት፦ ብዛት · ዋና ገንዘብ።",
+        "classificationHelp": "እያንዳንዱ ንቁ ብድር በያለፉ ቀናት፦ ብዛት · ያልተከፈለ።",
         "buckets": "ያለፉ ቀናት",
         "borrowers": "ተበዳሪዎች በከፍተኛ ውዝፍ",
-        "search": "ስም፣ ስልክ፣ ብድር ወይም ሂሳብ",
         "pastDue": "ጊዜው ያለፈ",
         "nonePastDue": "ጊዜው ያለፈበት ተበዳሪ የለም።",
         "noneInClass": "በዚህ ምድብ ተበዳሪ የለም።",
         "nplRatio": "የተበላሸ ብድር መጠን",
         "footnote": "ተበዳሪው በጣም በዘገየው ብድሩ ይመደባል።"
-      },
-      "collections": {
-        "channel": "{channel}፦ {receipts} ደረሰኞች፣ {amount}",
-        "none": "በዚህ ጊዜ ደረሰኝ የለም።"
       },
       "income": {
         "interestEarned": "የተገኘ ወለድ",
@@ -1206,11 +1280,81 @@
         "writtenOff": "የተሰረዙ"
       },
       "regulatory": {
-        "help": "በጊዜው የተከፈለ እያንዳንዱ ብድር፣ በብሔራዊ ባንክ መዝገብ ቅርጽ።",
-        "search": "ብድር፣ ስልክ፣ ስም ወይም ሂሳብ",
+        "help": "በጊዜው የተከፈለ እያንዳንዱ ብድር። የሚወጣው ፋይል የብሔራዊ ባንክን ቅጽ አምድ በአምድ ይከተላል፣ ለማስገባት ዝግጁ ነው፤ መድረኩ የማይይዘው (ጾታ፣ ዞን፣ ወረዳ፣ ቀበሌ፣ የቤት ቁጥር) ባዶ ይቀራል።",
         "approved": "የጸደቀ",
         "cycle": "የብድር ዑደት",
-        "region": "ክልል"
+        "region": "ክልል",
+        "facilities": {
+          "PERSONAL": "የግል ብድር",
+          "WORKING_CAPITAL": "የሥራ ማስኬጃ",
+          "BNPL": "አሁን ይግዙ፣ በኋላ ይክፈሉ",
+          "REVOLVING": "ተዘዋዋሪ ብድር",
+          "MSME": "የጥቃቅን፣ አነስተኛና መካከለኛ ኢንተርፕራይዝ ብድር",
+          "OTHER": "ሌላ"
+        }
+      },
+      "cols": {
+        "provider": "አበዳሪ",
+        "activeLoans": "ንቁ ብድሮች",
+        "outstanding": "ያልተከፈለ",
+        "overdue": "ጊዜው ያለፈ ዋና ገንዘብ",
+        "nplBorrowers": "የተበላሹ ተበዳሪዎች",
+        "cash": "የፈንድ ጥሬ ገንዘብ",
+        "accruedThrough": "የተሰላው እስከ",
+        "borrower": "ተበዳሪ",
+        "loans": "ብድሮች",
+        "loan": "ብድር",
+        "dpd": "ያለፉ ቀናት",
+        "class": "ምደባ",
+        "date": "ቀን",
+        "receipts": "ደረሰኞች",
+        "amount": "መጠን",
+        "product": "የብድር ዓይነት",
+        "status": "ሁኔታ",
+        "detail": "ማጣቀሻ / ዝርዝር",
+        "account": "ሂሳብ",
+        "disbursed": "የተከፈለበት ቀን",
+        "maturity": "የመጨረሻ ቀን",
+        "principalAmount": "ዋና ገንዘብ",
+        "principalOutstanding": "ያልተከፈለ ዋና ገንዘብ",
+        "totalOutstanding": "ጠቅላላ ያልተከፈለ"
+      },
+      "classes": {
+        "PASS": "መደበኛ",
+        "SPECIAL_MENTION": "ልዩ ትኩረት",
+        "SUBSTANDARD": "ከደረጃ በታች",
+        "DOUBTFUL": "አጠራጣሪ",
+        "LOSS": "ኪሳራ"
+      },
+      "exports": {
+        "button": "ላክ",
+        "regulatory": "የብሔራዊ ባንክ ሪፖርቱን ላክ"
+      },
+      "workbook": {
+        "open": "የኤክሴል ፋይል",
+        "title": "ሪፖርቶችን በአንድ የኤክሴል ፋይል ላክ",
+        "description": "እያንዳንዱ ሪፖርት የራሱ ሉህ ይሆናል። በገጹ ያሉት ጊዜ፣ አበዳሪ፣ ቅርንጫፍና ፍለጋ ለሁሉም ይሠራሉ፤ የአንድ ትር የራሱ ማጣሪያዎችና ቅደም ተከተል በራሱ \"ላክ\" ይወጣሉ።",
+        "selectAll": "ሁሉንም ምረጥ",
+        "clear": "አጽዳ",
+        "thisTab": "ይህን ትር ብቻ",
+        "export": "{count} ሪፖርቶችን ላክ",
+        "done": "ፋይሉ ወርዷል።",
+        "everyBranchOnly": "ገቢና የፈንድ አጠቃቀም ሁሉንም ቅርንጫፎች ይሸፍናሉ፦ የሁሉም ቅርንጫፎች ሰራተኞች ቅርንጫፍ ሳይመርጡ ያክሏቸዋል።"
+      },
+      "sheets": {
+        "summary": "ማጠቃለያ",
+        "loans": "ብድሮች",
+        "disbursements": "የብድር ክፍያዎች",
+        "repayments": "የብድር ተመላሾች",
+        "collections": "ስብሰባዎች",
+        "fund-utilization": "የፈንድ አጠቃቀም",
+        "classification": "የብሔራዊ ባንክ ምደባ",
+        "aging": "ያለፉ ቀናት",
+        "borrower-aging": "የተበዳሪዎች እርጅና",
+        "regulatory": "የብሔራዊ ባንክ የብድር ሪፖርት",
+        "portfolio": "ፖርትፎሊዮ",
+        "income": "ገቢ",
+        "products": "የብድር ዓይነቶች"
       }
     },
     "dashboard": {

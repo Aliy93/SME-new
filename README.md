@@ -330,6 +330,22 @@ The backend's API tests boot the whole app against a throwaway SQL Server databa
 cd backend && DATABASE_URL="sqlserver://localhost:1433;database=appcore_test;user=sa;password={…};encrypt=true;trustServerCertificate=true" npm run test:e2e
 ```
 
+### Stress test
+
+```bash
+cd backend && npm run test:stress              # about seven minutes; -- --quick for two, -- --help for the options
+```
+
+It puts the lending money paths under concurrent load, then proves the books are still right.
+
+- **Safe by construction.** It never touches the database in `backend/.env`. It creates (or reuses) `sme_new_stress_test` on the same server and refuses any name that does not end in `_test`, `_ci` or `_e2e` (`--database`, or `STRESS_DATABASE_URL`). It applies the migrations and the seed with a password made up for the run and starts the compiled backend against it with the core-banking simulator. The super app, its payment gateway and the SMS provider are a stand-in on 127.0.0.1; e-mail is only logged.
+- **The load.** Borrowers sign in through the super app. All of them apply at the same moment to a lender whose capital covers 70% of them; those turned away apply twice at once. Wallet repayments follow, each gateway confirmation sent three times at once, some reported failed, some with a wrong amount, some never confirmed. Borrowers tap "Pay" twice. Then borrower and staff journeys at rising rates (2, 4, 8, 16 a second) until p95 or the error rate passes a limit. The borrower's screen asks after a payment every two seconds, as the app does, and a maintenance pass runs as often as in production (`WORKER_INTERVAL_SECONDS`; `--maintenance <s>` to press it harder).
+- **Money and records, which must hold under any load.** Every lender's books and the whole book (`lending:ledger-verify`), the audit chain (`audit:verify`), each wallet payment booked exactly once, each approved staff repayment once, capital never over-committed and nobody refused while funds were there, one loan at a time, one open wallet payment per loan.
+- **Under the load.** Server errors (the gateway's answers included), answers slower than the BFF's timeout (`BACKEND_TIMEOUT_MS`, after which the user gets 504 while the backend carries on), requests turned away as busy, rate limits, audit records the database did not take in time, SQL Server's deadlocks, lock waits and top waits, and the statements the database spent its time on (from its Query Store).
+- **Comparing settings.** `--pool <n>` sets the backend's connection pool, `--rcsi on|off` sets `READ_COMMITTED_SNAPSHOT` on the stress database, and `--fresh` starts from an empty one so runs compare.
+
+Exit code 1 when a check fails, 2 when it refuses to run. The JSON report and the backend's log are written to `backend/storage/stress/`.
+
 ## CI/CD and deployment
 
 On GitHub, where the repository is hosted, `.github/workflows/ci.yml` runs the test stage on every pull request and every push to `main`: the generator and CLI tests, the backend checks (types, lint, unit tests, contract, routes), the frontend checks and production build, and the API tests on a throwaway SQL Server. Protect `main` (GitHub → Settings → Branches) so that a pull request with these checks green is the only way in.

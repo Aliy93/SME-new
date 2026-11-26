@@ -1,5 +1,7 @@
 import { isoToDay } from '#modules/lending/domain/business-date.js';
+import { principalPositions } from './principal-series.js';
 import {
+  accruedThrough,
   aging,
   borrowerAging,
   classification,
@@ -7,6 +9,7 @@ import {
   dashboardMovement,
   fundUtilization,
   loanStatusSummary,
+  movementTotals,
   nplPrincipal,
   overview,
   portfolio,
@@ -139,10 +142,47 @@ describe('collections and overview', () => {
     excess: 0,
   });
 
-  it('orders receipts by date and totals them', () => {
-    const { rows, total } = collections([day('2026-11-02', 500), day('2026-11-01', 300)]);
-    expect(rows.map((r) => r.date)).toEqual(['2026-11-01', '2026-11-02']);
-    expect(total).toMatchObject({ date: 'Total', receipts: 2, amount: 800, interest: 200 });
+  it('lists receipts per provider and day, latest first, next to the principal still owed that day', () => {
+    const positions = principalPositions(
+      [
+        { providerId: 'p1', loanId: 'l1', day: D('2026-10-20'), amount: 10_000 },
+        { providerId: 'p1', loanId: 'l1', day: D('2026-11-02'), amount: -400 },
+        { providerId: 'p2', loanId: 'l9', day: D('2026-10-25'), amount: 5_000 },
+      ],
+      [
+        { providerId: 'p1', day: D('2026-11-01') },
+        { providerId: 'p1', day: D('2026-11-02') },
+        { providerId: 'p2', day: D('2026-11-02') },
+      ],
+    );
+    const { rows, total } = collections(
+      [
+        { provider: { id: 'p2', name: 'Lender Two' }, days: [day('2026-11-02', 100)] },
+        { provider: { id: 'p1', name: 'Lender One' }, days: [day('2026-11-01', 300), day('2026-11-02', 500)] },
+      ],
+      positions,
+    );
+    expect(rows.map((r) => [r.date, r.providerName, r.outstandingPrincipal, r.outstandingLoans])).toEqual([
+      ['2026-11-02', 'Lender One', 9_600, 1],
+      ['2026-11-02', 'Lender Two', 5_000, 1],
+      ['2026-11-01', 'Lender One', 10_000, 1],
+    ]);
+    // Balances are as of a day: the total adds the money received, not them.
+    expect(total).toEqual({ receipts: 3, amount: 900, principal: 600, interest: 300, fee: 0, penalty: 0, tax: 0, excess: 0 });
+  });
+
+  it('adds up what was lent and received without building a trend', () => {
+    expect(movementTotals([{ day: D('2026-11-02'), amount: 1_000, loans: 2 }], 2, [day('2026-11-03', 400)])).toEqual({
+      disbursed: { amount: 1_000, loans: 2, borrowers: 2 },
+      collected: { receipts: 1, amount: 400, principal: 300, interest: 100, fee: 0, penalty: 0, tax: 0, excess: 0 },
+    });
+  });
+
+  it('states balances as of the oldest accrual', () => {
+    expect(accruedThrough([loan({ accruedThrough: D('2026-11-09') }), loan({ accruedThrough: D('2026-11-02') })])).toBe(
+      '2026-11-02',
+    );
+    expect(accruedThrough([loan({ accruedThrough: null })])).toBeNull();
   });
 
   it('fills a trend with empty days', () => {
@@ -255,6 +295,8 @@ describe('regulatory register', () => {
       loanCycle: 2,
       durationDays: null,
       documents: { t1: 'TIN-1' },
+      facility: 'OTHER',
     });
+    expect(regulatoryRow({ ...base, productName: 'Merchant working capital' }, {}, []).facility).toBe('WORKING_CAPITAL');
   });
 });
