@@ -123,16 +123,9 @@ export class WalletPayments {
     loanId: string;
     amount: Cents;
   }): Promise<StartRepaymentResult> {
-    const quote = await this.payoffQuote(input.loanId);
-    if (!quote || quote.loan.borrowerId !== input.borrower.id) throw new ApiError(404, 'Loan not found.');
-    if (input.amount < 100) throw new ApiError(400, 'The minimum repayment is 1.00.', 'amount');
-    if (input.amount > quote.payoff) {
-      throw new ApiError(400, `The most you can pay today is ${formatMoney(quote.payoff)}.`, 'amount');
-    }
     const windowMs = await this.windowMs();
-    if (await this.intents.inFlight(input.loanId, new Date(Date.now() - windowMs))) {
-      throw new ApiError(409, 'A payment for this loan is already waiting for confirmation. Please wait a moment.');
-    }
+    // Refused early without a lock; checked again under it (see reserve).
+    const quote = await this.assertPayable(input, windowMs);
 
     const transactionId = globalThis.crypto.randomUUID();
     const transactionTime = this.gateway.timestamp();
@@ -142,6 +135,7 @@ export class WalletPayments {
       // A test session has no wallet: applied directly and labelled TEST, so it
       // is exercised end to end and never mistaken for real money.
       const receiptNo = await this.tx.run(async () => {
+        await this.reserve(input, windowMs);
         const intent = await this.intents.create({
           transactionId,
           loanId: input.loanId,
@@ -172,16 +166,22 @@ export class WalletPayments {
       this.logger.error({ missing }, 'Payment gateway not configured');
       throw new ApiError(503, 'Wallet repayments are not available right now.');
     }
-    const intent = await this.intents.create({
-      transactionId,
-      loanId: input.loanId,
-      borrowerId: input.borrower.id,
-      amount: input.amount,
-      channel: 'SUPERAPP',
-      status: 'PENDING',
-      transactionTime,
-      collectionAccountNo: config.accountNo,
-    });
+    // The payment exists before the gateway is asked, and only one at a time:
+    // the checks and the record in one short transaction under the loan's lock,
+    // the gateway call after it (never while the lock is held).
+    const intent = await this.tx.run(async () => {
+      await this.reserve(input, windowMs);
+      return this.intents.create({
+        transactionId,
+        loanId: input.loanId,
+        borrowerId: input.borrower.id,
+        amount: input.amount,
+        channel: 'SUPERAPP',
+        status: 'PENDING',
+        transactionTime,
+        collectionAccountNo: config.accountNo,
+      });
+    }, RETRY_DEADLOCKS);
     try {
       const { paymentToken } = await this.gateway.initiate({
         config,
@@ -209,6 +209,33 @@ export class WalletPayments {
       await this.intents.markFailed(intent.id, error instanceof Error ? error.message : 'Initiation failed.');
       throw error;
     }
+  }
+
+  /** The loan is the borrower's, the amount between 1.00 and today's payoff, and no payment of it is open. */
+  private async assertPayable(
+    input: { borrower: { id: string }; loanId: string; amount: Cents },
+    windowMs: number,
+  ): Promise<{ loan: LoanRecord; state: LoanState; payoff: Cents }> {
+    const quote = await this.payoffQuote(input.loanId);
+    if (!quote || quote.loan.borrowerId !== input.borrower.id) throw new ApiError(404, 'Loan not found.');
+    if (input.amount < 100) throw new ApiError(400, 'The minimum repayment is 1.00.', 'amount');
+    if (input.amount > quote.payoff) {
+      throw new ApiError(400, `The most you can pay today is ${formatMoney(quote.payoff)}.`, 'amount');
+    }
+    if (await this.intents.inFlight(input.loanId, new Date(Date.now() - windowMs))) {
+      throw new ApiError(409, 'A payment for this loan is already waiting for confirmation. Please wait a moment.');
+    }
+    return quote;
+  }
+
+  /**
+   * The same checks under the loan's lock, inside the transaction that records
+   * the payment: two taps on Pay at the same moment start one payment, and the
+   * other is told one is already waiting.
+   */
+  private async reserve(input: { borrower: { id: string }; loanId: string; amount: Cents }, windowMs: number): Promise<void> {
+    await this.locks.acquire(lockNames.loan(input.loanId));
+    await this.assertPayable(input, windowMs);
   }
 
   /**

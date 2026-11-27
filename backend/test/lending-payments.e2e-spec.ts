@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import { PrismaService } from '#core/infrastructure/prisma/prisma.service.js';
 import { configureBusinessCalendar, dayFromInstant, dayToIso, today } from '#modules/lending/domain/business-date.js';
 import { buildSignature } from '#modules/lending/kernel/infrastructure/http-payment-gateway.adapter.js';
+import { WalletPayments } from '#modules/lending/servicing/application/wallet-payments.service.js';
 import {
   RETRY_DEADLOCKS,
   TRANSACTION_MANAGER,
@@ -576,6 +577,26 @@ describe('several people at once', () => {
       }, RETRY_DEADLOCKS);
     await Promise.all([cross(0), cross(1)]);
     expect(attempts, 'one of the two was the victim and started over').toBeGreaterThan(2);
+  });
+
+  it('taps on Pay at the same moment start one wallet payment, never two', async () => {
+    // Straight to the service: the borrower's request limit would otherwise
+    // turn the extra taps away before they reach it.
+    const payments = api.app.get(WalletPayments);
+    const { borrowerId } = await prisma.client.loan.findUniqueOrThrow({ where: { id: loanId }, select: { borrowerId: true } });
+    const tap = () =>
+      payments.start({ borrower: { id: borrowerId, phoneNumber: phone }, superAppToken: TOKEN, isTest: false, loanId, amount: 1_000 });
+    const taps = await Promise.allSettled([tap(), tap(), tap()]);
+    const started = taps.flatMap((t) => (t.status === 'fulfilled' ? [t.value] : []));
+    const refused = taps.flatMap((t) => (t.status === 'rejected' ? [(t.reason as { status?: number }).status] : []));
+    try {
+      expect(started).toHaveLength(1);
+      expect(refused).toEqual([409, 409]);
+      expect(await prisma.client.paymentIntent.count({ where: { loanId, status: 'PENDING' } })).toBe(1);
+    } finally {
+      // Out of the way of the tests that follow.
+      for (const s of started) await outlive(s.transactionId);
+    }
   });
 
   it('repayments approved and confirmed side by side on loans of one provider all post', async () => {
