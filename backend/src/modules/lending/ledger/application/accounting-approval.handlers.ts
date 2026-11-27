@@ -131,7 +131,7 @@ export class AccountingApprovalHandlers implements OnModuleInit {
       describe: async (p, maker) => {
         assertWholeProvider(maker, p.providerId, 'Provider');
         const name = await this.provider(p.providerId);
-        await this.accounting.checkTaxRemittance({ providerId: p.providerId, amount: amountOf(p.amount) });
+        await this.accounting.checkTaxRemittance({ providerId: p.providerId, amount: amountOf(p.amount), reference: p.reference });
         return {
           resourceId: p.providerId,
           summary: `Remit ${p.amount} tax — ${name}`,

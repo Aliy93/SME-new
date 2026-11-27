@@ -130,9 +130,29 @@ export class PrismaBorrowerRepository implements BorrowerRepository {
   accounts(borrowerId: string): Promise<BorrowerAccountRecord[]> {
     return this.db.borrowerAccount.findMany({
       where: { borrowerId },
-      orderBy: { verifiedAt: 'desc' },
-      select: { id: true, accountNumber: true, accountName: true, source: true, verifiedAt: true },
+      orderBy: [{ verifiedAt: 'desc' }, { accountNumber: 'asc' }],
+      select: {
+        id: true,
+        accountNumber: true,
+        accountName: true,
+        source: true,
+        verifiedAt: true,
+        chosenAt: true,
+      },
     });
+  }
+
+  async chooseAccount(borrowerId: string, accountNumber: string, at: Date): Promise<boolean> {
+    const chosen = await this.db.borrowerAccount.updateMany({
+      where: { borrowerId, accountNumber },
+      data: { chosenAt: at },
+    });
+    if (chosen.count === 0) return false;
+    await this.db.borrowerAccount.updateMany({
+      where: { borrowerId, accountNumber: { not: accountNumber }, chosenAt: { not: null } },
+      data: { chosenAt: null },
+    });
+    return true;
   }
 
   async replaceAccounts(
@@ -214,7 +234,11 @@ export class PrismaBorrowerRepository implements BorrowerRepository {
         await this.db.borrowerAccount.delete({ where: { id: account.id } });
         continue;
       }
-      await this.db.borrowerAccount.update({ where: { id: account.id }, data: { borrowerId: targetId } });
+      // The survivor's choice of account stands: a moved account is not chosen.
+      await this.db.borrowerAccount.update({
+        where: { id: account.id },
+        data: { borrowerId: targetId, chosenAt: null },
+      });
       moved += 1;
     }
     return moved;
@@ -261,6 +285,7 @@ export class PrismaBorrowerRepository implements BorrowerRepository {
         attemptedAt: true,
         lastError: true,
         startedAt: true,
+        basis: true,
       },
     });
   }
@@ -291,7 +316,14 @@ export class PrismaBorrowerRepository implements BorrowerRepository {
 
   async saveCoreBankingProfile(
     borrowerId: string,
-    values: { values?: string; accountCount?: number; fetchedAt?: Date; attemptedAt: Date; lastError: string | null },
+    values: {
+      values?: string;
+      accountCount?: number;
+      fetchedAt?: Date | null;
+      attemptedAt: Date;
+      lastError: string | null;
+      basis?: string | null;
+    },
   ): Promise<void> {
     await this.db.borrowerCoreBankingProfile.upsert({
       where: { borrowerId },
@@ -302,6 +334,7 @@ export class PrismaBorrowerRepository implements BorrowerRepository {
         fetchedAt: values.fetchedAt ?? null,
         attemptedAt: values.attemptedAt,
         lastError: values.lastError,
+        basis: values.basis ?? null,
       },
       update: values,
     });

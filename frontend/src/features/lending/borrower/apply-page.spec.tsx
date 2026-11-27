@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, screen } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiSchemas } from '@/shared/api';
 import { mockApi, renderApp } from '@/testing/render';
@@ -21,7 +21,7 @@ const answer = (overrides: Partial<Eligibility>): Eligibility => ({
   documents: [],
   documentsReady: true,
   terms: null,
-  accounts: [{ accountNumber: '1000234567890', accountName: 'Abebe Bekele' }],
+  accounts: [{ accountNumber: '1000234567890', accountName: 'Abebe Bekele', chosen: true }],
   ...overrides,
 });
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
@@ -73,5 +73,109 @@ describe('applying while the bank’s records are being read', () => {
     const asked = api.calls.length;
     await wait(3 * BANK_CHECK_INTERVAL_MS);
     expect(api.calls.length).toBe(asked);
+  });
+});
+
+describe('applying for a loan', () => {
+  const quote: ApiSchemas['LendingQuote'] = {
+    currency: 'ETB',
+    disbursementDate: '2026-11-26',
+    maturityDate: '2026-12-26',
+    principal: 500_000,
+    fee: 10_000,
+    taxOnFee: 1_500,
+    interest: 15_000,
+    taxOnInterest: 2_250,
+    totalRepayable: 528_750,
+    penaltyRules: [],
+    schedule: [{ number: 1, dueDate: '2026-12-26', principal: 500_000 }],
+  };
+
+  it('asks for the lender’s terms on the way, then confirms and applies', async () => {
+    const api = mockApi({
+      'GET /api/app/products/p1/eligibility': answer({
+        eligible: true,
+        reasonCode: 'ELIGIBLE',
+        reason: 'You are eligible.',
+        maxAmount: 900_000,
+        terms: { id: 't-1', version: 2, content: 'Repay on time.', alreadyAccepted: false },
+      }),
+      'POST /api/app/products/p1/quote': quote,
+      'POST /api/app/applications': {
+        applicationId: 'a-1',
+        applicationNo: 'APP-000123',
+        status: 'DISBURSED',
+        loanId: 'loan-1',
+        disbursement: null,
+      },
+    });
+    renderApp(<ApplyPage id="p1" />);
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: '5,000' } });
+    await wait(500);
+    // The cost of exactly this amount (a figure with its currency set apart), then the way on.
+    expect(
+      await screen.findByText(
+        (_, el) => el?.tagName === 'SPAN' && el.textContent === 'ETB 5,287.50',
+      ),
+    ).toBeTruthy();
+    const review = screen.getByRole('button', { name: 'Review and apply' }) as HTMLButtonElement;
+    await vi.waitFor(() => expect(review.disabled).toBe(false));
+    fireEvent.click(review);
+
+    expect(await screen.findByText('Repay on time.')).toBeTruthy();
+    const agree = screen.getByRole('button', { name: 'I agree' }) as HTMLButtonElement;
+    expect(agree.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: /I have read and accept/ }));
+    fireEvent.click(agree);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply now' }));
+    expect(await screen.findByText('Your loan is on its way')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'View the loan' }).getAttribute('href')).toBe(
+      '/loans/loan-1',
+    );
+    expect(api.calls.find((c) => c.path === '/api/app/applications')?.body).toEqual({
+      productId: 'p1',
+      amount: '5000',
+      accountNumber: '1000234567890',
+      acceptedTermsId: 't-1',
+    });
+  });
+});
+
+describe('the account a loan is paid into', () => {
+  const two = [
+    { accountNumber: '100010000003', accountName: 'Dawit Haile — savings', chosen: false },
+    { accountNumber: '200010000003', accountName: 'Dawit Haile — current', chosen: false },
+  ];
+
+  it('is chosen first when several accounts wait for a choice, then shown on the page', async () => {
+    let accounts = two;
+    const api = mockApi({
+      'GET /api/app/products/p1/eligibility': () =>
+        answer({
+          eligible: true,
+          reasonCode: 'ELIGIBLE',
+          reason: 'You are eligible.',
+          maxAmount: 900_000,
+          accounts,
+        }),
+      'PUT /api/app/accounts/chosen': ({ body }: { body: { accountNumber: string } }) => {
+        accounts = two.map((a) => ({ ...a, chosen: a.accountNumber === body.accountNumber }));
+        return accounts.map((a) => ({ ...a, source: 'CBS', verifiedAt: '2026-11-26T10:00:00Z' }));
+      },
+    });
+    renderApp(<ApplyPage id="p1" />);
+    const sheet = await screen.findByRole('dialog', { name: 'Choose your account' });
+    expect(within(sheet).queryByRole('button', { name: 'Close' })).toBeNull();
+    fireEvent.click(within(sheet).getByRole('button', { name: /200010000003/ }));
+    await vi.waitFor(() =>
+      expect(api.calls.find((c) => c.method === 'PUT')?.body).toEqual({
+        accountNumber: '200010000003',
+      }),
+    );
+    // The answer comes back with the choice: the page pays into it.
+    expect(await screen.findByText('Dawit Haile — current')).toBeTruthy();
+    expect(screen.getByText('••••0003')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

@@ -431,6 +431,12 @@ export class LoanBook {
     }
   }
 
+  /** The earliest day a payment on this loan can carry (its last movement), for messages. */
+  async earliestPaymentDay(loanId: string): Promise<Day> {
+    const loan = await this.find(loanId);
+    return earliestValueDay(stateOf(loan), eventsOf(await this.repayments.forLoan(loan.id)));
+  }
+
   /** What a loan owed at the start of an earlier day, for the form that records a payment made then. */
   async owedOn(loanId: string, day: Day): Promise<{ owed: Cents; earliest: Day }> {
     const loan = await this.find(loanId);

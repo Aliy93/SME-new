@@ -268,3 +268,24 @@ describe('profileIsCurrent', () => {
     expect(fetchIsRunning(null, now)).toBe(false);
   });
 });
+
+describe('figures and the account they were read from', () => {
+  const now = new Date('2025-06-20T12:00:00Z');
+  const DAY = 24 * 60 * 60 * 1000;
+  const policy = { refreshAfterMs: DAY, maxAgeMs: 31 * DAY };
+  const fresh = { fetchedAt: now, attemptedAt: now, lastError: null };
+
+  it('serve the accounts they were read from', () => {
+    expect(profileIsCurrent({ ...fresh, basis: null }, now, policy, null)).toBe(true);
+    expect(figuresUsable({ ...fresh, basis: '2000' }, now, policy, '2000')).toBe(true);
+    // Stored before the choice existed: every account.
+    expect(profileIsCurrent(fresh, now, policy, null)).toBe(true);
+  });
+
+  it('are neither current nor usable once another account is chosen', () => {
+    expect(profileIsCurrent({ ...fresh, basis: null }, now, policy, '2000')).toBe(false);
+    expect(figuresUsable({ ...fresh, basis: null }, now, policy, '2000')).toBe(false);
+    expect(profileIsCurrent({ ...fresh, basis: '1000' }, now, policy, '2000')).toBe(false);
+    expect(figuresUsable({ ...fresh, basis: '1000' }, now, policy, null)).toBe(false);
+  });
+});

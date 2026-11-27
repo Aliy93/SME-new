@@ -12,7 +12,11 @@ import {
   type DocumentSubmission,
 } from '#modules/lending/borrowers/application/borrower-documents.service.js';
 import { BorrowerIdentity } from '#modules/lending/borrowers/application/borrower-identity.service.js';
-import type { BorrowerRecord } from '#modules/lending/borrowers/domain/borrower.js';
+import {
+  accountInUse,
+  type BorrowerAccountRecord,
+  type BorrowerRecord,
+} from '#modules/lending/borrowers/domain/borrower.js';
 import { borrowerView } from '#modules/lending/borrowers/domain/document-checklist.js';
 import { ProductsUseCases } from '#modules/lending/catalogue/application/products.use-cases.js';
 import { PRODUCTS, TERMS, type ProductRepository, type TermsRepository } from '#modules/lending/catalogue/domain/catalogue.repositories.js';
@@ -73,17 +77,19 @@ export class BorrowerAppUseCases {
 
   /** What the sign-in screen and app chrome show (public). */
   async branding() {
-    const [name, logo, supportPhone, currency] = await Promise.all([
+    const [name, logo, supportPhone, currency, formats] = await Promise.all([
       this.settings.platformName(),
       this.settings.platformLogo(),
       this.settings.supportPhone(),
       this.settings.currency(),
+      this.settings.moneyFormat(),
     ]);
     return {
       name: name || 'SME Lending',
       logo: logo || null,
       supportPhone: supportPhone || null,
       currency,
+      formats,
       testLoginEnabled: this.environment.testLoginEnabled,
     };
   }
@@ -117,7 +123,7 @@ export class BorrowerAppUseCases {
       providers: providers.map((p) => ({ ...p, openLoans: views.filter((l) => l.providerId === p.id).length })),
       loans: views,
       pending: pending.map((a) => ({ id: a.id, productName: a.productName, providerId: a.providerId, amount: a.requestedAmount })),
-      accounts: accounts.map((a) => ({ accountNumber: a.accountNumber, accountName: a.accountName })),
+      accounts: withChoice(accounts),
     };
   }
 
@@ -130,11 +136,10 @@ export class BorrowerAppUseCases {
       this.campaigns.acceptsOffers(s.borrower.id),
     ]);
     return {
-      accounts: accounts.map((a) => ({
-        accountNumber: a.accountNumber,
-        accountName: a.accountName,
-        source: a.source,
-        verifiedAt: a.verifiedAt,
+      accounts: withChoice(accounts).map((a, i) => ({
+        ...a,
+        source: accounts[i]!.source,
+        verifiedAt: accounts[i]!.verifiedAt,
       })),
       loansByStatus: summary.byStatus,
       borrowed: summary.borrowed,
@@ -193,7 +198,7 @@ export class BorrowerAppUseCases {
       terms: terms
         ? { id: terms.id, version: terms.version, content: terms.content, alreadyAccepted: accepted.includes(terms.id) }
         : null,
-      accounts: accounts.map((a) => ({ accountNumber: a.accountNumber, accountName: a.accountName })),
+      accounts: withChoice(accounts),
     };
   }
 
@@ -317,9 +322,26 @@ export class BorrowerAppUseCases {
       throw new ApiError(502, 'We could not reach the bank to load your accounts. Please try again.');
     }
     const { fullName } = await this.banking.applyLookup(s.borrower, lookup, { reason: 'BORROWER_REFRESH', ...meta });
-    return {
-      fullName,
-      accounts: lookup.accounts.map((a) => ({ accountNumber: a.accountNumber, accountName: a.accountName })),
-    };
+    // The stored accounts: a choice made before stays while the bank still lists that account.
+    return { fullName, accounts: withChoice(await this.banking.accounts(s.borrower.id)) };
   }
+
+  /** The account loans are paid into and scoring reads (see BorrowerBanking.chooseAccount). */
+  chooseAccount(s: BorrowerSession, accountNumber: string, meta: { ipAddress: string | null; userAgent: string | null }) {
+    return this.banking.chooseAccount(s.borrower, accountNumber, meta);
+  }
+}
+
+/**
+ * Accounts as the app shows them: `chosen` marks the one in use, the account the
+ * borrower chose or their only one. None is marked while they hold several and
+ * have not chosen: the app then asks them to.
+ */
+export function withChoice(accounts: readonly BorrowerAccountRecord[]) {
+  const inUse = accountInUse(accounts);
+  return accounts.map((a) => ({
+    accountNumber: a.accountNumber,
+    accountName: a.accountName,
+    chosen: a === inUse,
+  }));
 }

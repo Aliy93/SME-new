@@ -240,6 +240,16 @@ describe('a transfer', () => {
   });
 });
 
+describe('capital and tax references', () => {
+  it('are refused when asked for again, not only when the checker approves', async () => {
+    const capital = { providerId, direction: 'INJECT', amount: '10.00', reference: ref('CAP') };
+    await makeAndCheck('/api/v1/lending/accounting/capital', capital);
+    const again = await admin.post('/api/v1/lending/accounting/capital', capital);
+    expect(again.status).toBe(409);
+    expect(again.body.error?.message).toContain('already been posted');
+  });
+});
+
 describe('two people at once', () => {
   it('can never move more than there is', async () => {
     // Both ask for everything at the same moment; whatever got past the first

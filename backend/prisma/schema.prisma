@@ -880,6 +880,8 @@ model BorrowerCoreBankingProfile {
   lastError    String?   @db.NVarChar(1000)
   /// A fetch is running since then (the claim that keeps two instances from asking the bank at once).
   startedAt    DateTime?
+  /// The account the figures were read from: the one the borrower chose. Null: every verified account.
+  basis        String?   @db.NVarChar(34)
 }
 
 /// Accounts core banking confirmed belong to the borrower. A loan can only be
@@ -892,6 +894,8 @@ model BorrowerAccount {
   accountName   String?
   source        String   @default("CBS") // CBS | SIMULATED
   verifiedAt    DateTime @default(now())
+  /// When the borrower chose this account: loans are paid into it and scoring reads it. One a borrower at most.
+  chosenAt      DateTime?
 
   @@unique([borrowerId, accountNumber])
 }

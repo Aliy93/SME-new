@@ -94,7 +94,11 @@ function describePenalty(rule: ReturnType<typeof parsePenaltyRules>[number]): st
       ? Number(rule.value).toLocaleString('en-US', { minimumFractionDigits: 2 })
       : `${Number(rule.value)}%`;
   const when = rule.frequency === 'ONCE' ? 'once' : 'per day';
-  const range = rule.toDay ? `days ${rule.fromDay}–${rule.toDay}` : `from day ${rule.fromDay}`;
+  const range = !rule.toDay
+    ? `from day ${rule.fromDay}`
+    : rule.toDay === rule.fromDay
+      ? `on day ${rule.fromDay}`
+      : `days ${rule.fromDay}–${rule.toDay}`;
   return `${amount} ${when}, ${range} late`;
 }
 

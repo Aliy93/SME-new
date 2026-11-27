@@ -1,10 +1,11 @@
 import type { CbsCustomerInfo, CbsStatementLine } from '#modules/lending/domain/core-banking-data.js';
 
 /**
- * A borrower's core-banking figures for scoring: per verified account, the
- * customer record and six months of statement, reduced straight away to the
- * handful of numbers in CORE_BANKING_FIELDS. Kept (settings), so a borrower
- * browsing products does not send the bank a statement request per tap.
+ * A borrower's core-banking figures for scoring: for the account they chose
+ * (every verified account until they choose), the customer record and six
+ * months of statement, reduced straight away to the handful of numbers in
+ * CORE_BANKING_FIELDS. Kept (settings), so a borrower browsing products does
+ * not send the bank a statement request per tap.
  */
 
 export interface FiguresPolicy {
@@ -143,13 +144,23 @@ export function summarizeCustomer(infos: CbsCustomerInfo[], todayIso: string): C
   return values;
 }
 
+/**
+ * Whether stored figures were read from the accounts scoring reads now: the
+ * account the borrower chose (`basis`), or every account (null) until they
+ * choose. Figures of another account never decide a loan.
+ */
+export function sameBasis(profile: { basis?: string | null }, basis: string | null): boolean {
+  return (profile.basis ?? null) === basis;
+}
+
 /** Whether a stored profile is recent and complete enough not to ask the bank again. */
 export function profileIsCurrent(
-  profile: { fetchedAt: Date | null; attemptedAt: Date; lastError: string | null } | null,
+  profile: { fetchedAt: Date | null; attemptedAt: Date; lastError: string | null; basis?: string | null } | null,
   now: Date,
   policy: FiguresPolicy,
+  basis: string | null = null,
 ): boolean {
-  if (!profile) return false;
+  if (!profile || !sameBasis(profile, basis)) return false;
   if (profile.lastError)
     return now.getTime() - profile.attemptedAt.getTime() < RETRY_AFTER_FAILURE_MS;
   return (
@@ -159,11 +170,12 @@ export function profileIsCurrent(
 
 /** Whether a stored profile may still decide a loan. */
 export function figuresUsable(
-  profile: { fetchedAt: Date | null; attemptedAt: Date } | null,
+  profile: { fetchedAt: Date | null; attemptedAt: Date; basis?: string | null } | null,
   now: Date,
   policy: FiguresPolicy,
+  basis: string | null = null,
 ): boolean {
-  if (!profile) return false;
+  if (!profile || !sameBasis(profile, basis)) return false;
   // Without a complete read, the figures are those of the accounts that answered at the last attempt.
   const readAt = profile.fetchedAt ?? profile.attemptedAt;
   return now.getTime() - readAt.getTime() < policy.maxAgeMs;

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { inRange, isDueSoon, mostUrgentLoan, quickPicks } from './borrower-logic';
+import {
+  inRange,
+  isDueSoon,
+  keypadInput,
+  mostUrgentLoan,
+  quickPicks,
+  repaidSoFar,
+  typedAmount,
+} from './borrower-logic';
 
 interface LoanFixture {
   id: string;
@@ -101,5 +109,56 @@ describe('the "Due" badge in the navigation', () => {
     expect(isDueSoon([loan('a', { dueDate: '2026-11-28' })])).toBe(false);
     expect(isDueSoon([loan('a', { dueDate: null })])).toBe(false);
     expect(isDueSoon([])).toBe(false);
+  });
+});
+
+describe('the repayment keypad', () => {
+  const keys = (start: string, pressed: string[], replace = false) =>
+    pressed.reduce((text, key, i) => keypadInput(text, key, replace && i === 0), start);
+
+  it('types an amount with at most two decimals', () => {
+    expect(keys('', ['1', '2', '5', '0', '.', '5', '0', '9'])).toBe('1250.50');
+    expect(keys('', ['.', '5'])).toBe('0.5');
+    expect(keys('12.5', ['.'])).toBe('12.5');
+  });
+
+  it('drops leading zeros and stops at nine whole digits', () => {
+    expect(keys('', ['0', '0', '7'])).toBe('7');
+    expect(keys('999999999', ['9'])).toBe('999999999');
+  });
+
+  it('starts a new amount on the first digit after one was filled in', () => {
+    expect(keys('3316.25', ['5', '0', '0'], true)).toBe('500');
+    expect(keys('3316.25', ['.', '5'], true)).toBe('0.5');
+  });
+
+  it('edits a filled-in amount with the delete key', () => {
+    expect(keys('3316.25', ['back', '9'], true)).toBe('3316.29');
+    expect(keys('7', ['back', 'back'])).toBe('');
+  });
+
+  it('keeps what may stay of a typed or pasted amount', () => {
+    expect(typedAmount('1,250.505')).toBe('1250.50');
+    expect(typedAmount('ETB 300')).toBe('300');
+    expect(typedAmount('1.2.3')).toBe('1.23');
+  });
+});
+
+describe('what has been repaid on a loan', () => {
+  it('counts every part paid, not only the principal', () => {
+    expect(
+      repaidSoFar({
+        principalPaid: 300_000,
+        interestPaid: 4_000,
+        feePaid: 2_500,
+        penaltyPaid: 1_000,
+        taxPaid: 975,
+        interestAccrued: 9_000,
+        feeCharged: 2_500,
+        penaltyAccrued: 1_000,
+        taxAccrued: 1_725,
+        writtenOff: 50_000,
+      }),
+    ).toBe(308_475);
   });
 });

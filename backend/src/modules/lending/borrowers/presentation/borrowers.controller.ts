@@ -21,6 +21,7 @@ import { lp } from '#modules/lending/domain/access/lending-permissions.js';
 import { branchCode, ethiopianMobile, formBoolean, LendingId, reason } from '#modules/lending/kernel/presentation/lending-dto.js';
 import { PHONE_CHANGE_ACTION } from '../application/borrower-approval.handlers.js';
 import { BorrowersUseCases } from '../application/borrowers.use-cases.js';
+import { accountInUse } from '../domain/borrower.js';
 import { DocumentDto, documentDto } from './documents.controller.js';
 
 export const BorrowerListItemDto = apiSchema(
@@ -67,6 +68,10 @@ export const BorrowerDetailDto = apiSchema(
         accountName: z.string().nullable(),
         source: z.string(),
         verifiedAt: isoDateTime(),
+        /** The account in use: loans are paid into it and scoring reads it (chosen, or the only one). */
+        chosen: z.boolean(),
+        /** When the borrower chose it in the app; null when they did not (yet). */
+        chosenAt: isoDateTime().nullable(),
       }),
     ),
     applications: z.array(
@@ -156,6 +161,7 @@ export class BorrowersController extends BaseController {
     @Param('id', zod(LendingId)) id: string,
   ): Promise<ApiResult<ApiDto<typeof BorrowerDetailDto>>> {
     const d = await this.borrowers.detail(principal, id);
+    const inUse = accountInUse(d.accounts);
     return this.ok({
       id: d.borrower.id,
       phoneNumber: d.borrower.phoneNumber,
@@ -179,6 +185,8 @@ export class BorrowersController extends BaseController {
         accountName: a.accountName,
         source: a.source,
         verifiedAt: a.verifiedAt.toISOString(),
+        chosen: a === inUse,
+        chosenAt: a.chosenAt?.toISOString() ?? null,
       })),
       applications: d.applications.map((a) => ({ ...a, createdAt: a.createdAt.toISOString() })),
       dataRows: d.dataRows.map((r) => ({

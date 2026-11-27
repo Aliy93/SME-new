@@ -171,8 +171,22 @@ export function BorrowerDetailPage({ id }: Readonly<{ id: string }>) {
                   header: tf('account'),
                   cell: (a) => (
                     <div>
-                      <p className="font-mono">{a.accountNumber}</p>
+                      <p className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono">{a.accountNumber}</span>
+                        {a.chosen ? (
+                          <Badge tone="success" dot>
+                            {t('inUse')}
+                          </Badge>
+                        ) : null}
+                      </p>
                       <p className="text-xs text-muted-foreground">{a.accountName ?? '—'}</p>
+                      {a.chosen ? (
+                        <p className="text-xs text-muted-foreground">
+                          {a.chosenAt
+                            ? t('chosenOn', { date: formatDateTime(a.chosenAt, locale) })
+                            : t('onlyAccount')}
+                        </p>
+                      ) : null}
                     </div>
                   ),
                 },

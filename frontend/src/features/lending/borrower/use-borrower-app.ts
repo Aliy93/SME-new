@@ -18,6 +18,18 @@ export const useBranding = () =>
   });
 export const useMe = () => useLendingData<'GET /lending/app/me'>('/me', undefined, B);
 export const useHome = () => useLendingData<'GET /lending/app/home'>('/home', undefined, B);
+
+/**
+ * The lenders as the home screen has them (colour, icon), from the cache the
+ * app's frame fills: no request of its own. Empty until /home has loaded.
+ */
+export function useKnownLenders() {
+  const home = useLendingData<'GET /lending/app/home'>('/home', undefined, {
+    ...B,
+    enabled: false,
+  });
+  return home.data?.providers ?? [];
+}
 export const useProfile = () =>
   useLendingData<'GET /lending/app/profile'>('/profile', undefined, B);
 /** While the bank's records are being read, the answer is asked for again this often. */
@@ -132,5 +144,14 @@ export const useSubmitDocument = () =>
       expiresOn?: string | null;
     }
   >((body) => ({ path: '/documents', body }), B);
+/**
+ * Chooses the account in use: loans are paid into it and the limit comes from
+ * its bank records (worked out again: the app shows "checking" meanwhile).
+ */
+export const useChooseAccount = () =>
+  useLendingAction<'PUT /lending/app/accounts/chosen', string>(
+    (accountNumber) => ({ path: '/accounts/chosen', method: 'PUT', body: { accountNumber } }),
+    B,
+  );
 export const useRefreshAccounts = () =>
   useLendingAction<'POST /lending/app/accounts/refresh'>(() => ({ path: '/accounts/refresh' }), B);

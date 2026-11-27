@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApiSchemas } from '@/shared/api';
-import { mockApi, renderApp } from '@/testing/render';
+import { mockApi, renderApp, setLocation } from '@/testing/render';
 import { BorrowerLoanPage } from './loan-page';
 
 vi.mock('next/navigation', async () => (await import('@/testing/render')).nextNavigationModule());
@@ -128,5 +128,67 @@ describe('the borrower’s loan page', () => {
     renderApp(<BorrowerLoanPage id="loan-1" />);
     expect(await screen.findByText(/waiting for your PIN until/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Pay$/ })).toBeNull();
+  });
+});
+
+describe('repaying from the loan page', () => {
+  afterEach(() => setLocation('/'));
+  const amountField = () => screen.getByLabelText('Amount to pay') as HTMLInputElement;
+  const press = (...keys: string[]) =>
+    keys.forEach((key) => fireEvent.click(screen.getByRole('button', { name: key })));
+
+  it('opens the sheet from a Repay link, with what is due now filled in', async () => {
+    setLocation('/loans/loan-1', 'pay=1');
+    mockApi({ 'GET /api/app/loans/loan-1': detail() });
+    renderApp(<BorrowerLoanPage id="loan-1" />);
+    await screen.findByLabelText('Amount to pay');
+    expect(amountField().value).toBe('3316.25');
+    expect(screen.getByRole('button', { name: /^Pay .*3,316\.25$/ })).toBeTruthy();
+    // The first key starts a new amount, as on a calculator.
+    press('5', '0', '0');
+    expect(amountField().value).toBe('500');
+    expect(screen.getByText(/Left after this payment: .*8,816\.25/)).toBeTruthy();
+  });
+
+  it('opens it from the bar at the bottom, and refuses more than is owed', async () => {
+    mockApi({ 'GET /api/app/loans/loan-1': detail() });
+    renderApp(<BorrowerLoanPage id="loan-1" />);
+    expect(screen.queryByLabelText('Amount to pay')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Repay this loan' }));
+    await screen.findByLabelText('Amount to pay');
+    fireEvent.click(screen.getByRole('button', { name: /^Everything / }));
+    expect(amountField().value).toBe('9316.25');
+    press('Delete the last digit', '9');
+    expect(amountField().value).toBe('9316.29');
+    expect(screen.getByText(/Enter an amount from 1\.00 up to .*9,316\.25/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Pay' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('starts a wallet payment, hands the token to the super app and follows it on the page', async () => {
+    setLocation('/loans/loan-1', 'pay=1');
+    const postMessage = vi.fn();
+    vi.stubGlobal('myJsChannel', { postMessage });
+    const expiresAt = new Date(Date.now() + 2 * 60_000).toISOString();
+    const api = mockApi({
+      'GET /api/app/loans/loan-1': detail(),
+      'POST /api/app/loans/loan-1/repay': {
+        status: 'PENDING',
+        transactionId: 'tx-9',
+        paymentToken: 'token-9',
+        expiresAt,
+        receiptNo: null,
+      },
+      'GET /api/app/payments/tx-9': { status: 'PENDING', loanId: 'loan-1', receiptNo: null },
+    });
+    renderApp(<BorrowerLoanPage id="loan-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Pay .*3,316\.25$/ }));
+    expect(await screen.findByText(/Paying .*3,316\.25 from your wallet/)).toBeTruthy();
+    expect(postMessage).toHaveBeenCalledWith(JSON.stringify({ token: 'token-9' }));
+    expect(api.calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
+      { amount: '3316.25' },
+    ]);
+    // The sheet has closed and the bar is gone: no second payment while this one waits.
+    expect(screen.queryByLabelText('Amount to pay')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Repay this loan' })).toBeNull();
   });
 });

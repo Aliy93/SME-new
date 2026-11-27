@@ -30,9 +30,11 @@ export function kindLabel(kind: unknown): string {
 }
 
 function describePenalty(rule: Values, ctx: DisplayContext): string {
-  const range = rule.toDay
-    ? `days ${asText(rule.fromDay)}–${asText(rule.toDay)}`
-    : `from day ${asText(rule.fromDay)}`;
+  const range = !rule.toDay
+    ? `from day ${asText(rule.fromDay)}`
+    : asText(rule.toDay) === asText(rule.fromDay)
+      ? `on day ${asText(rule.fromDay)}`
+      : `days ${asText(rule.fromDay)}–${asText(rule.toDay)}`;
   const amount =
     rule.type === 'FIXED'
       ? ctx.money(rule.value)

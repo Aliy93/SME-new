@@ -239,7 +239,9 @@ export function decideEligibility(f: EligibilityFacts): EligibilityResult {
   if (f.openLoans.length + f.pendingApplications.length >= maxOpen) {
     return refuse(product, [
       'TOO_MANY_OPEN',
-      `You can have at most ${maxOpen} open loans and applications at a time.`,
+      maxOpen === 1
+        ? 'You can have only one open loan or application at a time.'
+        : `You can have at most ${maxOpen} open loans and applications at a time.`,
       { max: maxOpen },
     ]);
   }

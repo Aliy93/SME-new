@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { createContext, useContext, useMemo } from 'react';
 import { apiFetch } from '@/infrastructure/api/api-fetch';
 import { formatMoneyWith, moneyFormatFrom, type MoneyFormat } from '@/shared/lib/money';
 import type { SettingsData, SettingValue } from '../types';
@@ -34,17 +34,26 @@ export function useUpdateSettings() {
   });
 }
 
-/** Branding and formats every signed-in user may read (cached; changes are rare). */
-export function usePublicSettings() {
+/** Branding and formats every signed-in staff user may read (cached; changes are rare). */
+export function usePublicSettings(options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: settingsKeys.public,
     queryFn: async ({ signal }) =>
       (await apiFetch<{ values: Record<string, SettingValue> }>(`${BASE}/public`, { signal })).data
         .values,
     staleTime: 10 * 60_000,
+    enabled: options.enabled ?? true,
     meta: { backgroundErrorToast: false },
   });
 }
+
+/**
+ * The "format.*" values for screens whose users have no staff session (the
+ * borrower app reads them from its branding): inside it, useFormats uses
+ * these and never asks /api/settings/public, which answers staff only.
+ */
+const FormatValuesContext = createContext<Record<string, SettingValue> | null>(null);
+export const FormatValuesProvider = FormatValuesContext.Provider;
 
 /**
  * The product's money format, with a ready formatter. Until the settings load
@@ -57,7 +66,9 @@ export function useFormats(): {
   format: MoneyFormat;
   money: (value: number, currencyCode?: string) => string;
 } {
-  const { data } = usePublicSettings();
+  const provided = useContext(FormatValuesContext);
+  const { data: fetched } = usePublicSettings({ enabled: provided === null });
+  const data = provided ?? fetched;
   return useMemo(() => {
     const format = moneyFormatFrom(data);
     return {

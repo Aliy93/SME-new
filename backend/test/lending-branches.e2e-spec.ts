@@ -654,11 +654,19 @@ describe('when things move', () => {
     expect(await readable(manager)).toBe(200);
   });
 
-  it('a borrower of no branch is for staff of every branch', async () => {
-    await admin.put(`${L}/borrowers/${piassa.id}/branch`, { branchCode: null });
-    expect((await manager.get(`${L}/loans/${piassa.loanId}`)).status).toBe(404);
-    expect((await admin.get(`${L}/loans/${piassa.loanId}`)).status).toBe(200);
-    await admin.put(`${L}/borrowers/${piassa.id}/branch`, { branchCode: 'ADD02' });
+  it('a borrower handed back to core banking takes its branch at once, not at the next sign-in', async () => {
+    try {
+      const handedBack = await admin.put(`${L}/borrowers/${piassa.id}/branch`, { branchCode: null });
+      expect(handedBack.status, JSON.stringify(handedBack.body.error)).toBe(200);
+      const one = await admin.get<{ branch: { code: string; source: string } | null }>(`${L}/borrowers/${piassa.id}`);
+      expect(one.body.data.branch).toMatchObject({ code: expect.stringMatching(/^(ADD01|ADD02|BHD01|HAW01)$/), source: 'CBS' });
+      // Seen by the staff of that branch (the manager has the Addis Ababa district: ADD01 and ADD02), and by staff of every branch.
+      const inDistrict = ['ADD01', 'ADD02'].includes(one.body.data.branch!.code);
+      expect((await manager.get(`${L}/loans/${piassa.loanId}`)).status).toBe(inDistrict ? 200 : 404);
+      expect((await admin.get(`${L}/loans/${piassa.loanId}`)).status).toBe(200);
+    } finally {
+      await admin.put(`${L}/borrowers/${piassa.id}/branch`, { branchCode: 'ADD02' });
+    }
   });
 
   it('an officer moved to another branch is signed out, and sees that branch from then on', async () => {
