@@ -98,9 +98,14 @@ beforeAll(async () => {
 
 describe('signing in', () => {
   it('shows the branding without a session', async () => {
-    const reply = await borrower<{ name: string; testLoginEnabled: boolean }>('GET', '/api/v1/lending/app/branding');
+    const reply = await borrower<{ name: string; testLoginEnabled: boolean; formats: Record<string, string | number> }>(
+      'GET',
+      '/api/v1/lending/app/branding',
+    );
     expect(reply.status).toBe(200);
     expect(reply.body.data.testLoginEnabled).toBe(true);
+    // The money format, which a borrower cannot read from the staff settings.
+    expect(reply.body.data.formats).toMatchObject({ 'format.currencyCode': expect.any(String), 'format.decimals': expect.any(Number) });
   });
 
   it('refuses borrower routes without a session', async () => {

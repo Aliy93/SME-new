@@ -24,7 +24,14 @@ export class PrismaBorrowerQueries implements BorrowerQueries {
       ...(filter.status ? { status: filter.status } : { NOT: { status: 'MERGED' } }),
     };
     const q = filter.search?.trim();
-    if (q) where.OR = [{ phoneNumber: { contains: normalizePhone(q) || q } }, { fullName: { contains: q } }];
+    if (q) {
+      // The search box promises "name, phone or account".
+      where.OR = [
+        { phoneNumber: { contains: normalizePhone(q) || q } },
+        { fullName: { contains: q } },
+        { accounts: { some: { accountNumber: { contains: q } } } },
+      ];
+    }
     const [rows, total] = await Promise.all([
       this.prisma.db.borrower.findMany({
         where,

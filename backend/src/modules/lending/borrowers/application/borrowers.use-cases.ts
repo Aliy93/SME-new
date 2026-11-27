@@ -100,6 +100,9 @@ export class BorrowersUseCases {
       entityId: id,
       details: { from: borrower.branchCode, branchCode, source: branchCode ? 'STAFF' : null },
     });
+    // Handed back to core banking: ask it now, so the borrower is not without
+    // a branch (and out of sight of that branch's staff) until the next sign-in.
+    if (branchCode === null) await this.banking.relearnBranch(id);
   }
 
   private assertPlatformStaff(principal: Principal, message: string) {

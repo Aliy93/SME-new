@@ -5534,6 +5534,19 @@
           "currency": {
             "type": "string"
           },
+          "formats": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "type": "object"
+          },
           "logo": {
             "nullable": true,
             "type": "string"
@@ -5554,6 +5567,7 @@
           "logo",
           "supportPhone",
           "currency",
+          "formats",
           "testLoginEnabled"
         ],
         "type": "object"

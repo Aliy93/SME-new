@@ -485,9 +485,16 @@ describe('a repayment recorded by hand', () => {
   it('is never dated further back than the settings or the loan’s last movement allow', async () => {
     const path = `/api/v1/lending/loans/${loanId}/repayments`;
     const body = { amount: '10', reference: ref('SLIP'), source: 'CASH' };
-    expect((await admin.post(path, { ...body, paidOn: dayAgo(16) })).status).toBe(400);
+    const tooFarBack = await admin.post(path, { ...body, paidOn: dayAgo(16) });
+    expect(tooFarBack.status).toBe(400);
     // The reversal above is the loan's last movement: nothing is dated before it.
-    expect((await admin.post(path, { ...body, paidOn: dayAgo(9) })).status).toBe(409);
+    const beforeMovement = await admin.post(path, { ...body, paidOn: dayAgo(9) });
+    expect(beforeMovement.status).toBe(409);
+    // Both name the day the loan really accepts, not just the settings' limit.
+    const named = (reply: { body: { error?: { message?: string } } }) =>
+      /\d{4}-\d{2}-\d{2}/.exec(reply.body.error?.message ?? '')?.[0];
+    expect(named(tooFarBack)).toBeDefined();
+    expect(named(tooFarBack)).toBe(named(beforeMovement));
   });
 });
 

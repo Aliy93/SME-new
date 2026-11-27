@@ -278,6 +278,10 @@ export class AccountingUseCases {
   /** Validates a capital request now, so the maker sees mistakes at once. */
   async checkCapital(input: CapitalInput): Promise<void> {
     if (input.amount <= 0) throw new ApiError(400, 'Amount must be positive.', 'amount');
+    // Told now rather than when the checker's approval fails: the journal is keyed on the reference.
+    if (await this.posting.find(`CAPITAL:${input.providerId}:${input.reference}`)) {
+      throw new ApiError(409, `Reference ${input.reference} has already been posted.`, 'reference');
+    }
     if (input.direction === 'WITHDRAW') {
       const funds = await this.posting.fundPosition(input.providerId);
       if (input.amount > funds.available) {
@@ -329,8 +333,11 @@ export class AccountingUseCases {
     }, RETRY_DEADLOCKS);
   }
 
-  async checkTaxRemittance(input: { providerId: string; amount: Cents }): Promise<void> {
+  async checkTaxRemittance(input: { providerId: string; amount: Cents; reference?: string }): Promise<void> {
     if (input.amount <= 0) throw new ApiError(400, 'Amount must be positive.', 'amount');
+    if (input.reference && (await this.posting.find(`TAX_REMITTANCE:${input.providerId}:${input.reference}`))) {
+      throw new ApiError(409, `Reference ${input.reference} has already been remitted.`, 'reference');
+    }
     if (input.amount > (await this.posting.taxPayable(input.providerId))) {
       throw new ApiError(409, 'The remittance is more than the tax payable balance.');
     }

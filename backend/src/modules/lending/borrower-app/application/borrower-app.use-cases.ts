@@ -77,17 +77,19 @@ export class BorrowerAppUseCases {
 
   /** What the sign-in screen and app chrome show (public). */
   async branding() {
-    const [name, logo, supportPhone, currency] = await Promise.all([
+    const [name, logo, supportPhone, currency, formats] = await Promise.all([
       this.settings.platformName(),
       this.settings.platformLogo(),
       this.settings.supportPhone(),
       this.settings.currency(),
+      this.settings.moneyFormat(),
     ]);
     return {
       name: name || 'SME Lending',
       logo: logo || null,
       supportPhone: supportPhone || null,
       currency,
+      formats,
       testLoginEnabled: this.environment.testLoginEnabled,
     };
   }

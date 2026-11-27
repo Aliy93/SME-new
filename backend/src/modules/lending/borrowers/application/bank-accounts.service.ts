@@ -345,6 +345,11 @@ export class BorrowerBanking implements OnApplicationShutdown {
     });
   }
 
+  /** Asks core banking for a borrower's home branch now: staff handed it back to core banking. Never throws. */
+  relearnBranch(borrowerId: string): Promise<void> {
+    return this.learnBranch(borrowerId);
+  }
+
   /** Asks core banking which branch a borrower belongs to. */
   private async learnBranch(borrowerId: string): Promise<void> {
     try {

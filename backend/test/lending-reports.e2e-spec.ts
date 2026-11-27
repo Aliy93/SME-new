@@ -221,6 +221,18 @@ describe('reports', () => {
       expect((await loans(`&q=${encodeURIComponent(q)}`)).total, q).toBe(1);
     }
     expect((await loans('&q=nobody-at-all')).total).toBe(0);
+    // The Loans page's search ("Loan number, borrower or account") finds it the same ways.
+    for (const q of [borrower.loanNumber, borrower.phone, borrower.account]) {
+      const reply = await admin.get<Array<{ loanNumber: string }>>(`${L}/loans?q=${encodeURIComponent(q)}&pageSize=100`);
+      expect(reply.status, JSON.stringify(reply.body.error)).toBe(200);
+      expect(reply.body.data.map((l) => l.loanNumber), q).toContain(borrower.loanNumber);
+    }
+    // And the Borrowers page ("Name, phone or account").
+    for (const q of [borrower.phone, borrower.account]) {
+      const reply = await admin.get<Array<{ phoneNumber: string }>>(`${L}/borrowers?q=${encodeURIComponent(q)}&pageSize=100`);
+      expect(reply.status, JSON.stringify(reply.body.error)).toBe(200);
+      expect(reply.body.data.length, q).toBeGreaterThan(0);
+    }
     expect((await loans('&standing=CURRENT')).total).toBe(1);
     expect((await loans('&standing=OVERDUE')).total).toBe(0);
     expect((await loans('&sort=principal:asc')).total).toBe(1);

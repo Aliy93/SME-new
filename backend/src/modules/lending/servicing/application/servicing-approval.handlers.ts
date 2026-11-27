@@ -105,7 +105,14 @@ export class ServicingApprovalHandlers implements OnModuleInit {
     if (day > now) throw new ApiError(400, 'A payment cannot be dated in the future.', 'paidOn');
     const furthest = now - (await this.settings.maxBackdateDays());
     if (day < furthest) {
-      throw new ApiError(400, `A payment can be dated ${dayToIso(furthest)} at the earliest.`, 'paidOn');
+      // Name the day that is actually accepted: the loan's own history (its
+      // last payment) may allow even less than the settings do.
+      const earliest = await this.book.earliestPaymentDay(loan.id);
+      throw new ApiError(
+        400,
+        `A payment can be dated ${dayToIso(Math.max(furthest, earliest))} at the earliest.`,
+        'paidOn',
+      );
     }
     if (day < now) await this.book.owedOn(loan.id, day);
     return day;

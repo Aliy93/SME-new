@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Hash of the contract this file was generated from. */
-export const CONTRACT_HASH = 'd83b2b8e1a6996c6';
+export const CONTRACT_HASH = '5857b7255d320a85';
 
 export interface ApprovalPolicyEntry {
   action: string;
@@ -1115,6 +1115,7 @@ export interface LendingBorrowerSignIn {
 
 export interface LendingBranding {
   currency: string;
+  formats: Record<string, string | number>;
   logo: string | null;
   name: string;
   supportPhone: string | null;

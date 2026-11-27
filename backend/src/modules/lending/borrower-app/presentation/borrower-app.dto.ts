@@ -13,6 +13,8 @@ export const BrandingDto = apiSchema(
     logo: z.string().nullable(),
     supportPhone: z.string().nullable(),
     currency: z.string(),
+    /** The money format ("format.*" settings, keyed as stored): the app formats amounts as the console does. */
+    formats: z.record(z.string(), z.union([z.string(), z.number()])),
     testLoginEnabled: z.boolean(),
   }),
 );

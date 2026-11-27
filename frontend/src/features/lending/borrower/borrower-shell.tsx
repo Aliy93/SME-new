@@ -4,9 +4,14 @@ import { FlaskConical } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
+import { FormatValuesProvider } from '@/features/settings/hooks/use-settings';
+import type { SettingValue } from '@/features/settings/types';
 import { isDueSoon } from './borrower-logic';
 import { MINI_TABS, MiniTabBar } from './mini/mini-shell';
-import { useHome, useMe } from './use-borrower-app';
+import { useBranding, useHome, useMe } from './use-borrower-app';
+
+/** Until the branding arrives the money format's defaults apply. */
+const NO_FORMAT_VALUES: Record<string, SettingValue> = {};
 
 /**
  * The borrower app's frame, in the look of gebeya-new's mini app: the warm
@@ -18,12 +23,15 @@ export function BorrowerShell({ children }: Readonly<{ children: ReactNode }>) {
   const t = useTranslations('lending.app');
   const pathname = usePathname();
   const me = useMe();
+  // The bank's money format: a borrower cannot read the staff settings.
+  const branding = useBranding();
   // The same query as the home page (cached and shared), read once by this layout.
   const home = useHome();
   const loans = home.data?.loans ?? [];
   const alert = loans.some((l) => l.daysPastDue > 0) ? 'overdue' : isDueSoon(loans) ? 'due' : null;
   const tab = MINI_TABS.find((item) => item.href === pathname);
   return (
+    <FormatValuesProvider value={branding.data?.formats ?? NO_FORMAT_VALUES}>
     <div className="mini-app flex min-h-dvh flex-col">
       {me.data?.isTest ? (
         <p
@@ -37,5 +45,6 @@ export function BorrowerShell({ children }: Readonly<{ children: ReactNode }>) {
       <div className="flex flex-1 flex-col">{children}</div>
       {tab ? <MiniTabBar active={tab.key} alert={alert} /> : null}
     </div>
+    </FormatValuesProvider>
   );
 }

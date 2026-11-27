@@ -57,6 +57,9 @@ export class PrismaServicingQueries implements ServicingQueries {
         { loanNumber: { contains: q } },
         { borrower: { phoneNumber: { contains: normalizePhone(q) || q } } },
         { borrower: { fullName: { contains: q } } },
+        // The search box promises "loan number, borrower or account".
+        { disbursementAccount: { contains: q } },
+        { borrower: { accounts: { some: { accountNumber: { contains: q } } } } },
       ];
     }
     const [rows, total] = await Promise.all([

@@ -283,6 +283,18 @@ export class LendingSettings implements OnModuleInit {
   }
   supportPhone = () => this.settings.string('platform.supportPhone');
   currency = () => this.settings.string('format.currencyCode');
+  /**
+   * The money format ("format.*" settings, keyed as stored) for the borrower
+   * app, which has no staff session to read the public settings with.
+   */
+  async moneyFormat(): Promise<Record<string, string | number>> {
+    const keys = ['format.currencyCode', 'format.currencyPosition', 'format.decimalSeparator', 'format.thousandSeparator'];
+    const [texts, decimals] = await Promise.all([
+      Promise.all(keys.map((key) => this.settings.string(key))),
+      this.settings.number('format.decimals'),
+    ]);
+    return { ...Object.fromEntries(keys.map((key, i) => [key, texts[i] ?? ''])), 'format.decimals': decimals };
+  }
   applicationsEnabled = () => this.settings.boolean('lending.applicationsEnabled');
   linkPhoneByVerifiedAccount = () => this.settings.boolean('lending.linkPhoneByVerifiedAccount');
   refuseAfterWriteOff = () => this.settings.boolean('lending.refuseAfterWriteOff');
