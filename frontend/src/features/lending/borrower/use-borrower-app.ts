@@ -110,8 +110,8 @@ export const useTestLogin = () =>
 export const useLogout = () =>
   useLendingAction<'POST /lending/app/auth/logout'>(() => ({ path: '/auth/logout' }), B);
 export const useOffersChoice = () =>
-  useLendingAction<'PUT /lending/app/offers', boolean>(
-    (accepts) => ({ path: '/offers', method: 'PUT', body: { accepts } }),
+  useLendingAction<'POST /lending/app/offers', boolean>(
+    (accepts) => ({ path: '/offers', body: { accepts } }),
     B,
   );
 export const useQuote = () =>
@@ -125,8 +125,8 @@ export const useApply = () =>
     { productId: string; amount: string; accountNumber: string; acceptedTermsId: string | null }
   >((body) => ({ path: '/applications', body }), B);
 export const useCancelApplication = () =>
-  useLendingAction<'DELETE /lending/app/applications/{id}', string>(
-    (id) => ({ path: `/applications/${seg(id)}`, method: 'DELETE' }),
+  useLendingAction<'POST /lending/app/applications/{id}/withdraw', string>(
+    (id) => ({ path: `/applications/${seg(id)}/withdraw` }),
     B,
   );
 export const useRepay = () =>
@@ -149,8 +149,8 @@ export const useSubmitDocument = () =>
  * its bank records (worked out again: the app shows "checking" meanwhile).
  */
 export const useChooseAccount = () =>
-  useLendingAction<'PUT /lending/app/accounts/chosen', string>(
-    (accountNumber) => ({ path: '/accounts/chosen', method: 'PUT', body: { accountNumber } }),
+  useLendingAction<'POST /lending/app/accounts/chosen', string>(
+    (accountNumber) => ({ path: '/accounts/chosen', body: { accountNumber } }),
     B,
   );
 export const useRefreshAccounts = () =>

@@ -135,7 +135,13 @@ export class BorrowerAppController extends BaseController {
     });
   }
 
-  @Put('offers')
+  // Each change the app makes has a POST form: bank proxies and some super-app
+  // containers drop PUT and DELETE before they reach the server, and the app
+  // then only sees a failed connection. The PUT and DELETE forms stay for app
+  // copies already open on phones.
+
+  @Post('offers')
+  @HttpCode(200)
   @ApiOperation({ summary: 'Whether the borrower wants offers by SMS' })
   @ApiZodBody(OffersChoiceSchema)
   @ApiEnvelope(200, 'Recorded')
@@ -145,6 +151,17 @@ export class BorrowerAppController extends BaseController {
   ): Promise<ApiResult<null>> {
     await this.app.setOffers(session(ctx), body.accepts);
     return this.empty('Saved.');
+  }
+
+  @Put('offers')
+  @ApiOperation({ summary: 'Whether the borrower wants offers by SMS (as POST /offers)' })
+  @ApiZodBody(OffersChoiceSchema)
+  @ApiEnvelope(200, 'Recorded')
+  offersByPut(
+    @CurrentBorrower() ctx: BorrowerContext,
+    @Body(zod(OffersChoiceSchema)) body: z.infer<typeof OffersChoiceSchema>,
+  ): Promise<ApiResult<null>> {
+    return this.offers(ctx, body);
   }
 
   @Get('products')
@@ -301,7 +318,8 @@ export class BorrowerAppController extends BaseController {
     });
   }
 
-  @Delete('applications/:id')
+  @Post('applications/:id/withdraw')
+  @HttpCode(200)
   @ApiOperation({ summary: 'Withdraw an application still waiting for review or for documents' })
   @ApiEnvelope(200, 'Cancelled')
   async cancel(
@@ -310,6 +328,16 @@ export class BorrowerAppController extends BaseController {
   ): Promise<ApiResult<null>> {
     await this.app.cancel(session(ctx), id);
     return this.empty('Application cancelled.');
+  }
+
+  @Delete('applications/:id')
+  @ApiOperation({ summary: 'Withdraw an application (as POST /applications/{id}/withdraw)' })
+  @ApiEnvelope(200, 'Cancelled')
+  cancelByDelete(
+    @CurrentBorrower() ctx: BorrowerContext,
+    @Param('id', zod(LendingId)) id: string,
+  ): Promise<ApiResult<null>> {
+    return this.cancel(ctx, id);
   }
 
   @Get('loans')
@@ -403,7 +431,8 @@ export class BorrowerAppController extends BaseController {
     return this.ok(accountsDto(await this.app.accounts(session(ctx))));
   }
 
-  @Put('accounts/chosen')
+  @Post('accounts/chosen')
+  @HttpCode(200)
   @ApiOperation({
     summary: 'Choose the account loans are paid into and credit scoring reads (one of the verified accounts)',
   })
@@ -417,6 +446,18 @@ export class BorrowerAppController extends BaseController {
     await enforceLimit(this.limits, res, 'accountChoice', ctx.borrower.id);
     const accounts = await this.app.chooseAccount(session(ctx), body.accountNumber, clientMeta());
     return this.ok(accountsDto(accounts), 'Account saved.');
+  }
+
+  @Put('accounts/chosen')
+  @ApiOperation({ summary: 'Choose the account loans are paid into (as POST /accounts/chosen)' })
+  @ApiZodBody(ChooseAccountSchema)
+  @ApiEnvelope(200, 'Accounts', { type: 'array', items: BorrowerAccountDto.ref })
+  chooseAccountByPut(
+    @CurrentBorrower() ctx: BorrowerContext,
+    @Body(zod(ChooseAccountSchema)) body: z.infer<typeof ChooseAccountSchema>,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<ApiResult<Array<ApiDto<typeof BorrowerAccountDto>>>> {
+    return this.chooseAccount(ctx, body, res);
   }
 
   @Post('accounts/refresh')

@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Hash of the contract this file was generated from. */
-export const CONTRACT_HASH = '2c9f7f325ad29a5f';
+export const CONTRACT_HASH = 'ab999dedc1ddff3f';
 
 export interface ApprovalPolicyEntry {
   action: string;
@@ -3760,8 +3760,18 @@ export interface ApiOperations {
     data: LendingBorrowerAccount[];
     paginated: false;
   };
-  "PUT /lending/app/accounts/chosen": {
+  "POST /lending/app/accounts/chosen": {
     /** Choose the account loans are paid into and credit scoring reads (one of the verified accounts) */
+    params: never;
+    query: never;
+    body: {
+      accountNumber: string;
+    };
+    data: LendingBorrowerAccount[];
+    paginated: false;
+  };
+  "PUT /lending/app/accounts/chosen": {
+    /** Choose the account loans are paid into (as POST /accounts/chosen) */
     params: never;
     query: never;
     body: {
@@ -3808,6 +3818,14 @@ export interface ApiOperations {
     paginated: false;
   };
   "DELETE /lending/app/applications/{id}": {
+    /** Withdraw an application (as POST /applications/{id}/withdraw) */
+    params: { id: string };
+    query: never;
+    body: never;
+    data: Record<string, unknown>;
+    paginated: false;
+  };
+  "POST /lending/app/applications/{id}/withdraw": {
     /** Withdraw an application still waiting for review or for documents */
     params: { id: string };
     query: never;
@@ -3918,8 +3936,18 @@ export interface ApiOperations {
     data: LendingBorrowerMe;
     paginated: false;
   };
-  "PUT /lending/app/offers": {
+  "POST /lending/app/offers": {
     /** Whether the borrower wants offers by SMS */
+    params: never;
+    query: never;
+    body: {
+      accepts: boolean;
+    };
+    data: Record<string, unknown>;
+    paginated: false;
+  };
+  "PUT /lending/app/offers": {
+    /** Whether the borrower wants offers by SMS (as POST /offers) */
     params: never;
     query: never;
     body: {

@@ -9,7 +9,10 @@ export const borrowerBranding = borrowerRoute('GET /lending/app/branding');
 export const borrowerConnect = borrowerRoute('POST /lending/app/auth/connect');
 export const borrowerTestLogin = borrowerRoute('POST /lending/app/auth/test-login');
 export const borrowerLogout = borrowerRoute('POST /lending/app/auth/logout');
-export const borrowerOffersChoice = borrowerRoute('PUT /lending/app/offers');
+// The app's changes go as POST: bank proxies and some super-app containers drop
+// PUT and DELETE. The PUT and DELETE forms stay for app copies already open.
+export const borrowerOffersChoice = borrowerRoute('POST /lending/app/offers');
+export const borrowerOffersChoiceByPut = borrowerRoute('PUT /lending/app/offers');
 export const borrowerMe = borrowerRoute('GET /lending/app/me');
 export const borrowerHome = borrowerRoute('GET /lending/app/home');
 export const borrowerProfile = borrowerRoute('GET /lending/app/profile');
@@ -20,7 +23,12 @@ export const borrowerProviderCredit = borrowerRoute('GET /lending/app/providers/
 export const borrowerApplications = borrowerRoute('GET /lending/app/applications');
 export const borrowerApply = borrowerRoute('POST /lending/app/applications', { timeoutMs: 60_000 });
 export const borrowerApplication = borrowerRoute('GET /lending/app/applications/{id}');
-export const borrowerCancelApplication = borrowerRoute('DELETE /lending/app/applications/{id}');
+export const borrowerCancelApplication = borrowerRoute(
+  'POST /lending/app/applications/{id}/withdraw',
+);
+export const borrowerCancelApplicationByDelete = borrowerRoute(
+  'DELETE /lending/app/applications/{id}',
+);
 export const borrowerLoans = borrowerRoute('GET /lending/app/loans');
 export const borrowerLoan = borrowerRoute('GET /lending/app/loans/{id}');
 export const borrowerRepay = borrowerRoute('POST /lending/app/loans/{id}/repay', {
@@ -33,4 +41,5 @@ export const borrowerSubmitDocument = borrowerRoute('POST /lending/app/documents
 });
 export const borrowerAccounts = borrowerRoute('GET /lending/app/accounts');
 export const borrowerRefreshAccounts = borrowerRoute('POST /lending/app/accounts/refresh');
-export const borrowerChooseAccount = borrowerRoute('PUT /lending/app/accounts/chosen');
+export const borrowerChooseAccount = borrowerRoute('POST /lending/app/accounts/chosen');
+export const borrowerChooseAccountByPut = borrowerRoute('PUT /lending/app/accounts/chosen');

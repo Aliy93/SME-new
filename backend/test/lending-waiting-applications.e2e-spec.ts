@@ -318,15 +318,22 @@ describe('a waiting application the borrower no longer wants', () => {
 
   beforeAll(() => borrower.signIn());
 
-  it('can be withdrawn', async () => {
+  it('can be withdrawn, with POST as the app sends it, or with DELETE', async () => {
     await borrower.sendText(licenceTypeId, unique('DOC'));
     await borrower.sendText(statementTypeId, unique('DOC'));
     const reply = await borrower.apply(products.instant);
     expect(reply.body.data.status).toBe('AWAITING_DOCUMENTS');
-    const withdrawn = await borrower.call('DELETE', `/applications/${reply.body.data.applicationId}`);
+    const withdrawn = await borrower.call('POST', `/applications/${reply.body.data.applicationId}/withdraw`);
     expect(withdrawn.status, JSON.stringify(withdrawn.body.error)).toBe(200);
     expect((await borrower.application(reply.body.data.applicationId)).body.data.status).toBe('CANCELLED');
-    // Free to apply again.
+    // Only once.
+    expect((await borrower.call('POST', `/applications/${reply.body.data.applicationId}/withdraw`)).status).toBe(409);
+
+    // Free to apply again; this one goes the older way.
     expect((await borrower.eligibility(products.instant)).body.data.eligible).toBe(true);
+    const again = await borrower.apply(products.instant);
+    expect(again.body.data.status).toBe('AWAITING_DOCUMENTS');
+    const byDelete = await borrower.call('DELETE', `/applications/${again.body.data.applicationId}`);
+    expect(byDelete.status, JSON.stringify(byDelete.body.error)).toBe(200);
   });
 });

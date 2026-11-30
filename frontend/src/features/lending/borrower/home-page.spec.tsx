@@ -155,7 +155,7 @@ describe('the account in use, on the home screen', () => {
 
   it('asks a borrower with several accounts to choose one, and does not let them skip it', async () => {
     const api = stub(TWO, {
-      'PUT /api/app/accounts/chosen': ({ body }: { body: { accountNumber: string } }) =>
+      'POST /api/app/accounts/chosen': ({ body }: { body: { accountNumber: string } }) =>
         TWO.map((a) => ({
           ...a,
           chosen: a.accountNumber === body.accountNumber,
@@ -170,7 +170,9 @@ describe('the account in use, on the home screen', () => {
     expect(within(sheet).getByText('0911 22 33 44')).toBeTruthy();
     fireEvent.click(within(sheet).getByRole('button', { name: /200010000003/ }));
     await waitFor(() =>
-      expect(api.calls.find((c) => c.method === 'PUT')?.body).toEqual({
+      expect(
+        api.calls.find((c) => c.method === 'POST' && c.path === '/api/app/accounts/chosen')?.body,
+      ).toEqual({
         accountNumber: '200010000003',
       }),
     );

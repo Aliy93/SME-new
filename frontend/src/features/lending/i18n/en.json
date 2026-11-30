@@ -585,7 +585,7 @@
       "bankEveryone": "The bank (every borrower)",
       "providerProducts": "A provider's products",
       "everyone": "Every borrower",
-      "usedBy": "Asked for by",
+      "usedBy": "Applies to",
       "approved": "Approved",
       "statusActive": "Active",
       "statusInactive": "Inactive",
@@ -606,9 +606,11 @@
         "sortOrder": "Order",
         "status": "Status",
         "askAboveAmount": "Ask only for products lending more than",
-        "askAboveAmountHelp": "Leave empty to ask with every product. With an amount, a small starter product can ask for less."
+        "askAboveAmountHelp": "Leave empty to ask it of every borrower. With an amount, only products lending more than it ask for it, so a small starter product can ask for less.",
+        "askAboveAmountHelpProvider": "Only the products that tick it ask for it (Products › Edit › Documents). Leave empty for all of them; with an amount, only those lending more than it."
       },
-      "aboveAmount": "Products lending more than {amount}"
+      "aboveAmount": "Products lending more than {amount}",
+      "noProductYet": "No product yet — tick it under a product’s Documents"
     },
     "products": {
       "title": "Products",

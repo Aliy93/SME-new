@@ -243,7 +243,7 @@ describe('the account a loan is paid into', () => {
           maxAmount: 900_000,
           accounts,
         }),
-      'PUT /api/app/accounts/chosen': ({ body }: { body: { accountNumber: string } }) => {
+      'POST /api/app/accounts/chosen': ({ body }: { body: { accountNumber: string } }) => {
         accounts = two.map((a) => ({ ...a, chosen: a.accountNumber === body.accountNumber }));
         return accounts.map((a) => ({ ...a, source: 'CBS', verifiedAt: '2026-11-26T10:00:00Z' }));
       },
@@ -253,7 +253,9 @@ describe('the account a loan is paid into', () => {
     expect(within(sheet).queryByRole('button', { name: 'Close' })).toBeNull();
     fireEvent.click(within(sheet).getByRole('button', { name: /200010000003/ }));
     await vi.waitFor(() =>
-      expect(api.calls.find((c) => c.method === 'PUT')?.body).toEqual({
+      expect(
+        api.calls.find((c) => c.method === 'POST' && c.path === '/api/app/accounts/chosen')?.body,
+      ).toEqual({
         accountNumber: '200010000003',
       }),
     );

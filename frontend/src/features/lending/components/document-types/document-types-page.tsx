@@ -100,7 +100,7 @@ export function DocumentTypesPage() {
           </span>
         ) : (
           <span className="text-muted-foreground">
-            {d.scope === 'GLOBAL' ? t('everyone') : '—'}
+            {d.scope === 'GLOBAL' ? t('everyone') : t('noProductYet')}
           </span>
         ),
     },
@@ -241,7 +241,11 @@ function DocumentTypeFields({ editing, scoped }: Readonly<{ editing: boolean; sc
       <TextField<Values>
         name="askAboveAmount"
         label={t('fields.askAboveAmount')}
-        description={t('fields.askAboveAmountHelp')}
+        description={
+          scope === 'PRODUCT'
+            ? t('fields.askAboveAmountHelpProvider')
+            : t('fields.askAboveAmountHelp')
+        }
         inputMode="decimal"
         className="col-span-full"
       />
