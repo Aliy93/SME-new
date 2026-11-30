@@ -192,11 +192,17 @@ describe('borrowing', () => {
     expect(home.body.data.accounts.some((a) => a.chosen)).toBe(false);
 
     expect(
-      (await borrower('PUT', '/api/v1/lending/app/accounts/chosen', { accountNumber: '9990000000001' })).status,
+      (await borrower('POST', '/api/v1/lending/app/accounts/chosen', { accountNumber: '9990000000001' })).status,
     ).toBe(404);
 
+    // POST is what the app sends (proxies may drop PUT); PUT still works for open app copies.
+    const first = listed.body.data[0]!.accountNumber;
+    const byPut = await borrower<Account[]>('PUT', '/api/v1/lending/app/accounts/chosen', { accountNumber: first });
+    expect(byPut.status, JSON.stringify(byPut.body.error)).toBe(200);
+    expect(byPut.body.data.filter((a) => a.chosen).map((a) => a.accountNumber)).toEqual([first]);
+
     const target = listed.body.data[1]!.accountNumber;
-    const chosen = await borrower<Account[]>('PUT', '/api/v1/lending/app/accounts/chosen', {
+    const chosen = await borrower<Account[]>('POST', '/api/v1/lending/app/accounts/chosen', {
       accountNumber: target,
     });
     expect(chosen.status, JSON.stringify(chosen.body.error)).toBe(200);

@@ -292,7 +292,7 @@ describe('each person', () => {
 describe('offers', () => {
   it('leave out whoever asked for none, up to the last moment', async () => {
     const [app, branch] = people;
-    const choice = await api.call('PUT', '/api/v1/lending/app/offers', {
+    const choice = await api.call('POST', '/api/v1/lending/app/offers', {
       clientIp: freshIp(),
       headers: { [SESSION]: app!.session },
       body: { accepts: false },
