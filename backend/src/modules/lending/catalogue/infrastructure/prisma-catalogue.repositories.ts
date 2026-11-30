@@ -401,6 +401,7 @@ class DocTypeMapper extends PersistenceMapper<DocumentType, DocTypeRecord, DocTy
       description: r.description,
       kind: r.kind as DocumentKind,
       requiresExpiry: r.requiresExpiry,
+      askAboveAmount: r.askAboveAmount === null ? null : decimalText(r.askAboveAmount),
       status: r.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
       sortOrder: r.sortOrder,
     });

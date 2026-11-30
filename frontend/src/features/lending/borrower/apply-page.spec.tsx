@@ -20,6 +20,8 @@ const answer = (overrides: Partial<Eligibility>): Eligibility => ({
   maxAmount: 0,
   documents: [],
   documentsReady: true,
+  documentsSent: true,
+  reviewHours: 4,
   terms: null,
   accounts: [{ accountNumber: '1000234567890', accountName: 'Abebe Bekele', chosen: true }],
   ...overrides,
@@ -139,6 +141,88 @@ describe('applying for a loan', () => {
       accountNumber: '1000234567890',
       acceptedTermsId: 't-1',
     });
+  });
+
+  const document = (status: 'MISSING' | 'PENDING'): Eligibility['documents'][number] => ({
+    typeId: 'type-1',
+    name: 'Trade licence',
+    description: '',
+    kind: 'FILE',
+    requiresExpiry: false,
+    providerName: null,
+    status,
+    satisfied: false,
+    approved: null,
+    pending:
+      status === 'PENDING'
+        ? {
+            fileName: 'licence.pdf',
+            value: null,
+            expiresOn: null,
+            submittedAt: '2026-11-30T08:00:00Z',
+          }
+        : null,
+    rejected: null,
+  });
+
+  it('waits for documents that are not sent yet', async () => {
+    mockApi({
+      'GET /api/app/products/p1/eligibility': answer({
+        eligible: true,
+        reasonCode: 'ELIGIBLE',
+        reason: 'You are eligible.',
+        maxAmount: 900_000,
+        documents: [document('MISSING')],
+        documentsReady: false,
+        documentsSent: false,
+      }),
+      'POST /api/app/products/p1/quote': quote,
+    });
+    renderApp(<ApplyPage id="p1" />);
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: '5,000' } });
+    await wait(500);
+    expect(await screen.findByText('Send the documents above to apply.')).toBeTruthy();
+    const review = screen.getByRole('button', { name: 'Review and apply' }) as HTMLButtonElement;
+    expect(review.disabled).toBe(true);
+  });
+
+  it('applies while documents are being checked, and says the money waits for them', async () => {
+    const api = mockApi({
+      'GET /api/app/products/p1/eligibility': answer({
+        eligible: true,
+        reasonCode: 'ELIGIBLE',
+        reason: 'You are eligible.',
+        maxAmount: 900_000,
+        documents: [document('PENDING')],
+        documentsReady: false,
+        documentsSent: true,
+        reviewHours: 4,
+      }),
+      'POST /api/app/products/p1/quote': quote,
+      'POST /api/app/applications': {
+        applicationId: 'a-2',
+        applicationNo: 'APP-000124',
+        status: 'AWAITING_DOCUMENTS',
+        loanId: null,
+        disbursement: null,
+      },
+    });
+    renderApp(<ApplyPage id="p1" />);
+    expect(await screen.findByText(/Usually checked within 4 hours/)).toBeTruthy();
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: '5,000' } });
+    await wait(500);
+    expect(await screen.findByText('Once your documents are approved')).toBeTruthy();
+    const review = screen.getByRole('button', { name: 'Review and apply' }) as HTMLButtonElement;
+    await vi.waitFor(() => expect(review.disabled).toBe(false));
+    fireEvent.click(review);
+
+    expect(await screen.findByText(/We send the money as soon as they are approved/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Apply now' }));
+    expect(await screen.findByText('Application saved')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'View the application' }).getAttribute('href')).toBe(
+      '/applications/a-2',
+    );
+    expect(api.calls.some((c) => c.path === '/api/app/applications')).toBe(true);
   });
 });
 

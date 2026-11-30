@@ -76,7 +76,10 @@ export const HomeDto = apiSchema(
       z.object({ id: z.string(), name: z.string(), colorHex: z.string(), icon: z.string(), openLoans: z.int() }),
     ),
     loans: z.array(LoanViewSchema.extend({ providerId: z.string() })),
-    pending: z.array(z.object({ id: z.string(), productName: z.string(), providerId: z.string(), amount: Money })),
+    /** Open applications: SUBMITTED (with a loan officer) or AWAITING_DOCUMENTS. */
+    pending: z.array(
+      z.object({ id: z.string(), productName: z.string(), providerId: z.string(), amount: Money, status: z.string() }),
+    ),
     accounts: z.array(AccountSchema),
   }),
 );
@@ -128,7 +131,12 @@ export const BorrowerEligibilityDto = apiSchema(
     minAmount: Money,
     maxAmount: Money,
     documents: z.array(DocumentItemSchema),
+    /** Every document approved: applying goes straight on. */
     documentsReady: z.boolean(),
+    /** Every document sent: applying is possible, and waits while any is still being checked. */
+    documentsSent: z.boolean(),
+    /** The usual time to review a document, in hours; 0 when no target is set. */
+    reviewHours: z.int(),
     terms: z
       .object({ id: z.string(), version: z.int(), content: z.string(), alreadyAccepted: z.boolean() })
       .nullable(),
@@ -200,6 +208,12 @@ export const BorrowerApplicationDto = apiSchema(
     reviewNote: z.string().nullable(),
     loanId: z.string().nullable(),
     documents: z.array(z.object({ name: z.string(), version: z.int() })),
+    /** While it waits for documents: where each one stands (empty otherwise, and in lists). */
+    checklist: z.array(DocumentItemSchema),
+    /** While it waits for documents: when it lapses if they are not all approved. */
+    lapsesAt: isoDateTime().nullable(),
+    /** The usual time to review a document, in hours; 0 when no target is set (and in lists). */
+    reviewHours: z.int(),
     createdAt: isoDateTime(),
   }),
 );

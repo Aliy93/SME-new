@@ -73,9 +73,13 @@ type Sheet = 'terms' | 'confirm' | 'accounts' | null;
  * charges included), the account the money goes to and the lender's terms;
  * then a confirmation, and the outcome. `?lender=` (from the home screen)
  * gives the lender's colour.
+ *
+ * Applying needs every document sent, not approved: while any is still being
+ * checked the application waits and goes ahead by itself once they are.
  */
 export function ApplyPage({ id }: Readonly<{ id: string }>) {
   const t = useTranslations('lending.app.apply');
+  const td = useTranslations('lending.app.documents');
   const te = useTranslations('errors');
   const params = useSearchParams();
   const money = useMoney();
@@ -163,7 +167,9 @@ export function ApplyPage({ id }: Readonly<{ id: string }>) {
   const account = chosen?.accountNumber ?? '';
   const chooseNow =
     mustChoose(e.accounts) && !e.accounts.some((a) => a.accountNumber === justChose);
-  const missing = !e.documentsReady
+  // Documents still being checked do not stop applying: the application waits for them.
+  const waiting = !e.documentsReady;
+  const missing = !e.documentsSent
     ? t('missing.documents')
     : !valid
       ? t('missing.amount')
@@ -228,8 +234,19 @@ export function ApplyPage({ id }: Readonly<{ id: string }>) {
           <section>
             <SectionHeading
               title={t('documents')}
-              subtitle={e.documentsReady ? t('documentsReady') : t('documentsHelp')}
+              subtitle={
+                e.documentsReady
+                  ? t('documentsReady')
+                  : e.documentsSent
+                    ? t('documentsChecking')
+                    : t('documentsHelp')
+              }
             />
+            {!e.documentsReady && e.reviewHours > 0 ? (
+              <p className="mb-2 px-1 text-[13px] text-stone-500">
+                {td('reviewTime', { hours: e.reviewHours })}
+              </p>
+            ) : null}
             <DocumentList
               items={e.documentsReady ? e.documents : e.documents.filter((d) => !d.satisfied)}
             />
@@ -301,6 +318,7 @@ export function ApplyPage({ id }: Readonly<{ id: string }>) {
               failed={valid && quote.isError ? describeError(quote.error, te).message : null}
               onRetry={() => requestQuote({ productId: id, amount: clean })}
               requiresReview={e.product?.requiresReview ?? false}
+              waiting={waiting}
               hasAmount={valid}
               color={color}
             />
@@ -416,7 +434,13 @@ export function ApplyPage({ id }: Readonly<{ id: string }>) {
             quote={shownQuote}
             account={account}
             requiresReview={e.product?.requiresReview ?? false}
+            waiting={waiting}
           />
+          {waiting ? (
+            <Notice tone="blue" icon={<Clock />} className="mt-3">
+              {e.product?.requiresReview ? t('confirm.waitingReview') : t('confirm.waitingInstant')}
+            </Notice>
+          ) : null}
         </MiniSheet>
       ) : null}
       {e.eligible ? (
@@ -459,12 +483,19 @@ function PickButton({
  * what they get, the fee and interest, when the money arrives and what paying
  * late adds; then what they repay and by when, in the lender's tint.
  */
+/** When the money comes: at once, after a loan officer, and/or once the documents are approved. */
+function arrivesKey(requiresReview: boolean, waiting: boolean) {
+  if (waiting) return requiresReview ? 'summary.afterDocumentsReview' : 'summary.afterDocuments';
+  return requiresReview ? 'summary.review' : 'summary.instant';
+}
+
 function CostSummary({
   quote,
   working,
   failed,
   onRetry,
   requiresReview,
+  waiting,
   hasAmount,
   color,
 }: Readonly<{
@@ -473,6 +504,8 @@ function CostSummary({
   failed: string | null;
   onRetry: () => void;
   requiresReview: boolean;
+  /** Documents are still being checked. */
+  waiting: boolean;
   hasAmount: boolean;
   color: string;
 }>) {
@@ -517,10 +550,7 @@ function CostSummary({
             label={t('summary.interest')}
             value={money(quote.interest + quote.taxOnInterest, quote.currency)}
           />
-          <Row
-            label={t('summary.arrives')}
-            value={requiresReview ? t('summary.review') : t('summary.instant')}
-          />
+          <Row label={t('summary.arrives')} value={t(arrivesKey(requiresReview, waiting))} />
         </dl>
         <p className="mt-3 rounded-2xl bg-amber-50 px-3 py-2.5 text-[13px] leading-snug text-amber-900">
           {late ? (
@@ -704,7 +734,8 @@ function ConfirmRows({
   quote,
   account,
   requiresReview,
-}: Readonly<{ quote: Quote; account: string; requiresReview: boolean }>) {
+  waiting,
+}: Readonly<{ quote: Quote; account: string; requiresReview: boolean; waiting: boolean }>) {
   const t = useTranslations('lending.app.apply');
   const money = useMoney();
   const date = useBorrowerDate();
@@ -722,10 +753,7 @@ function ConfirmRows({
         }
       />
       <Row label={t('confirm.account')} value={lastFour(account)} />
-      <Row
-        label={t('summary.arrives')}
-        value={requiresReview ? t('summary.review') : t('summary.instant')}
-      />
+      <Row label={t('summary.arrives')} value={t(arrivesKey(requiresReview, waiting))} />
     </dl>
   );
 }

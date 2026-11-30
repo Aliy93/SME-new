@@ -89,6 +89,10 @@ export const ApplicationDetailDto = apiSchema(
     reviewedAt: isoDateTime().nullable(),
     loanId: z.string().nullable(),
     createdAt: isoDateTime(),
+    /** While it waits for documents: when it lapses if they are not all approved. */
+    lapsesAt: isoDateTime().nullable(),
+    /** A loan officer decides (else it becomes a loan as soon as nothing waits). */
+    requiresReview: z.boolean(),
     borrower: z.object({
       id: z.string(),
       fullName: z.string().nullable(),

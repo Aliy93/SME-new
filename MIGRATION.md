@@ -122,6 +122,37 @@ In this order, on an installation that already runs an earlier version:
    `npm run cli -- permissions:sync --reset-roles` does it.
 8. `npm run cli -- lending:ledger-verify`.
 
+### Applying while documents are checked (30 November 2026)
+
+Borrowers may apply once every document a product asks for is *sent*: while
+any is still being reviewed, the application waits (`AWAITING_DOCUMENTS`) and
+moves on by itself when the last one is approved — paid out at once for an
+instant product, to a loan officer for a reviewed one — but only on the terms
+the borrower agreed to. If they no longer qualify, their limit fell below the
+amount, the account can no longer be paid, the lender's terms or the price
+changed, or the documents are not approved within the set days, it closes
+(`LAPSED`) with the reason and the borrower is told by SMS. One application at
+a time waits for documents with each lender, and it counts against the
+borrower's open loans.
+
+1. Back up the database, then `npm run db:setup`: the migration
+   `20261130100000_apply_before_documents` adds two nullable columns
+   (`LoanApplication.agreedTerms`, `DocumentType.askAboveAmount`). No row is
+   changed.
+2. Settings › Lending: *Target time to review a borrower document* (4 hours by
+   default; documents waiting longer are flagged in the queue and on the
+   dashboard, and borrowers are told to expect an answer within it) and *How
+   long an application waits for its documents* (7 days).
+3. Notifications › Templates: three new messages (*Application waiting for
+   documents*, *Documents approved, application with a loan officer*,
+   *Application closed while waiting for documents*). *Documents approved* now
+   goes once for the documents approved together; an edited wording of it
+   stays as it was.
+4. Document types: a document can be asked only by products lending more than
+   an amount (*Ask only for products lending more than*), so a small starter
+   product asks for less. Empty, as every existing type is, it is asked as
+   before.
+
 ## Operations
 
 | Task | How |

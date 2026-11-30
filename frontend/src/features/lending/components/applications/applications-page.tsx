@@ -18,9 +18,18 @@ import { Money } from '../shared/money';
 
 type Application = ApiSchemas['LendingApplicationListItem'];
 
-const STATUSES = ['SUBMITTED', 'APPROVED', 'DISBURSED', 'REJECTED', 'CANCELLED', 'FAILED'] as const;
+const STATUSES = [
+  'SUBMITTED',
+  'AWAITING_DOCUMENTS',
+  'APPROVED',
+  'DISBURSED',
+  'REJECTED',
+  'CANCELLED',
+  'LAPSED',
+  'FAILED',
+] as const;
 
-/** Loan applications; those waiting for a loan officer come first. */
+/** Loan applications; those waiting for a loan officer, or for documents, come oldest first. */
 export function ApplicationsPage() {
   const t = useTranslations('lending.applications');
   const tf = useTranslations('lending.fields');

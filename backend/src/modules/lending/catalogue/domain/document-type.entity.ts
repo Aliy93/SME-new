@@ -1,7 +1,7 @@
 import { BaseEntity, type EntityMetadata } from '#core/domain/base.entity.js';
 import type { FieldIssue } from '#core/domain/errors/app-error.js';
 import { DOCUMENT_KIND_KEYS, type DocumentKind } from '#modules/lending/domain/document-kinds.js';
-import { checkInt, Issues } from '#modules/lending/domain/validation.js';
+import { checkInt, isDecimalText, Issues } from '#modules/lending/domain/validation.js';
 
 export type DocumentScope = 'GLOBAL' | 'PRODUCT';
 
@@ -10,6 +10,13 @@ export interface DocumentTypeChanges {
   name: string;
   description: string;
   requiresExpiry: boolean;
+  /**
+   * Asked only by products that lend more than this (decimal text, in the
+   * loans' currency); null: asked by every product (the bank's) or every
+   * product listing it (a provider's). A small starter product can then ask
+   * for less than a large one.
+   */
+  askAboveAmount: string | null;
   status: 'ACTIVE' | 'INACTIVE';
   sortOrder: number;
 }
@@ -33,6 +40,10 @@ export function documentTypeChangeIssues(c: DocumentTypeChanges): FieldIssue[] {
   if (c.description.trim().length > 300) issues.add('description', 'Use at most 300 characters.');
   if (c.status !== 'ACTIVE' && c.status !== 'INACTIVE') issues.add('status', 'Choose active or inactive.');
   checkInt(issues, 'sortOrder', c.sortOrder, 0, 999);
+  const above = c.askAboveAmount?.trim() || null;
+  if (above !== null && !(isDecimalText(above, 2) && Number(above) > 0 && Number(above) <= 1_000_000_000)) {
+    issues.add('askAboveAmount', 'Enter a positive amount with at most two decimals, or leave it empty.');
+  }
   return issues.list;
 }
 
@@ -60,6 +71,7 @@ export class DocumentType extends BaseEntity {
       ...details,
       name: details.name.trim(),
       description: details.description.trim(),
+      askAboveAmount: details.askAboveAmount?.trim() || null,
       providerId: details.scope === 'GLOBAL' ? null : details.providerId,
     };
     const issues = new Issues();
@@ -82,6 +94,7 @@ export class DocumentType extends BaseEntity {
       ...changes,
       name: changes.name.trim(),
       description: changes.description.trim(),
+      askAboveAmount: changes.askAboveAmount?.trim() || null,
     };
     this.touch(actorId);
   }
@@ -110,13 +123,16 @@ export class DocumentType extends BaseEntity {
   get sortOrder() {
     return this.props.sortOrder;
   }
+  get askAboveAmount() {
+    return this.props.askAboveAmount;
+  }
 
   details(): DocumentTypeDetails {
     return { ...this.props };
   }
 
   changes(): DocumentTypeChanges {
-    const { name, description, requiresExpiry, status, sortOrder } = this.props;
-    return { name, description, requiresExpiry, status, sortOrder };
+    const { name, description, requiresExpiry, askAboveAmount, status, sortOrder } = this.props;
+    return { name, description, requiresExpiry, askAboveAmount, status, sortOrder };
   }
 }

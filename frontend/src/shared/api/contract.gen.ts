@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Hash of the contract this file was generated from. */
-export const CONTRACT_HASH = '5857b7255d320a85';
+export const CONTRACT_HASH = '2c9f7f325ad29a5f';
 
 export interface ApprovalPolicyEntry {
   action: string;
@@ -454,6 +454,7 @@ export interface LendingApplicationDetail {
   documentSnapshot: Record<string, unknown>[];
   eligibleAmount: number | null;
   id: string;
+  lapsesAt: string | null;
   legacyDocuments: {
     fileName: string;
     id: string;
@@ -490,6 +491,7 @@ export interface LendingApplicationDetail {
   providerId: string;
   providerName: string;
   requestedAmount: number;
+  requiresReview: boolean;
   reviewedAt: string | null;
   reviewedByName: string | null;
   reviewNote: string | null;
@@ -557,16 +559,42 @@ export interface LendingBorrowerAgingRow {
 export interface LendingBorrowerApplication {
   applicationNo: string;
   approvedAmount: number | null;
+  checklist: Array<{
+    approved: {
+      expiresOn: string | null;
+      fileName: string | null;
+      value: string | null;
+    } | null;
+    description: string;
+    kind: string;
+    name: string;
+    pending: {
+      expiresOn: string | null;
+      fileName: string | null;
+      submittedAt: string;
+      value: string | null;
+    } | null;
+    providerName: string | null;
+    rejected: {
+      reason: string | null;
+    } | null;
+    requiresExpiry: boolean;
+    satisfied: boolean;
+    status: string;
+    typeId: string;
+  }>;
   createdAt: string;
   documents: {
     name: string;
     version: number;
   }[];
   id: string;
+  lapsesAt: string | null;
   loanId: string | null;
   productName: string;
   providerName: string;
   requestedAmount: number;
+  reviewHours: number;
   reviewNote: string | null;
   status: string;
 }
@@ -611,7 +639,13 @@ export interface LendingBorrowerDetail {
     expiresOn: string | null;
     fileName: string | null;
     id: string;
+    loanWaiting: {
+      amount: number;
+      applicationNo: string;
+      productName: string;
+    } | null;
     mimeType: string | null;
+    overdue: boolean;
     providerId: string | null;
     providerName: string | null;
     replacesApproved: boolean;
@@ -648,7 +682,13 @@ export interface LendingBorrowerDocument {
   expiresOn: string | null;
   fileName: string | null;
   id: string;
+  loanWaiting: {
+    amount: number;
+    applicationNo: string;
+    productName: string;
+  } | null;
   mimeType: string | null;
+  overdue: boolean;
   providerId: string | null;
   providerName: string | null;
   replacesApproved: boolean;
@@ -778,6 +818,7 @@ export interface LendingBorrowerEligibility {
     typeId: string;
   }>;
   documentsReady: boolean;
+  documentsSent: boolean;
   eligible: boolean;
   maxAmount: number;
   minAmount: number;
@@ -786,8 +827,9 @@ export interface LendingBorrowerEligibility {
     requiresReview: boolean;
   } | null;
   reason: string;
-  reasonCode: "ELIGIBLE" | "PRODUCT_UNAVAILABLE" | "APPLICATIONS_PAUSED" | "ACCOUNT_BLOCKED" | "SERIOUSLY_OVERDUE" | "WRITTEN_OFF_BEFORE" | "NOT_ON_LIST" | "TOO_MANY_OPEN" | "ALREADY_OPEN" | "APPLICATION_PENDING" | "NOT_ALONGSIDE" | "EXCLUSIVE_OPEN" | "PROFILE_MISMATCH" | "LENDER_NOT_READY" | "BANK_CHECKING" | "BANK_UNAVAILABLE" | "SCORE_TOO_LOW" | "PRODUCT_UNAVAILABLE_NOW" | "CYCLE_LOCKED" | "LIMIT_REACHED" | "BELOW_MINIMUM";
+  reasonCode: "ELIGIBLE" | "PRODUCT_UNAVAILABLE" | "APPLICATIONS_PAUSED" | "ACCOUNT_BLOCKED" | "SERIOUSLY_OVERDUE" | "WRITTEN_OFF_BEFORE" | "NOT_ON_LIST" | "TOO_MANY_OPEN" | "ALREADY_OPEN" | "APPLICATION_PENDING" | "AWAITING_DOCUMENTS" | "NOT_ALONGSIDE" | "EXCLUSIVE_OPEN" | "PROFILE_MISMATCH" | "LENDER_NOT_READY" | "BANK_CHECKING" | "BANK_UNAVAILABLE" | "SCORE_TOO_LOW" | "PRODUCT_UNAVAILABLE_NOW" | "CYCLE_LOCKED" | "LIMIT_REACHED" | "BELOW_MINIMUM";
   reasonParams: Record<string, string | number>;
+  reviewHours: number;
   terms: {
     alreadyAccepted: boolean;
     content: string;
@@ -868,6 +910,7 @@ export interface LendingBorrowerHome {
     id: string;
     productName: string;
     providerId: string;
+    status: string;
   }[];
   providers: {
     colorHex: string;
@@ -1432,6 +1475,7 @@ export interface LendingDocumentSubmitted {
 
 export interface LendingDocumentType {
   approvedDocuments: number;
+  askAboveAmount: string | null;
   description: string;
   id: string;
   kind: string;
@@ -1955,7 +1999,10 @@ export interface LendingProduct {
 }
 
 export interface LendingProductFormOptions {
-  bankDocuments: string[];
+  bankDocuments: Array<{
+    askAboveAmount: string | null;
+    name: string;
+  }>;
   documentTypes: {
     id: string;
     kind: string;
@@ -2103,7 +2150,7 @@ export interface LendingProviderCredit {
     name: string;
     penalties: string[];
     reason: string;
-    reasonCode: "ELIGIBLE" | "PRODUCT_UNAVAILABLE" | "APPLICATIONS_PAUSED" | "ACCOUNT_BLOCKED" | "SERIOUSLY_OVERDUE" | "WRITTEN_OFF_BEFORE" | "NOT_ON_LIST" | "TOO_MANY_OPEN" | "ALREADY_OPEN" | "APPLICATION_PENDING" | "NOT_ALONGSIDE" | "EXCLUSIVE_OPEN" | "PROFILE_MISMATCH" | "LENDER_NOT_READY" | "BANK_CHECKING" | "BANK_UNAVAILABLE" | "SCORE_TOO_LOW" | "PRODUCT_UNAVAILABLE_NOW" | "CYCLE_LOCKED" | "LIMIT_REACHED" | "BELOW_MINIMUM";
+    reasonCode: "ELIGIBLE" | "PRODUCT_UNAVAILABLE" | "APPLICATIONS_PAUSED" | "ACCOUNT_BLOCKED" | "SERIOUSLY_OVERDUE" | "WRITTEN_OFF_BEFORE" | "NOT_ON_LIST" | "TOO_MANY_OPEN" | "ALREADY_OPEN" | "APPLICATION_PENDING" | "AWAITING_DOCUMENTS" | "NOT_ALONGSIDE" | "EXCLUSIVE_OPEN" | "PROFILE_MISMATCH" | "LENDER_NOT_READY" | "BANK_CHECKING" | "BANK_UNAVAILABLE" | "SCORE_TOO_LOW" | "PRODUCT_UNAVAILABLE_NOW" | "CYCLE_LOCKED" | "LIMIT_REACHED" | "BELOW_MINIMUM";
     reasonParams: Record<string, string | number>;
     requiresReview: boolean;
     serviceFee: string;
@@ -3740,7 +3787,7 @@ export interface ApiOperations {
     paginated: false;
   };
   "POST /lending/app/applications": {
-    /** Apply: disburses at once, or waits for review when the product asks */
+    /** Apply: disburses at once, waits for review when the product asks, or waits for documents still being checked */
     params: never;
     query: never;
     body: {
@@ -3761,7 +3808,7 @@ export interface ApiOperations {
     paginated: false;
   };
   "DELETE /lending/app/applications/{id}": {
-    /** Withdraw an application still waiting for review */
+    /** Withdraw an application still waiting for review or for documents */
     params: { id: string };
     query: never;
     body: never;
@@ -4300,6 +4347,7 @@ export interface ApiOperations {
     params: never;
     query: never;
     body: {
+      askAboveAmount?: "" | null | null | string | number;
       description?: string;
       kind?: "FILE" | "IMAGE" | "PDF" | "TEXT";
       name: string;
@@ -4317,6 +4365,7 @@ export interface ApiOperations {
     params: { id: string };
     query: never;
     body: {
+      askAboveAmount?: "" | null | null | string | number;
       description?: string;
       name: string;
       requiresExpiry?: boolean | "0" | "1" | "true" | "false" | "on" | "off";
@@ -4344,7 +4393,7 @@ export interface ApiOperations {
     paginated: false;
   };
   "POST /lending/documents/{id}/decision": {
-    /** Approve or reject a pending document (the borrower is told by SMS) */
+    /** Approve or reject a pending document. The borrower is told by SMS, once for documents approved together; an application waiting for them moves on. */
     params: { id: string };
     query: never;
     body: {

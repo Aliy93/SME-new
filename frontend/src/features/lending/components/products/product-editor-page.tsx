@@ -374,23 +374,42 @@ function PenaltyRules() {
   );
 }
 
+/**
+ * The product's own documents, chosen from its provider's, under what the bank
+ * asks: of every borrower, and — by the size of the product as typed — of
+ * borrowers of larger loans only.
+ */
 function Documents({
   bankDocuments,
   types,
-}: Readonly<{ bankDocuments: string[]; types: Array<{ id: string; name: string }> }>) {
+}: Readonly<{
+  bankDocuments: Array<{ name: string; askAboveAmount: string | null }>;
+  types: Array<{ id: string; name: string }>;
+}>) {
   const t = useTranslations('lending.products');
   const form = useFormContext<ProductFormInput>();
   const selected = useWatch({ control: form.control, name: 'documentTypeIds' });
+  const maxAmount = Number(useWatch({ control: form.control, name: 'maxAmount' })) || 0;
+  const always = bankDocuments.filter((d) => d.askAboveAmount === null).map((d) => d.name);
+  const limited = bankDocuments.filter((d) => d.askAboveAmount !== null);
+  const above = limited.filter((d) => maxAmount > Number(d.askAboveAmount)).map((d) => d.name);
+  const below = limited.filter((d) => maxAmount <= Number(d.askAboveAmount)).map((d) => d.name);
   const toggle = (id: string, on: boolean) =>
     form.setValue('documentTypeIds', on ? [...selected, id] : selected.filter((d) => d !== id), {
       shouldDirty: true,
     });
   return (
     <Section title={t('editor.sections.documents')} description={t('editor.documentsHelp')}>
-      {bankDocuments.length ? (
-        <p className="mb-3 text-xs text-muted-foreground">
-          {t('editor.bankDocuments', { names: bankDocuments.join(', ') })}
-        </p>
+      {always.length || above.length || below.length ? (
+        <div className="mb-3 space-y-1 text-xs text-muted-foreground">
+          {always.length ? <p>{t('editor.bankDocuments', { names: always.join(', ') })}</p> : null}
+          {above.length ? (
+            <p>{t('editor.bankDocumentsAbove', { names: above.join(', ') })}</p>
+          ) : null}
+          {below.length ? (
+            <p>{t('editor.bankDocumentsBelow', { names: below.join(', ') })}</p>
+          ) : null}
+        </div>
       ) : null}
       {types.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('editor.noProviderDocuments')}</p>

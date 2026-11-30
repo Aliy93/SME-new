@@ -864,16 +864,22 @@ export class PrismaReportQueries implements ReportQueries {
     return new Map(groups.map((g) => [g.status, g._count._all]));
   }
 
-  async dashboardCounts(scope: ReportScope, documentReviewer: string | null): Promise<DashboardCounts> {
-    const [submitted, unknown, queued, documents, lent, served, ledger] = await Promise.all([
+  async dashboardCounts(
+    scope: ReportScope,
+    documentReviewer: string | null,
+    documentsSentBefore: Date | null,
+  ): Promise<DashboardCounts> {
+    const pending = { status: 'PENDING', providerId: documentReviewer, borrower: borrowersIn(scope) };
+    const [submitted, unknown, queued, documents, overdue, lent, served, ledger] = await Promise.all([
       this.db.loanApplication.count({ where: { status: 'SUBMITTED', ...scoped(scope) } }),
       this.db.disbursementAttempt.count({ where: { status: 'UNKNOWN', ...loanScoped(scope) } }),
       this.db.disbursementAttempt.count({
         where: { status: 'PENDING', loan: { status: 'PENDING_DISBURSEMENT', ...scoped(scope) } },
       }),
-      this.db.borrowerDocument.count({
-        where: { status: 'PENDING', providerId: documentReviewer, borrower: borrowersIn(scope) },
-      }),
+      this.db.borrowerDocument.count({ where: pending }),
+      documentsSentBefore
+        ? this.db.borrowerDocument.count({ where: { ...pending, submittedAt: { lt: documentsSentBefore } } })
+        : Promise.resolve(0),
       this.db.loan.aggregate({
         where: { ...scoped(scope), ...DISBURSED },
         _sum: { principalAmount: true },
@@ -890,6 +896,7 @@ export class PrismaReportQueries implements ReportQueries {
       unknownDisbursements: unknown,
       queuedDisbursements: queued,
       pendingDocuments: documents,
+      overdueDocuments: overdue,
       lentToDate: { amount: toCents(lent._sum.principalAmount), loans: lent._count._all },
       borrowersServed: served,
       ledgerBalanced: toCents(ledger._sum.debit) === toCents(ledger._sum.credit),

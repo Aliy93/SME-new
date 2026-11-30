@@ -1,4 +1,5 @@
 import type { Day } from '#modules/lending/domain/business-date.js';
+import type { Cents } from '#modules/lending/domain/money.js';
 import type { DocumentVersion, RequiredDocumentType } from '#modules/lending/borrowers/domain/document-checklist.js';
 
 export interface StoredDocument extends DocumentVersion {
@@ -31,6 +32,17 @@ export interface ReviewQueueFilter {
   /** For platform staff: 'bank', 'providers' or 'all'. */
   owner?: 'bank' | 'providers' | 'all';
   search?: string;
+  /** Only documents sent before this (past the review-time target). */
+  sentBefore?: Date | null;
+  /** Only borrowers with an application waiting for their documents. */
+  loanWaiting?: boolean;
+}
+
+/** An application waiting for a borrower's documents, as a reviewer sees it in the queue. */
+export interface WaitingLoan {
+  applicationNo: string;
+  amount: Cents;
+  productName: string;
 }
 
 /** The same file, sent for another borrower. */
@@ -47,6 +59,8 @@ export interface QueueDocument extends StoredDocument {
   providerName: string | null;
   /** The borrower already has an approved version of this type. */
   replacesApproved: boolean;
+  /** The borrower's oldest application waiting for documents, if any. */
+  loanWaiting: WaitingLoan | null;
 }
 
 /** Borrower document versions, and the document types they answer. */
@@ -56,8 +70,16 @@ export interface BorrowerDocumentRepository {
   type(id: string): Promise<(RequiredDocumentType & { status: string }) | null>;
   /** Live versions (pending, approved, rejected) of these types. */
   liveVersions(borrowerId: string, typeIds: readonly string[]): Promise<DocumentVersion[]>;
-  /** Provider document types the borrower has sent a live version of. */
-  sentProviderTypeIds(borrowerId: string): Promise<string[]>;
+  /** Document types (the bank's and providers') the borrower has sent a live version of. */
+  sentTypeIds(borrowerId: string): Promise<string[]>;
+  /** How many of the borrower's documents wait for review. */
+  pendingCount(borrowerId: string): Promise<number>;
+  /** Names of the borrower's documents approved since then (still the approved version). */
+  approvedNamesSince(borrowerId: string, since: Date): Promise<string[]>;
+  /** The borrower has an application waiting for their documents. */
+  hasWaitingApplication(borrowerId: string): Promise<boolean>;
+  /** When this message last went to this number (sent, failed or skipped), if ever. */
+  lastMessageAt(recipient: string, template: string): Promise<Date | null>;
   /** Pending and approved versions of a type (to refuse a duplicate submission). */
   current(
     borrowerId: string,

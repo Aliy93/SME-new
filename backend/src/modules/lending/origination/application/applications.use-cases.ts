@@ -32,7 +32,12 @@ import { StaffNames } from '#modules/lending/kernel/application/staff-names.js';
 import { BorrowerBanking } from '#modules/lending/borrowers/application/bank-accounts.service.js';
 import { BorrowerDocuments } from '#modules/lending/borrowers/application/borrower-documents.service.js';
 import { BorrowerIdentity } from '#modules/lending/borrowers/application/borrower-identity.service.js';
-import { outstandingDocuments } from '#modules/lending/borrowers/domain/document-checklist.js';
+import {
+  describeOutstanding,
+  outstandingDocuments,
+  snapshotOf,
+  waitingOnBorrower,
+} from '#modules/lending/borrowers/domain/document-checklist.js';
 import { describeFee, describeInterest } from '#modules/lending/catalogue/application/products.use-cases.js';
 import { ScoringUseCases } from '#modules/lending/catalogue/application/scoring.use-cases.js';
 import {
@@ -44,6 +49,7 @@ import {
 import type { LoanProduct } from '#modules/lending/catalogue/domain/product.entity.js';
 import type { ScoringParameterDraft } from '#modules/lending/domain/scoring.js';
 import { Disbursements, type DisbursementRunStatus } from './disbursements.service.js';
+import { documentNeeds } from './document-needs.js';
 import type { EligibilityReasonCode } from '../domain/eligibility.js';
 import { EligibilityService, type EligibilityBorrower } from './eligibility.service.js';
 import { LoanOrigination } from './loan-origination.service.js';
@@ -53,7 +59,7 @@ import { ORIGINATION_QUERIES, type OriginationQueries } from './ports/originatio
 export interface SubmitApplicationResult {
   applicationId: string;
   applicationNo: string;
-  status: 'SUBMITTED' | 'DISBURSED' | 'APPROVED' | 'FAILED';
+  status: 'AWAITING_DOCUMENTS' | 'SUBMITTED' | 'DISBURSED' | 'APPROVED' | 'FAILED';
   loanId: string | null;
   disbursement: DisbursementRunStatus | null;
 }
@@ -102,17 +108,15 @@ function describePenalty(rule: ReturnType<typeof parsePenaltyRules>[number]): st
   return `${amount} ${when}, ${range} late`;
 }
 
-const documentNeeds = (p: LoanProduct) => ({
-  id: p.id,
-  providerId: p.providerId,
-  documentTypeIds: p.definition().documentTypeIds,
-});
-
 /**
  * Applications: a borrower applies (eligibility evaluated again inside the
  * borrower lock — the eligibility screen's answer is only advice); a reviewer
  * approves (as of now, never above today's limit) or rejects; the borrower
- * may withdraw a submitted one. Instant products disburse at once.
+ * may withdraw an open one. Instant products disburse at once.
+ *
+ * A borrower may apply once every document the product asks for is sent. While
+ * any is still being checked the application waits (AWAITING_DOCUMENTS) and
+ * WaitingApplications moves it on once they are approved.
  */
 @Injectable()
 export class ApplicationsUseCases {
@@ -171,8 +175,14 @@ export class ApplicationsUseCases {
       const eligibility = await this.eligibility.evaluate(fresh, input.productId);
       if (!eligibility.eligible) throw new ApiError(409, eligibility.reason);
       const product = await this.product(input.productId);
-      // Documents come before every application, checked under the same lock.
-      const documentSnapshot = await this.documents.requireApproved(fresh.id, documentNeeds(product), 'BORROWER');
+      // Documents, under the same lock: every one sent. Those still being checked
+      // only make the application wait; no loan is made until they are approved.
+      const checklist = await this.documents.productChecklist(fresh.id, documentNeeds(product));
+      const toSend = waitingOnBorrower(checklist);
+      if (toSend.length) {
+        throw new ApiError(409, `Send your documents first: ${describeOutstanding(toSend)}.`);
+      }
+      const beingChecked = outstandingDocuments(checklist);
       if (input.amount < eligibility.minAmount || input.amount > eligibility.maxAmount) {
         throw new ApiError(
           400,
@@ -193,6 +203,9 @@ export class ApplicationsUseCases {
         await this.applications.acceptTerms(fresh.id, activeTerms.id);
       }
       const requiresReview = product.definition().requiresReview;
+      const waiting = beingChecked.length > 0;
+      // What the borrower was shown and agreed to: a waiting application becomes a loan on these terms or not at all.
+      const agreedTerms = await this.origination.termsFor(product, input.amount);
       const applicationNo = await this.numbers.next('application');
       const application = await this.applications.create({
         applicationNo,
@@ -203,7 +216,9 @@ export class ApplicationsUseCases {
         score: eligibility.score,
         eligibleAmount: eligibility.maxAmount,
         disbursementAccount: input.accountNumber,
-        documentSnapshot: JSON.stringify(documentSnapshot),
+        documentSnapshot: JSON.stringify(waiting ? [] : snapshotOf(checklist)),
+        agreedTerms: JSON.stringify(agreedTerms),
+        status: waiting ? 'AWAITING_DOCUMENTS' : 'SUBMITTED',
       });
       this.audit.recordOnCommit({
         actorId: actor.id,
@@ -218,20 +233,21 @@ export class ApplicationsUseCases {
           score: eligibility.score,
           eligibleAmount: centsToDecimal(eligibility.maxAmount),
           requiresReview,
+          ...(waiting ? { waitingForDocuments: beingChecked.map((item) => item.type.name) } : {}),
         },
       });
       let loanId: string | null = null;
-      if (!requiresReview) {
+      if (!requiresReview && !waiting) {
         const { loan } = await this.origination.createFromApplication(application.id, input.amount, actor);
         loanId = loan.id;
       }
-      return { application, loanId };
+      return { application, loanId, waiting };
     }, RETRY_DEADLOCKS);
 
     if (!created.loanId) {
       void this.notifier.notify({
         phone: input.borrower.phoneNumber,
-        template: 'APPLICATION_RECEIVED',
+        template: created.waiting ? 'APPLICATION_WAITING_DOCUMENTS' : 'APPLICATION_RECEIVED',
         vars: {
           applicationNo: created.application.applicationNo,
           amount: formatMoney(input.amount, await this.settings.currency()),
@@ -242,7 +258,7 @@ export class ApplicationsUseCases {
       return {
         applicationId: created.application.id,
         applicationNo: created.application.applicationNo,
-        status: 'SUBMITTED',
+        status: created.waiting ? 'AWAITING_DOCUMENTS' : 'SUBMITTED',
         loanId: null,
         disbursement: null,
       };
@@ -259,7 +275,7 @@ export class ApplicationsUseCases {
 
   async cancel(applicationId: string, borrower: { id: string; phoneNumber: string }): Promise<void> {
     await this.tx.run(async () => {
-      if (!(await this.applications.cancelIfSubmitted(applicationId, borrower.id))) {
+      if (!(await this.applications.cancelIfOpen(applicationId, borrower.id))) {
         throw new ApiError(409, 'This application can no longer be withdrawn.');
       }
       this.audit.recordOnCommit({
@@ -352,7 +368,7 @@ export class ApplicationsUseCases {
   async detail(principal: Principal, id: string) {
     const application = await this.findFor(principal, id);
     const context = await this.queries.applicationContext(application);
-    const open = application.status === 'SUBMITTED';
+    const open = application.status === 'SUBMITTED' || application.status === 'AWAITING_DOCUMENTS';
     let checklist: Awaited<ReturnType<BorrowerDocuments['productChecklist']>> = [];
     let now = null;
     if (open) {
@@ -363,7 +379,11 @@ export class ApplicationsUseCases {
         excludeApplicationId: application.id,
       });
     }
-    return { application, context, open, checklist, now };
+    const lapsesAt =
+      application.status === 'AWAITING_DOCUMENTS'
+        ? new Date(application.createdAt.getTime() + (await this.settings.applicationWaitDays()) * 86_400_000)
+        : null;
+    return { application, context, open, checklist, now, lapsesAt };
   }
 
   async legacyDocument(principal: Principal, documentId: string) {
@@ -386,6 +406,12 @@ export class ApplicationsUseCases {
     const loanId = await this.tx.run(async () => {
       await this.locks.acquire(lockNames.borrower(header.borrowerId));
       const application = (await this.applications.find(id))!;
+      if (application.status === 'AWAITING_DOCUMENTS') {
+        throw new ApiError(
+          409,
+          'This application is waiting for the borrower’s documents. It moves on by itself once they are approved.',
+        );
+      }
       if (application.status !== 'SUBMITTED') {
         throw new ApiError(409, `This application is already ${application.status.toLowerCase()}.`);
       }
@@ -432,7 +458,7 @@ export class ApplicationsUseCases {
     const application = await this.findFor(principal, id);
     const reviewerName = await this.staffNames.of(principal);
     await this.tx.run(async () => {
-      const claimed = await this.applications.rejectIfSubmitted(id, {
+      const claimed = await this.applications.rejectIfOpen(id, {
         reviewerId: principal.userId,
         reviewerName,
         reason,

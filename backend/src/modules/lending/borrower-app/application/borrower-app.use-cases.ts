@@ -17,10 +17,12 @@ import {
   type BorrowerAccountRecord,
   type BorrowerRecord,
 } from '#modules/lending/borrowers/domain/borrower.js';
-import { borrowerView } from '#modules/lending/borrowers/domain/document-checklist.js';
+import { borrowerView, waitingOnBorrower } from '#modules/lending/borrowers/domain/document-checklist.js';
 import { ProductsUseCases } from '#modules/lending/catalogue/application/products.use-cases.js';
 import { PRODUCTS, TERMS, type ProductRepository, type TermsRepository } from '#modules/lending/catalogue/domain/catalogue.repositories.js';
 import { ApplicationsUseCases } from '#modules/lending/origination/application/applications.use-cases.js';
+import { documentNeeds } from '#modules/lending/origination/application/document-needs.js';
+import { OPEN_APPLICATION_STATUSES } from '#modules/lending/domain/types.js';
 import { REPAYMENTS, type RepaymentRepository } from '#modules/lending/servicing/application/ports/repayment.repository.js';
 import { WalletPayments } from '#modules/lending/servicing/application/wallet-payments.service.js';
 import { buildLoanView } from '#modules/lending/servicing/domain/loan-view.js';
@@ -106,13 +108,13 @@ export class BorrowerAppUseCases {
     };
   }
 
-  /** The home screen: lenders, open loans, applications under review, accounts. */
+  /** The home screen: lenders, open loans, applications under review or waiting for documents, accounts. */
   async home(s: BorrowerSession) {
     const numbers = await this.identity.phoneNumbers(s.borrower);
     const [providers, loans, pending, accounts] = await Promise.all([
       this.queries.providers(numbers),
       this.queries.loans(s.borrower.id, { open: true, take: 50 }),
-      this.queries.applications(s.borrower.id, { status: 'SUBMITTED', take: 50 }),
+      this.queries.applications(s.borrower.id, { statuses: OPEN_APPLICATION_STATUSES, take: 50 }),
       this.banking.accounts(s.borrower.id),
     ]);
     const views = loans.map((row) => ({
@@ -122,7 +124,13 @@ export class BorrowerAppUseCases {
     return {
       providers: providers.map((p) => ({ ...p, openLoans: views.filter((l) => l.providerId === p.id).length })),
       loans: views,
-      pending: pending.map((a) => ({ id: a.id, productName: a.productName, providerId: a.providerId, amount: a.requestedAmount })),
+      pending: pending.map((a) => ({
+        id: a.id,
+        productName: a.productName,
+        providerId: a.providerId,
+        amount: a.requestedAmount,
+        status: a.status,
+      })),
       accounts: withChoice(accounts),
     };
   }
@@ -171,18 +179,15 @@ export class BorrowerAppUseCases {
   async eligibility(s: BorrowerSession, productId: string) {
     const result = await this.applications.check(s.borrower, productId);
     const product = await this.productRepository.findById(productId);
-    const [terms, accepted, accounts, checklist] = await Promise.all([
+    const [terms, accepted, accounts, checklist, reviewHours] = await Promise.all([
       product ? this.terms.active(product.providerId) : Promise.resolve(null),
       this.queries.acceptedTerms(s.borrower.id),
       this.banking.accounts(s.borrower.id),
       // Asked only of a borrower who qualifies: nobody gathers papers for a loan they cannot have.
       result.eligible && product
-        ? this.documents.productChecklist(s.borrower.id, {
-            id: product.id,
-            providerId: product.providerId,
-            documentTypeIds: product.definition().documentTypeIds,
-          })
+        ? this.documents.productChecklist(s.borrower.id, documentNeeds(product))
         : Promise.resolve([]),
+      this.settings.documentReviewHours(),
     ]);
     return {
       eligible: result.eligible,
@@ -195,6 +200,9 @@ export class BorrowerAppUseCases {
       maxAmount: result.maxAmount,
       documents: checklist.map(borrowerView),
       documentsReady: checklist.every((d) => d.satisfied),
+      // Applying needs every document sent; those still being checked only make the application wait.
+      documentsSent: waitingOnBorrower(checklist).length === 0,
+      reviewHours,
       terms: terms
         ? { id: terms.id, version: terms.version, content: terms.content, alreadyAccepted: accepted.includes(terms.id) }
         : null,
@@ -255,11 +263,22 @@ export class BorrowerAppUseCases {
   async application(s: BorrowerSession, id: string) {
     const application = await this.queries.application(s.borrower.id, id);
     if (!application) throw new ApiError(404, 'Application not found.');
+    const waiting = application.status === 'AWAITING_DOCUMENTS';
+    const product = waiting ? await this.productRepository.findById(application.productId) : null;
+    const [checklist, waitDays, reviewHours] = await Promise.all([
+      // While it waits: where each document stands, with the way to send one again.
+      product ? this.documents.productChecklist(s.borrower.id, documentNeeds(product)) : Promise.resolve([]),
+      this.settings.applicationWaitDays(),
+      this.settings.documentReviewHours(),
+    ]);
     return {
       ...application,
-      reviewNote: application.status === 'REJECTED' ? application.reviewNote : null,
+      reviewNote: shownReason(application.status, application.reviewNote),
       // Which of their documents the decision relied on — names and versions, nothing more.
       documents: parseDocumentSnapshot(application.documentSnapshot).map((d) => ({ name: d.name, version: d.version })),
+      checklist: checklist.map(borrowerView),
+      lapsesAt: waiting ? new Date(application.createdAt.getTime() + waitDays * 86_400_000) : null,
+      reviewHours,
     };
   }
 
@@ -330,6 +349,11 @@ export class BorrowerAppUseCases {
   chooseAccount(s: BorrowerSession, accountNumber: string, meta: { ipAddress: string | null; userAgent: string | null }) {
     return this.banking.chooseAccount(s.borrower, accountNumber, meta);
   }
+}
+
+/** The reason a borrower is shown: why it was rejected, or why it closed while waiting. */
+export function shownReason(status: string, note: string | null): string | null {
+  return status === 'REJECTED' || status === 'LAPSED' ? note : null;
 }
 
 /**

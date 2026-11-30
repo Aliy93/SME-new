@@ -391,7 +391,9 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
         if (p.status !== 'ACTIVE') {
           const { waitingApplications } = await this.products.figures(p.id);
           if (waitingApplications) {
-            impact.push(`${waitingApplications} application(s) already waiting for review stay in the queue.`);
+            impact.push(
+              `${waitingApplications} open application(s) stay: those with a loan officer can still be decided; those waiting for documents close when they are approved.`,
+            );
           }
         }
         const name = product?.name ?? 'the product';

@@ -12,6 +12,7 @@ import { OriginationApprovalHandlers } from './application/origination-approval.
 import { APPLICATIONS } from './application/ports/application.repository.js';
 import { DISBURSEMENT_ATTEMPTS } from './application/ports/disbursement-attempt.repository.js';
 import { ORIGINATION_QUERIES } from './application/ports/origination-queries.port.js';
+import { WaitingApplications } from './application/waiting-applications.service.js';
 import {
   PrismaApplicationRepository,
   PrismaDisbursementAttemptRepository,
@@ -21,7 +22,8 @@ import { ApplicationsController } from './presentation/applications.controller.j
 
 /**
  * Origination: eligibility (a pure decision over gathered facts), provider
- * credit, applications and their review, loan creation against the
+ * credit, applications and their review (and those waiting for documents,
+ * moved on once they are approved), loan creation against the
  * provider's fund, and disbursement through core banking — three-valued, with
  * operator resolution of the unknown under maker–checker.
  */
@@ -36,8 +38,9 @@ import { ApplicationsController } from './presentation/applications.controller.j
     LoanOrigination,
     Disbursements,
     ApplicationsUseCases,
+    WaitingApplications,
     OriginationApprovalHandlers,
   ],
-  exports: [EligibilityService, ApplicationsUseCases, Disbursements],
+  exports: [EligibilityService, ApplicationsUseCases, Disbursements, WaitingApplications],
 })
 export class OriginationModule {}

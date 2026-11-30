@@ -4,11 +4,13 @@ import { FileCheck2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import type { ApiSchemas } from '@/shared/api';
+import { Badge } from '@/shared/ui/badge';
 import type { DataTableColumn } from '@/shared/ui/data-table';
 import { Tabs, TabsList, TabsTrigger } from '@/shared/ui/menu';
 import { PageHeader } from '@/shared/ui/page-header';
 import { RelativeTime } from '@/shared/ui/relative-time';
 import { useBorrowerDocuments } from '../../hooks/use-borrowers';
+import { useMoney } from '../../hooks/use-money';
 import { useMyScope } from '../../hooks/use-my-scope';
 import { useUrlState } from '../../hooks/use-url-state';
 import { FilterSelect } from '../shared/filter-select';
@@ -20,10 +22,13 @@ type Document = ApiSchemas['LendingBorrowerDocument'];
 
 const STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'SUPERSEDED', 'WITHDRAWN', 'ALL'] as const;
 const OWNERS = ['bank', 'providers', 'all'] as const;
+const ONLY = ['overdue', 'loanWaiting'] as const;
 
 /**
  * The document review queue. Bank staff decide the bank's documents, a
  * provider's staff their own provider's; everyone may look at the rest.
+ * Documents past the review-time target are flagged, and so are borrowers
+ * whose application waits for them; either can be shown alone.
  */
 export function DocumentsPage() {
   const t = useTranslations('lending.documents');
@@ -35,9 +40,12 @@ export function DocumentsPage() {
   const scoped = !!useMyScope().data?.providerId;
   const status = url.get('status') || 'PENDING';
   const owner = url.get('owner') || (scoped ? 'providers' : 'bank');
+  const only = url.get('only');
+  const money = useMoney();
   const documents = useBorrowerDocuments({
     status,
     owner,
+    only,
     q: url.get('q'),
     page: url.page,
     pageSize: url.pageSize,
@@ -48,7 +56,19 @@ export function DocumentsPage() {
       id: 'borrower',
       header: tf('borrower'),
       hideable: false,
-      cell: (d) => <BorrowerCell borrower={d.borrower} />,
+      cell: (d) => (
+        <div className="min-w-0">
+          <BorrowerCell borrower={d.borrower} />
+          {d.loanWaiting ? (
+            <Badge tone="warning" className="mt-1">
+              {t('loanWaiting', {
+                amount: money(d.loanWaiting.amount),
+                product: d.loanWaiting.productName,
+              })}
+            </Badge>
+          ) : null}
+        </div>
+      ),
     },
     {
       id: 'document',
@@ -76,7 +96,10 @@ export function DocumentsPage() {
       header: t('submitted'),
       hideOnMobile: true,
       cell: (d) => (
-        <RelativeTime value={d.submittedAt} locale={locale} className="text-muted-foreground" />
+        <span className="flex flex-wrap items-center gap-1.5">
+          <RelativeTime value={d.submittedAt} locale={locale} className="text-muted-foreground" />
+          {d.overdue ? <Badge tone="danger">{t('overdue')}</Badge> : null}
+        </span>
       ),
     },
     {
@@ -111,16 +134,31 @@ export function DocumentsPage() {
         getRowId={(d) => d.id}
         onRowClick={(d) => router.push(`/admin/documents/${d.id}`)}
         search={t('search')}
-        emptyTitle={status === 'PENDING' ? t('emptyPending') : t('empty')}
+        emptyTitle={
+          only === 'overdue'
+            ? t('emptyOverdue')
+            : status === 'PENDING'
+              ? t('emptyPending')
+              : t('empty')
+        }
         filters={
-          scoped ? undefined : (
+          <>
+            {scoped ? null : (
+              <FilterSelect
+                label={t('owner')}
+                value={owner}
+                onChange={(next) => url.filter({ owner: next === 'bank' ? null : next })}
+                options={OWNERS.map((o) => ({ value: o, label: t(`owners.${o}`) }))}
+              />
+            )}
             <FilterSelect
-              label={t('owner')}
-              value={owner}
-              onChange={(next) => url.filter({ owner: next === 'bank' ? null : next })}
-              options={OWNERS.map((o) => ({ value: o, label: t(`owners.${o}`) }))}
+              label={t('only')}
+              value={only}
+              onChange={(next) => url.filter({ only: next || null })}
+              allLabel={t('onlyAll')}
+              options={ONLY.map((o) => ({ value: o, label: t(`onlyOptions.${o}`) }))}
             />
-          )
+          </>
         }
       />
     </>

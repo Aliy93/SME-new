@@ -9,7 +9,7 @@ import { openLoan } from '#modules/lending/domain/engine.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
 import { lockNames } from '#modules/lending/domain/locks.js';
 import { centsToDecimal, toCents, type Cents } from '#modules/lending/domain/money.js';
-import { buildTerms, compileTerms, parseTerms } from '#modules/lending/domain/terms.js';
+import { buildTerms, compileTerms, parseTerms, type LoanTerms } from '#modules/lending/domain/terms.js';
 import type { LendingActor } from '#modules/lending/kernel/application/actor.js';
 import { LendingAuditTrail } from '#modules/lending/kernel/application/lending-audit-trail.js';
 import { LendingSettings } from '#modules/lending/kernel/application/lending-settings.js';
@@ -29,6 +29,7 @@ import {
   type ProviderRepository,
   type TaxRuleRepository,
 } from '#modules/lending/catalogue/domain/catalogue.repositories.js';
+import type { LoanProduct } from '#modules/lending/catalogue/domain/product.entity.js';
 import { LedgerPosting } from '#modules/lending/ledger/application/ledger-posting.service.js';
 import { LOANS, type LoanRepository } from '#modules/lending/servicing/application/ports/loan.repository.js';
 import {
@@ -80,6 +81,16 @@ export class LoanOrigination {
     });
   }
 
+  /**
+   * The terms a loan of this amount is granted on today: the product's price
+   * and the active taxes. What the borrower agrees to when applying, and what
+   * the loan copies when it is made.
+   */
+  async termsFor(product: LoanProduct, principal: Cents): Promise<LoanTerms> {
+    const [taxes, currency] = await Promise.all([this.taxes.active(), this.settings.currency()]);
+    return buildTerms(product.definition(), principal, taxes.map((t) => t.details()), currency);
+  }
+
   /** A loan awaiting disbursement, with its first attempt queued. In the caller's transaction. */
   createFromApplication(applicationId: string, principal: Cents, actor: LendingActor) {
     return this.tx.run(async () => {
@@ -107,8 +118,7 @@ export class LoanOrigination {
         throw new ApiError(409, 'The provider does not have enough available funds for this loan right now.');
       }
 
-      const [taxes, currency] = await Promise.all([this.taxes.active(), this.settings.currency()]);
-      const terms = buildTerms(definition, principal, taxes.map((t) => t.details()), currency);
+      const terms = await this.termsFor(product, principal);
       // Compiling proves the snapshot is usable before anything is written.
       openLoan(compileTerms(terms), today());
 

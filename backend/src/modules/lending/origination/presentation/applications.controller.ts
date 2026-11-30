@@ -138,7 +138,7 @@ export class ApplicationsController extends BaseController {
     @CurrentPrincipal() principal: Principal,
     @Param('id', zod(LendingId)) id: string,
   ): Promise<ApiResult<ApiDto<typeof ApplicationDetailDto>>> {
-    const { application: a, context, checklist, now } = await this.applications.detail(principal, id);
+    const { application: a, context, checklist, now, lapsesAt } = await this.applications.detail(principal, id);
     const legacyNames = new Map(parseRequiredDocuments(context.legacyRequiredDocuments).map((d) => [d.key, d.name]));
     return this.ok({
       id: a.id,
@@ -158,6 +158,8 @@ export class ApplicationsController extends BaseController {
       reviewedAt: a.reviewedAt?.toISOString() ?? null,
       loanId: a.loanId,
       createdAt: a.createdAt.toISOString(),
+      lapsesAt: lapsesAt?.toISOString() ?? null,
+      requiresReview: context.requiresReview,
       borrower: context.borrower,
       documentSnapshot: parseDocumentSnapshot(a.documentSnapshot).map((e) => ({ ...e })),
       checklist: checklist.map((item) => ({

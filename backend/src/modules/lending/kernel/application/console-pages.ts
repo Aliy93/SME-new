@@ -7,6 +7,8 @@
 export const consolePages = {
   applications: '/admin/applications',
   documents: '/admin/documents',
+  /** The review queue, narrowed to documents past the review-time target. */
+  documentsOverdue: '/admin/documents?only=overdue',
   documentTypes: '/admin/document-types',
   taxes: '/admin/taxes',
   disbursements: (status: string) => `/admin/disbursements?status=${status}`,

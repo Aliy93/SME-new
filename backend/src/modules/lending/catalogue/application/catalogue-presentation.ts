@@ -195,6 +195,13 @@ export const DOCUMENT_TYPE_FIELDS: FieldSpec[] = [
     show: (r) => yesNo(r.requiresExpiry, 'Borrower gives it; expired documents stop counting', 'Not asked'),
   },
   {
+    label: 'Asked by',
+    show: (r, ctx) =>
+      r.askAboveAmount === null || r.askAboveAmount === undefined || r.askAboveAmount === ''
+        ? text('Every product')
+        : text(`Only products lending more than ${ctx.money(r.askAboveAmount)}`),
+  },
+  {
     label: 'Status',
     show: (r) => text(r.status === 'INACTIVE' ? 'Inactive — no longer asked for' : 'Active'),
   },

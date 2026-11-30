@@ -341,3 +341,26 @@ export function buildTerms(
       })),
   };
 }
+
+/** A value with its object keys sorted, so two equal terms stringify the same way. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.keys(value as Record<string, unknown>)
+        .sort()
+        .map((key) => [key, canonical((value as Record<string, unknown>)[key])]),
+    );
+  }
+  return value;
+}
+
+/**
+ * Whether two sets of terms cost the borrower the same: principal, duration,
+ * instalments, fee, interest, penalties and taxes. The product's name and code
+ * are labels, not price, and may change in between.
+ */
+export function sameCost(a: LoanTerms, b: LoanTerms): boolean {
+  const priced = ({ productName: _name, productCode: _code, ...rest }: LoanTerms) => JSON.stringify(canonical(rest));
+  return priced(a) === priced(b);
+}

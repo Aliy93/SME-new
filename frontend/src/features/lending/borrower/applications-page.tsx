@@ -11,6 +11,7 @@ import { toast } from '@/shared/ui/toaster';
 import { useMoney } from '../hooks/use-money';
 import { useBorrowerDate } from './borrower-format';
 import { BorrowerStatus } from './borrower-status';
+import { DocumentList } from './document-list';
 import { ActionBar, MiniHeader, MiniMain } from './mini/mini-shell';
 import {
   btn,
@@ -86,7 +87,11 @@ export function BorrowerApplicationsPage() {
                   )}
                 >
                   <ToneIcon tone={statusTone(a.status)}>
-                    {a.status === 'SUBMITTED' ? <Clock /> : <FileText />}
+                    {a.status === 'SUBMITTED' || a.status === 'AWAITING_DOCUMENTS' ? (
+                      <Clock />
+                    ) : (
+                      <FileText />
+                    )}
                   </ToneIcon>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[15px] font-semibold text-stone-900">
@@ -117,9 +122,14 @@ export function BorrowerApplicationsPage() {
   );
 }
 
-/** One application, and withdrawing it while it waits for review. */
+/**
+ * One application, and withdrawing it while it waits for review or for
+ * documents. While it waits for documents, they are listed here with the way
+ * to send one again.
+ */
 export function BorrowerApplicationPage({ id }: Readonly<{ id: string }>) {
   const t = useTranslations('lending.app.applications');
+  const td = useTranslations('lending.app.documents');
   const tc = useTranslations('common');
   const te = useTranslations('errors');
   const date = useBorrowerDate();
@@ -157,7 +167,9 @@ export function BorrowerApplicationPage({ id }: Readonly<{ id: string }>) {
     );
   }
   const a = application.data;
-  const waiting = a.status === 'SUBMITTED';
+  const inReview = a.status === 'SUBMITTED';
+  const waitingDocuments = a.status === 'AWAITING_DOCUMENTS';
+  const waiting = inReview || waitingDocuments;
   return (
     <>
       {header}
@@ -190,13 +202,41 @@ export function BorrowerApplicationPage({ id }: Readonly<{ id: string }>) {
           </dl>
         </section>
 
-        {waiting ? (
+        {inReview ? (
           <Notice tone="blue" icon={<Clock />}>
             {t('waiting')}
           </Notice>
         ) : null}
+        {waitingDocuments ? (
+          <>
+            <Notice tone="blue" icon={<Clock />}>
+              {t('waitingDocuments')}
+              {a.lapsesAt ? ` ${t('lapses', { date: date(a.lapsesAt) })}` : ''}
+            </Notice>
+            {a.checklist.length ? (
+              <section aria-labelledby="application-documents" className="space-y-2">
+                <h2
+                  id="application-documents"
+                  className="px-1 text-[15px] font-semibold text-stone-900"
+                >
+                  {t('documents')}
+                </h2>
+                {a.reviewHours > 0 ? (
+                  <p className="px-1 text-[13px] text-stone-500">
+                    {td('reviewTime', { hours: a.reviewHours })}
+                  </p>
+                ) : null}
+                <DocumentList items={a.checklist} />
+              </section>
+            ) : null}
+          </>
+        ) : null}
         {a.reviewNote ? (
-          <Notice tone="amber" icon={<Info />} title={t('reason')}>
+          <Notice
+            tone="amber"
+            icon={<Info />}
+            title={a.status === 'LAPSED' ? t('closedReason') : t('reason')}
+          >
             {a.reviewNote}
           </Notice>
         ) : null}

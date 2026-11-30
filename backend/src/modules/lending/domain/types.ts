@@ -14,15 +14,26 @@ export type LoanStatus = (typeof LOAN_STATUSES)[number];
 /** Loans that still carry principal on the books or are about to. */
 export const OPEN_LOAN_STATUSES: LoanStatus[] = ['PENDING_DISBURSEMENT', 'ACTIVE'];
 
+/**
+ * AWAITING_DOCUMENTS: sent while some of the borrower's documents were still
+ * being checked; it moves on by itself (to SUBMITTED, or straight to a loan)
+ * once they are all approved. LAPSED: it waited too long, or what it was
+ * agreed on changed meanwhile (the reason is its review note).
+ */
 export const APPLICATION_STATUSES = [
+  'AWAITING_DOCUMENTS',
   'SUBMITTED',
   'APPROVED',
   'REJECTED',
   'CANCELLED',
+  'LAPSED',
   'DISBURSED',
   'FAILED',
 ] as const;
 export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
+
+/** Applications still waiting for something: they count against the borrower's limit. */
+export const OPEN_APPLICATION_STATUSES: ApplicationStatus[] = ['AWAITING_DOCUMENTS', 'SUBMITTED'];
 
 export const DISBURSEMENT_STATUSES = ['PENDING', 'SENT', 'SUCCEEDED', 'FAILED', 'UNKNOWN', 'REVERSED'] as const;
 export type DisbursementStatus = (typeof DISBURSEMENT_STATUSES)[number];

@@ -2309,6 +2309,11 @@
           "id": {
             "type": "string"
           },
+          "lapsesAt": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
           "legacyDocuments": {
             "items": {
               "additionalProperties": false,
@@ -2488,6 +2493,9 @@
             "minimum": -9007199254740991,
             "type": "integer"
           },
+          "requiresReview": {
+            "type": "boolean"
+          },
           "reviewedAt": {
             "format": "date-time",
             "nullable": true,
@@ -2529,6 +2537,8 @@
           "reviewedAt",
           "loanId",
           "createdAt",
+          "lapsesAt",
+          "requiresReview",
           "borrower",
           "documentSnapshot",
           "checklist",
@@ -2803,6 +2813,119 @@
             "nullable": true,
             "type": "integer"
           },
+          "checklist": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "approved": {
+                  "additionalProperties": false,
+                  "nullable": true,
+                  "properties": {
+                    "expiresOn": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "fileName": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "value": {
+                      "nullable": true,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "fileName",
+                    "value",
+                    "expiresOn"
+                  ],
+                  "type": "object"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "pending": {
+                  "additionalProperties": false,
+                  "nullable": true,
+                  "properties": {
+                    "expiresOn": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "fileName": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "submittedAt": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "nullable": true,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "fileName",
+                    "value",
+                    "expiresOn",
+                    "submittedAt"
+                  ],
+                  "type": "object"
+                },
+                "providerName": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "rejected": {
+                  "additionalProperties": false,
+                  "nullable": true,
+                  "properties": {
+                    "reason": {
+                      "nullable": true,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "type": "object"
+                },
+                "requiresExpiry": {
+                  "type": "boolean"
+                },
+                "satisfied": {
+                  "type": "boolean"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "typeId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "typeId",
+                "name",
+                "description",
+                "kind",
+                "requiresExpiry",
+                "providerName",
+                "status",
+                "satisfied",
+                "approved",
+                "pending",
+                "rejected"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -2831,6 +2954,11 @@
           "id": {
             "type": "string"
           },
+          "lapsesAt": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
           "loanId": {
             "nullable": true,
             "type": "string"
@@ -2842,6 +2970,11 @@
             "type": "string"
           },
           "requestedAmount": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "reviewHours": {
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
             "type": "integer"
@@ -2865,6 +2998,9 @@
           "reviewNote",
           "loanId",
           "documents",
+          "checklist",
+          "lapsesAt",
+          "reviewHours",
           "createdAt"
         ],
         "type": "object"
@@ -3048,9 +3184,35 @@
                 "id": {
                   "type": "string"
                 },
+                "loanWaiting": {
+                  "additionalProperties": false,
+                  "nullable": true,
+                  "properties": {
+                    "amount": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "applicationNo": {
+                      "type": "string"
+                    },
+                    "productName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "applicationNo",
+                    "amount",
+                    "productName"
+                  ],
+                  "type": "object"
+                },
                 "mimeType": {
                   "nullable": true,
                   "type": "string"
+                },
+                "overdue": {
+                  "type": "boolean"
                 },
                 "providerId": {
                   "nullable": true,
@@ -3126,7 +3288,9 @@
                 "borrower",
                 "typeName",
                 "providerName",
-                "replacesApproved"
+                "replacesApproved",
+                "overdue",
+                "loanWaiting"
               ],
               "type": "object"
             },
@@ -3227,9 +3391,35 @@
           "id": {
             "type": "string"
           },
+          "loanWaiting": {
+            "additionalProperties": false,
+            "nullable": true,
+            "properties": {
+              "amount": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "applicationNo": {
+                "type": "string"
+              },
+              "productName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "applicationNo",
+              "amount",
+              "productName"
+            ],
+            "type": "object"
+          },
           "mimeType": {
             "nullable": true,
             "type": "string"
+          },
+          "overdue": {
+            "type": "boolean"
           },
           "providerId": {
             "nullable": true,
@@ -3305,7 +3495,9 @@
           "borrower",
           "typeName",
           "providerName",
-          "replacesApproved"
+          "replacesApproved",
+          "overdue",
+          "loanWaiting"
         ],
         "type": "object"
       },
@@ -3839,6 +4031,9 @@
           "documentsReady": {
             "type": "boolean"
           },
+          "documentsSent": {
+            "type": "boolean"
+          },
           "eligible": {
             "type": "boolean"
           },
@@ -3884,6 +4079,7 @@
               "TOO_MANY_OPEN",
               "ALREADY_OPEN",
               "APPLICATION_PENDING",
+              "AWAITING_DOCUMENTS",
               "NOT_ALONGSIDE",
               "EXCLUSIVE_OPEN",
               "PROFILE_MISMATCH",
@@ -3910,6 +4106,11 @@
               ]
             },
             "type": "object"
+          },
+          "reviewHours": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
           },
           "terms": {
             "additionalProperties": false,
@@ -3949,6 +4150,8 @@
           "maxAmount",
           "documents",
           "documentsReady",
+          "documentsSent",
+          "reviewHours",
           "terms",
           "accounts"
         ],
@@ -4325,13 +4528,17 @@
                 },
                 "providerId": {
                   "type": "string"
+                },
+                "status": {
+                  "type": "string"
                 }
               },
               "required": [
                 "id",
                 "productName",
                 "providerId",
-                "amount"
+                "amount",
+                "status"
               ],
               "type": "object"
             },
@@ -7116,6 +7323,10 @@
             "minimum": -9007199254740991,
             "type": "integer"
           },
+          "askAboveAmount": {
+            "nullable": true,
+            "type": "string"
+          },
           "description": {
             "type": "string"
           },
@@ -7184,6 +7395,7 @@
           "description",
           "kind",
           "requiresExpiry",
+          "askAboveAmount",
           "status",
           "sortOrder",
           "approvedDocuments",
@@ -9627,7 +9839,21 @@
         "properties": {
           "bankDocuments": {
             "items": {
-              "type": "string"
+              "additionalProperties": false,
+              "properties": {
+                "askAboveAmount": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "askAboveAmount"
+              ],
+              "type": "object"
             },
             "type": "array"
           },
@@ -10326,6 +10552,7 @@
                     "TOO_MANY_OPEN",
                     "ALREADY_OPEN",
                     "APPLICATION_PENDING",
+                    "AWAITING_DOCUMENTS",
                     "NOT_ALONGSIDE",
                     "EXCLUSIVE_OPEN",
                     "PROFILE_MISMATCH",
@@ -33213,7 +33440,7 @@
             "description": "Internal error"
           }
         },
-        "summary": "Apply: disburses at once, or waits for review when the product asks",
+        "summary": "Apply: disburses at once, waits for review when the product asks, or waits for documents still being checked",
         "tags": [
           "Lending — Borrower app"
         ]
@@ -33488,7 +33715,7 @@
             "description": "Internal error"
           }
         },
-        "summary": "Withdraw an application still waiting for review",
+        "summary": "Withdraw an application still waiting for review or for documents",
         "tags": [
           "Lending — Borrower app"
         ]
@@ -48807,6 +49034,33 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "askAboveAmount": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          ""
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "enum": [
+                          null
+                        ],
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ]
+                      }
+                    ]
+                  },
                   "description": {
                     "default": "",
                     "maxLength": 300,
@@ -49168,6 +49422,33 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "askAboveAmount": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          ""
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "enum": [
+                          null
+                        ],
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ]
+                      }
+                    ]
+                  },
                   "description": {
                     "default": "",
                     "maxLength": 300,
@@ -50354,7 +50635,7 @@
             "bearer": []
           }
         ],
-        "summary": "Approve or reject a pending document (the borrower is told by SMS)",
+        "summary": "Approve or reject a pending document. The borrower is told by SMS, once for documents approved together; an application waiting for them moves on.",
         "tags": [
           "Lending — Borrower documents"
         ]

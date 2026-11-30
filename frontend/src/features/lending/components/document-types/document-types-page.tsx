@@ -14,6 +14,7 @@ import { FormGrid, TextField } from '@/shared/ui/form';
 import { NumberField, SelectField, SwitchField, TextareaField } from '@/shared/ui/form-fields';
 import { PageHeader } from '@/shared/ui/page-header';
 import { useDocumentTypes, useProviders, useSaveDocumentType } from '../../hooks/use-catalogue';
+import { useMoney } from '../../hooks/use-money';
 import { useMyScope } from '../../hooks/use-my-scope';
 import { lp } from '../../permissions';
 import { EntityFormDialog } from '../shared/entity-form-dialog';
@@ -31,6 +32,13 @@ const schema = z
     description: z.string().trim().max(300),
     kind: z.enum(KINDS),
     requiresExpiry: z.boolean(),
+    /** Asked only by products lending more than this; empty: by every product. */
+    askAboveAmount: z
+      .string()
+      .trim()
+      .refine((v) => v === '' || (/^\d+(\.\d{1,2})?$/.test(v) && Number(v) > 0), {
+        message: 'Enter a positive amount with at most two decimals, or leave it empty.',
+      }),
     sortOrder: z.number().int().min(0).max(999),
     status: z.enum(['ACTIVE', 'INACTIVE']),
   })
@@ -42,7 +50,9 @@ type Values = z.input<typeof schema>;
 
 /**
  * What borrowers are asked to give: the bank's documents (everyone, once) and
- * each provider's (for its products). Reviewed under Documents.
+ * each provider's (for its products). Either may be asked only by products
+ * lending more than an amount, so a small starter product asks for less.
+ * Reviewed under Documents.
  */
 export function DocumentTypesPage() {
   const t = useTranslations('lending.documentTypes');
@@ -50,6 +60,7 @@ export function DocumentTypesPage() {
   const types = useDocumentTypes();
   const scope = useMyScope();
   const save = useSaveDocumentType();
+  const money = useMoney();
   const [editing, setEditing] = useState<DocumentType | 'new' | null>(null);
   const type = editing === 'new' ? null : editing;
   const ownProvider = scope.data?.providerId ?? null;
@@ -75,7 +86,11 @@ export function DocumentTypesPage() {
       header: t('usedBy'),
       hideOnMobile: true,
       cell: (d) =>
-        d.products.length ? (
+        d.scope === 'GLOBAL' && d.askAboveAmount ? (
+          <span className="text-muted-foreground">
+            {t('aboveAmount', { amount: money(Math.round(Number(d.askAboveAmount) * 100)) })}
+          </span>
+        ) : d.products.length ? (
           <span className="flex flex-wrap gap-1">
             {d.products.map((p) => (
               <Badge key={p.name} tone="neutral">
@@ -155,6 +170,7 @@ export function DocumentTypesPage() {
           description: type?.description ?? '',
           kind: (type?.kind as (typeof KINDS)[number] | undefined) ?? 'FILE',
           requiresExpiry: type?.requiresExpiry ?? false,
+          askAboveAmount: type?.askAboveAmount ?? '',
           sortOrder: type?.sortOrder ?? 0,
           status: (type?.status as 'ACTIVE' | 'INACTIVE' | undefined) ?? 'ACTIVE',
         }}
@@ -162,7 +178,11 @@ export function DocumentTypesPage() {
           save.mutateAsync({
             id: type?.id,
             version: type?.version,
-            input: { ...v, providerId: v.scope === 'GLOBAL' ? null : v.providerId },
+            input: {
+              ...v,
+              providerId: v.scope === 'GLOBAL' ? null : v.providerId,
+              askAboveAmount: v.askAboveAmount.trim() || null,
+            },
             reason,
           })
         }
@@ -216,6 +236,13 @@ function DocumentTypeFields({ editing, scoped }: Readonly<{ editing: boolean; sc
         name="requiresExpiry"
         label={t('fields.requiresExpiry')}
         description={t('fields.requiresExpiryHelp')}
+        className="col-span-full"
+      />
+      <TextField<Values>
+        name="askAboveAmount"
+        label={t('fields.askAboveAmount')}
+        description={t('fields.askAboveAmountHelp')}
+        inputMode="decimal"
         className="col-span-full"
       />
       <NumberField<Values> name="sortOrder" label={t('fields.sortOrder')} />

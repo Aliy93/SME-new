@@ -79,6 +79,8 @@ export interface DocumentTypeInput {
   description: string;
   kind: 'FILE' | 'IMAGE' | 'PDF' | 'TEXT';
   requiresExpiry: boolean;
+  /** Asked only by products lending more than this (decimal text); null: by every product. */
+  askAboveAmount: string | null;
   sortOrder: number;
   status: 'ACTIVE' | 'INACTIVE';
 }
@@ -93,11 +95,11 @@ export const useSaveDocumentType = () =>
   >(({ id, version, input, reason }) => {
     if (!id) return { path: '/document-types', body: input, reason };
     // Who owns a type and what it holds are fixed once borrowers have given it.
-    const { name, description, requiresExpiry, sortOrder, status } = input;
+    const { name, description, requiresExpiry, askAboveAmount, sortOrder, status } = input;
     return {
       path: `/document-types/${seg(id)}`,
       method: 'PATCH',
-      body: { name, description, requiresExpiry, sortOrder, status, version },
+      body: { name, description, requiresExpiry, askAboveAmount, sortOrder, status, version },
       reason,
     };
   });

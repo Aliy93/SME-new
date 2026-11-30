@@ -58,7 +58,9 @@
       "WITHDRAWN": "Withdrawn",
       "MISSING": "Needed",
       "SKIPPED": "Skipped",
-      "DUE_TODAY": "Due today"
+      "DUE_TODAY": "Due today",
+      "AWAITING_DOCUMENTS": "Waiting for documents",
+      "LAPSED": "Lapsed"
     },
     "fields": {
       "loan": "Loan",
@@ -235,7 +237,7 @@
     },
     "applications": {
       "title": "Applications",
-      "description": "Loan applications. Those waiting for a loan officer are listed oldest first.",
+      "description": "Loan applications. Those waiting for a loan officer or for the borrower’s documents are listed oldest first.",
       "search": "Application number, borrower or phone",
       "empty": "No applications match.",
       "back": "Back to applications",
@@ -254,7 +256,7 @@
       "openDocument": "open",
       "download": "Download",
       "noDocuments": "This product asks for no documents.",
-      "documentsHelp": "Where the borrower stands now. Documents are reviewed under Documents, before the application.",
+      "documentsHelp": "Where the borrower stands now. Documents are reviewed under Documents.",
       "documentsDecided": "What the decision relied on.",
       "cannotApprove": "This application cannot be approved yet",
       "documentsMissing": "Documents still needed: {names}.",
@@ -290,7 +292,12 @@
         "help": "The borrower is told by SMS, with the reason.",
         "reason": "Reason shown to the borrower",
         "done": "Application rejected."
-      }
+      },
+      "waitingTitle": "Waiting for the borrower’s documents",
+      "waitingLoan": "It moves on by itself once every document is approved: the loan is made and paid out, on the terms the borrower agreed to. If they are not all approved by {date}, it lapses and the borrower is told by SMS.",
+      "waitingReview": "It moves on by itself once every document is approved, and comes to a loan officer. If they are not all approved by {date}, it lapses and the borrower is told by SMS.",
+      "lapsesAt": "Lapses if not ready by",
+      "closedReason": "Why it closed"
     },
     "disbursements": {
       "title": "Disbursements",
@@ -461,7 +468,7 @@
       "approve": {
         "action": "Approve",
         "title": "Approve this document",
-        "help": "It replaces any earlier approved version, and the borrower is told by SMS.",
+        "help": "It replaces any earlier approved version. The borrower is told by SMS once nothing else of theirs waits for review, and an application waiting for it moves on.",
         "expiryHelp": "As printed on the document. Once it passes, the document counts as missing.",
         "done": "Document approved."
       },
@@ -472,7 +479,16 @@
         "reason": "Reason shown to the borrower",
         "done": "Document rejected."
       },
-      "duplicatesElsewhere": "{count, plural, one {# borrower of another branch} other {# borrowers of other branches}}"
+      "duplicatesElsewhere": "{count, plural, one {# borrower of another branch} other {# borrowers of other branches}}",
+      "only": "Show",
+      "onlyAll": "Everything",
+      "onlyOptions": {
+        "overdue": "Past the review-time target",
+        "loanWaiting": "A loan is waiting on them"
+      },
+      "overdue": "Over target",
+      "loanWaiting": "Loan waiting: {amount} · {product}",
+      "emptyOverdue": "Nothing has waited longer than the target."
     },
     "providers": {
       "title": "Providers",
@@ -588,8 +604,11 @@
         "requiresExpiry": "Has an expiry date",
         "requiresExpiryHelp": "The reviewer records it; once past, the document counts as missing.",
         "sortOrder": "Order",
-        "status": "Status"
-      }
+        "status": "Status",
+        "askAboveAmount": "Ask only for products lending more than",
+        "askAboveAmountHelp": "Leave empty to ask with every product. With an amount, a small starter product can ask for less."
+      },
+      "aboveAmount": "Products lending more than {amount}"
     },
     "products": {
       "title": "Products",
@@ -695,7 +714,9 @@
           "rules": "Rules",
           "documents": "Documents",
           "conditions": "Data conditions"
-        }
+        },
+        "bankDocumentsAbove": "This product lends enough to also ask for the bank’s: {names}.",
+        "bankDocumentsBelow": "Asked only by larger products, not by this one: {names}."
       },
       "cycle": {
         "title": "Loan cycle",
@@ -1369,9 +1390,10 @@
       "attentionKinds": {
         "APPROVALS": "{count} change(s) waiting for your approval",
         "APPLICATIONS": "{count} application(s) waiting for review",
-        "DOCUMENTS": "{count} borrower document(s) waiting for review — borrowers cannot apply until they are approved",
+        "DOCUMENTS": "{count} borrower document(s) waiting for review — applications wait on them",
         "UNKNOWN_DISBURSEMENTS": "{count} disbursement(s) with an unknown outcome — check core banking",
-        "QUEUED_DISBURSEMENTS": "{count} disbursement(s) queued"
+        "QUEUED_DISBURSEMENTS": "{count} disbursement(s) queued",
+        "DOCUMENTS_OVERDUE": "{count} document(s) past the review-time target — borrowers were told to expect an answer by now"
       },
       "outstanding": "Outstanding",
       "activeLoans": "{count} active loans",
@@ -1482,7 +1504,8 @@
           "EXPIRED": "Expired — please send a new one",
           "EXPIRING": "Expires soon",
           "REPLACEMENT_PENDING": "New version waiting for review"
-        }
+        },
+        "reviewTime": "Usually checked within {hours, plural, one {# hour} other {# hours}}."
       },
       "home": {
         "noLenders": "No lender is open for business right now. Please check back later.",
@@ -1499,7 +1522,7 @@
         "retry": "Try again",
         "term": "{days} days · {count, plural, one {# payment} other {# payments}}",
         "documentsNeeded": "{count, plural, one {# document} other {# documents}} needed before you can apply",
-        "documentsWaiting": "{count} document(s) waiting for review",
+        "documentsWaiting": "{count, plural, one {# document} other {# documents}} being checked — you can apply now",
         "repayEarly": "Repay early, pay less interest",
         "example": "Borrow {amount}, repay {total} in {days, plural, one {# day} other {# days}}",
         "instant": "Money in minutes",
@@ -1524,14 +1547,15 @@
         "upToAvailable": "Up to {amount} available to you",
         "feesAndTerms": "Fees and terms",
         "apply": "Apply",
-        "checkingShort": "Checking"
+        "checkingShort": "Checking",
+        "waitingDocuments": "{amount} · waiting for documents"
       },
       "apply": {
         "youCanBorrow": "You can borrow",
         "notEligible": "You cannot take this loan right now",
         "documents": "Documents",
         "documentsReady": "Your documents are approved.",
-        "documentsHelp": "Provide the documents below to unlock this loan. Each is checked once and reused for your next loans.",
+        "documentsHelp": "Provide the documents below. You can apply as soon as they are sent; each is checked once and reused for your next loans.",
         "amount": "How much do you need?",
         "outOfRange": "Choose an amount from {min} to {max}.",
         "seeCost": "See what it costs",
@@ -1568,6 +1592,10 @@
           "FAILED": {
             "title": "We could not send the money",
             "body": "Nothing is owed. Please try again later or call us."
+          },
+          "AWAITING_DOCUMENTS": {
+            "title": "Application saved",
+            "body": "We are checking your documents and will text you as soon as they are approved. There is nothing more to do for now."
           }
         },
         "range": "From {min} to {max}",
@@ -1589,7 +1617,9 @@
           "updating": "Working out the cost…",
           "enterAmount": "Enter an amount to see what it costs.",
           "dates": "Payment dates",
-          "cost": "Cost of this loan"
+          "cost": "Cost of this loan",
+          "afterDocuments": "Once your documents are approved",
+          "afterDocumentsReview": "After your documents are approved and a loan officer’s review"
         },
         "penalty": {
           "once": "{amount} once",
@@ -1602,7 +1632,7 @@
         "missing": {
           "amount": "Enter an amount within your range.",
           "account": "Choose the account to receive the money.",
-          "documents": "Wait until your documents are approved.",
+          "documents": "Send the documents above to apply.",
           "quote": "Wait for the cost to appear."
         },
         "confirm": {
@@ -1610,7 +1640,9 @@
           "description": "This is what you agree to. You can still change it.",
           "account": "Paid to",
           "submit": "Apply now",
-          "change": "Change"
+          "change": "Change",
+          "waitingInstant": "Your documents are still being checked. We send the money as soon as they are approved, on these terms only. If anything changes first, we tell you and you can apply again.",
+          "waitingReview": "Your documents are still being checked. Once they are approved, a loan officer reviews your application."
         },
         "checking": "Checking your bank records",
         "checkingHelp": "This can take a few minutes the first time. You can wait here or come back later: your limit appears as soon as the bank answers.",
@@ -1621,7 +1653,8 @@
         "read": "Read",
         "agree": "I agree",
         "cancel": "Cancel",
-        "change": "Change"
+        "change": "Change",
+        "documentsChecking": "Your documents are being checked. You can apply now: we go ahead as soon as they are approved."
       },
       "loans": {
         "title": "My loans",
@@ -1750,7 +1783,11 @@
         "noneHelp": "When you apply for a loan, you can follow it here.",
         "seePlans": "See loan plans",
         "detailTitle": "Application",
-        "number": "Application number"
+        "number": "Application number",
+        "waitingDocuments": "We are checking your documents. Your application goes ahead by itself once they are approved, and we will text you.",
+        "lapses": "If they are not all approved by {date}, the application closes and you can apply again.",
+        "documents": "Your documents",
+        "closedReason": "Why it closed"
       },
       "me": {
         "borrower": "Borrower",
@@ -1773,7 +1810,9 @@
         "PENDING_DISBURSEMENT": "Sending to your account",
         "DISBURSEMENT_FAILED": "Not sent. You owe nothing",
         "PAID_OFF": "Fully repaid",
-        "WRITTEN_OFF": "Please contact us"
+        "WRITTEN_OFF": "Please contact us",
+        "AWAITING_DOCUMENTS": "Waiting for documents",
+        "LAPSED": "Closed"
       },
       "reasons": {
         "ELIGIBLE": "You are eligible.",
@@ -1796,7 +1835,8 @@
         "CYCLE_LOCKED": "This loan opens up as you repay loans with this lender. Repay on time to unlock it.",
         "LIMIT_REACHED": "You have reached your limit with this lender. Repay your open loans to borrow again.",
         "BELOW_MINIMUM": "Your current limit is below the minimum amount for this product.",
-        "BANK_CHECKING": "We are checking your bank records. This can take a few minutes the first time."
+        "BANK_CHECKING": "We are checking your bank records. This can take a few minutes the first time.",
+        "AWAITING_DOCUMENTS": "Your {product} application is waiting for your documents to be approved."
       },
       "rules": {
         "feeNone": "No service fee",

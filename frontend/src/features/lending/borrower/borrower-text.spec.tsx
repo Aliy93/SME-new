@@ -23,6 +23,7 @@ const REASON_CODES: Record<ReasonCode, true> = {
   TOO_MANY_OPEN: true,
   ALREADY_OPEN: true,
   APPLICATION_PENDING: true,
+  AWAITING_DOCUMENTS: true,
   NOT_ALONGSIDE: true,
   EXCLUSIVE_OPEN: true,
   PROFILE_MISMATCH: true,

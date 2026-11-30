@@ -32,6 +32,37 @@ export const TEMPLATE_DEFINITIONS = [
     bodyAm: '{platform}: ማመልከቻ ቁጥር {applicationNo} ({amount}) ደርሶናል። ግምገማው ሲጠናቀቅ እናሳውቅዎታለን።',
   },
   {
+    code: 'APPLICATION_WAITING_DOCUMENTS',
+    name: 'Application waiting for documents',
+    trigger:
+      'A borrower applies while some of their documents are still being checked. The application moves on by itself once they are approved.',
+    placeholders: ['applicationNo', 'amount'],
+    bodyEn:
+      '{platform}: we received your application {applicationNo} for {amount}. We are checking your documents and will text you as soon as they are approved.',
+    bodyAm:
+      '{platform}: ማመልከቻ ቁጥር {applicationNo} ({amount}) ደርሶናል። ሰነዶችዎን እየመረመርን ነው፤ እንደጸደቁ ወዲያውኑ እናሳውቅዎታለን።',
+  },
+  {
+    code: 'APPLICATION_IN_REVIEW',
+    name: 'Documents approved, application with a loan officer',
+    trigger:
+      'The last document an application was waiting for is approved, and its product has a loan officer review applications. (For an instant product the loan is sent instead, with its own message.)',
+    placeholders: ['applicationNo'],
+    bodyEn:
+      '{platform}: your documents are approved. Your application {applicationNo} is now with a loan officer. We will let you know once it is reviewed.',
+    bodyAm:
+      '{platform}: ሰነዶችዎ ጸድቀዋል። ማመልከቻ ቁጥር {applicationNo} አሁን በብድር ኃላፊ እየታየ ነው። ግምገማው ሲጠናቀቅ እናሳውቅዎታለን።',
+  },
+  {
+    code: 'APPLICATION_LAPSED',
+    name: 'Application closed while waiting for documents',
+    trigger:
+      'An application that waited for documents is closed: they were not approved in time (Settings → Lending), or the borrower’s limit, account, the price or the lender’s terms changed meanwhile. {reason} says which.',
+    placeholders: ['applicationNo', 'reason'],
+    bodyEn: '{platform}: your application {applicationNo} was closed. {reason} You can apply again in the app.',
+    bodyAm: '{platform}: ማመልከቻ ቁጥር {applicationNo} ተዘግቷል። {reason} በመተግበሪያው እንደገና ማመልከት ይችላሉ።',
+  },
+  {
     code: 'APPLICATION_REJECTED',
     name: 'Application rejected',
     trigger: 'A reviewer rejects an application. {reason} is empty when no reason was given.',
@@ -41,11 +72,12 @@ export const TEMPLATE_DEFINITIONS = [
   },
   {
     code: 'DOCUMENT_APPROVED',
-    name: 'Document approved',
-    trigger: 'A reviewer approves a document the borrower provided.',
+    name: 'Documents approved',
+    trigger:
+      'A reviewer approves the last document the borrower had waiting: one message for all of them, {document} naming those approved in the last day. Not sent when an application was waiting for them — its own message goes instead.',
     placeholders: ['document'],
-    bodyEn: '{platform}: your {document} has been approved.',
-    bodyAm: '{platform}: ያቀረቡት {document} ጸድቋል።',
+    bodyEn: '{platform}: your documents are approved: {document}.',
+    bodyAm: '{platform}: ሰነዶችዎ ጸድቀዋል፦ {document}።',
   },
   {
     code: 'DOCUMENT_REJECTED',

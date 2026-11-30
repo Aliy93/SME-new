@@ -186,7 +186,9 @@ export function BorrowerHomePage() {
                     {a.productName}
                   </span>
                   <span className="block text-[13px] text-stone-500">
-                    {t('underReview', { amount: money(a.amount) })}
+                    {t(a.status === 'AWAITING_DOCUMENTS' ? 'waitingDocuments' : 'underReview', {
+                      amount: money(a.amount),
+                    })}
                   </span>
                 </span>
                 <ChevronRight
@@ -674,11 +676,15 @@ function OfferCard({
         <Notice tone="amber" className="mt-3" icon={<Info />}>
           {reason(offer.reasonCode, offer.reasonParams, offer.reason)}
         </Notice>
-      ) : offer.documentsNeeded ? (
+      ) : offer.documentsNeeded > offer.documentsWaiting ? (
+        // Some are still to be sent: applying waits on the borrower.
         <Notice tone="amber" className="mt-3" icon={<FileUp />}>
-          {offer.documentsWaiting
-            ? t('documentsWaiting', { count: offer.documentsWaiting })
-            : t('documentsNeeded', { count: offer.documentsNeeded })}
+          {t('documentsNeeded', { count: offer.documentsNeeded - offer.documentsWaiting })}
+        </Notice>
+      ) : offer.documentsWaiting ? (
+        // All sent, some being checked: they can apply now.
+        <Notice tone="blue" className="mt-3" icon={<Clock />}>
+          {t('documentsWaiting', { count: offer.documentsWaiting })}
         </Notice>
       ) : null}
 

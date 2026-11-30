@@ -154,7 +154,10 @@ export class DocumentTypesUseCases {
           requiresExpiry: t.requiresExpiry,
           status: t.status,
         })),
-      bankDocuments: bank.filter((t) => t.status === 'ACTIVE').map((t) => t.name),
+      // With their amount limits, so the designer shows what a product of that size asks.
+      bankDocuments: bank
+        .filter((t) => t.status === 'ACTIVE')
+        .map((t) => ({ name: t.name, askAboveAmount: t.askAboveAmount })),
     };
   }
 

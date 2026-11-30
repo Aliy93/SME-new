@@ -1,5 +1,6 @@
 import { dayToIso, type Day } from '#modules/lending/domain/business-date.js';
 import { DOCUMENT_KINDS, type DocumentKind } from '#modules/lending/domain/document-kinds.js';
+import type { Cents } from '#modules/lending/domain/money.js';
 import {
   REQUIREMENT_LABELS,
   requirementState,
@@ -9,11 +10,15 @@ import {
 } from '#modules/lending/domain/document-requirements.js';
 
 /**
- * Borrower documents, provided once and reviewed before any application. The
- * bank's documents (GLOBAL) are asked of everyone and reviewed by bank staff;
- * a provider's documents (PRODUCT) are asked for by the products that list
- * them and reviewed by that provider's staff. A borrower may apply for a
- * product only when every document it asks for is approved and in date.
+ * Borrower documents, provided once and reused for every loan. The bank's
+ * documents (GLOBAL) are asked of everyone and reviewed by bank staff; a
+ * provider's documents (PRODUCT) are asked for by the products that list them
+ * and reviewed by that provider's staff. Either may be asked only by products
+ * lending more than a set amount.
+ *
+ * A borrower may apply once every document the product asks for is sent; the
+ * application waits while any is still being checked. No loan is made until
+ * every one is approved and in date.
  *
  * Each upload is a new version. A replacement waits for review while the
  * approved version stays in effect.
@@ -32,6 +37,13 @@ export interface RequiredDocumentType {
   description: string;
   kind: DocumentKind;
   requiresExpiry: boolean;
+  /** Asked only by products lending more than this; null: no such limit. */
+  askAboveAmount: Cents | null;
+}
+
+/** Whether a product lending at most `productMax` asks for this type at all. */
+export function askedBy(type: Pick<RequiredDocumentType, 'askAboveAmount'>, productMax: Cents): boolean {
+  return type.askAboveAmount === null || productMax > type.askAboveAmount;
 }
 
 export interface DocumentVersion {
@@ -140,6 +152,15 @@ export function borrowerView(item: ChecklistItem): BorrowerDocumentItem {
 
 export function outstandingDocuments(items: readonly ChecklistItem[]): ChecklistItem[] {
   return items.filter((item) => !item.satisfied);
+}
+
+/**
+ * What only the borrower can move: documents not approved with nothing of
+ * theirs waiting for review (never sent, not accepted, or expired). Applying
+ * waits on these; documents merely being checked do not stop it.
+ */
+export function waitingOnBorrower(items: readonly ChecklistItem[]): ChecklistItem[] {
+  return items.filter((item) => !item.satisfied && !item.pending);
 }
 
 /** "National ID (waiting for review), Trade licence (needed)". */

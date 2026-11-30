@@ -130,6 +130,31 @@ export const LENDING_SETTINGS: readonly SettingDefinition[] = [
     sensitive: true,
   },
   {
+    key: 'lending.documentReviewHours',
+    group: 'lending',
+    type: 'number',
+    label: 'Target time to review a borrower document',
+    description:
+      'Documents waiting longer than this are flagged in the review queue and on the dashboard, and borrowers are told to expect an answer within it. 0: no target.',
+    default: 4,
+    min: 0,
+    max: 168,
+    unit: 'hours',
+  },
+  {
+    key: 'lending.applicationWaitDays',
+    group: 'lending',
+    type: 'number',
+    label: 'How long an application waits for its documents',
+    description:
+      'A borrower may apply while their documents are still being checked: the application moves on by itself once they are approved. If they are not approved within this many days, it lapses and the borrower is told by SMS that they can apply again.',
+    default: 7,
+    min: 1,
+    max: 60,
+    unit: 'days',
+    sensitive: true,
+  },
+  {
     key: 'payments.pendingTimeoutMinutes',
     group: 'payments',
     type: 'number',
@@ -302,6 +327,9 @@ export class LendingSettings implements OnModuleInit {
   maxOpenLoansPerBorrower = () => this.settings.number('lending.maxOpenLoansPerBorrower');
   bankDataRefreshHours = () => this.settings.number('lending.bankDataRefreshHours');
   bankDataMaxAgeDays = () => this.settings.number('lending.bankDataMaxAgeDays');
+  /** 0: no review-time target. */
+  documentReviewHours = () => this.settings.number('lending.documentReviewHours');
+  applicationWaitDays = () => this.settings.number('lending.applicationWaitDays');
   pendingPaymentTimeoutMinutes = () => this.settings.number('payments.pendingTimeoutMinutes');
   maxBackdateDays = () => this.settings.number('payments.maxBackdateDays');
   /** In whole currency units; 0 is no limit. */
