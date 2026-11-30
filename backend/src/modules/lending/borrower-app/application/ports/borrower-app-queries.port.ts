@@ -10,6 +10,7 @@ export interface BorrowerLoanRow {
 export interface BorrowerApplicationRow {
   id: string;
   applicationNo: string;
+  productId: string;
   productName: string;
   providerId: string;
   providerName: string;
@@ -28,7 +29,10 @@ export interface BorrowerAppQueries {
   providers(phoneNumbers: readonly string[]): Promise<Array<{ id: string; name: string; colorHex: string; icon: string }>>;
   loans(borrowerId: string, options: { open?: boolean; take: number }): Promise<BorrowerLoanRow[]>;
   loan(borrowerId: string, loanId: string): Promise<BorrowerLoanRow | null>;
-  applications(borrowerId: string, options: { status?: string; take: number }): Promise<BorrowerApplicationRow[]>;
+  applications(
+    borrowerId: string,
+    options: { statuses?: readonly string[]; take: number },
+  ): Promise<BorrowerApplicationRow[]>;
   application(borrowerId: string, id: string): Promise<BorrowerApplicationRow | null>;
   payment(borrowerId: string, transactionId: string): Promise<{ status: string; loanId: string; receiptNo: string | null } | null>;
   loanSummary(borrowerId: string): Promise<{ byStatus: Record<string, number>; borrowed: Cents }>;

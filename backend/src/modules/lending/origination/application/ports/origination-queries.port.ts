@@ -37,10 +37,13 @@ export interface LegacyApplicationDocument {
 /** What eligibility and the application screens read. */
 export interface OriginationQueries {
   openLoans(borrowerId: string): Promise<OpenLoanFact[]>;
+  /** Open applications: under review, or waiting for documents. */
   pendingApplications(
     borrowerId: string,
     excludeApplicationId?: string,
-  ): Promise<Array<{ productId: string; providerId: string; requestedAmount: Cents }>>;
+  ): Promise<
+    Array<{ productId: string; providerId: string; requestedAmount: Cents; status: string; productName: string }>
+  >;
   writtenOffLoans(borrowerId: string): Promise<number>;
   loanHistory(borrowerId: string): Promise<Array<{ status: string; repaymentBehavior: string | null; maxDaysPastDue: number }>>;
   /** Uploaded data rows (JSON) for these numbers at the provider, oldest first. */
@@ -53,6 +56,8 @@ export interface OriginationQueries {
   applicationContext(application: ApplicationRecord): Promise<{
     borrower: { id: string; fullName: string | null; phoneNumber: string; status: string; isNpl: boolean };
     productName: string;
+    /** The product has a loan officer review applications (instant otherwise). */
+    requiresReview: boolean;
     providerName: string;
     legacyDocuments: LegacyApplicationDocument[];
     legacyRequiredDocuments: string;

@@ -82,12 +82,44 @@ describe('decideEligibility', () => {
             allowConcurrentLoans: true,
           },
         ],
-        pendingApplications: [{ productId: 'third', providerId: 'prov-1', requestedAmount: 1_000_050 }],
+        pendingApplications: [
+          { productId: 'third', providerId: 'prov-1', requestedAmount: 1_000_050, status: 'SUBMITTED', productName: 'Third' },
+        ],
       }),
     );
     // 5,000,000 − 2,000,000 − 1,000,050, floored to whole units.
     expect(result).toMatchObject({ eligible: true, maxAmount: 1_999_900 });
     expect(result.limits.outstandingWithProvider).toBe(3_000_050);
+  });
+
+  it('holds one application at a time waiting for documents with a lender', () => {
+    const waiting = { productId: 'third', providerId: 'prov-1', requestedAmount: 1_000_000, status: 'AWAITING_DOCUMENTS', productName: 'Third' };
+    const sameLender = decideEligibility(facts({ product: product({ allowConcurrentLoans: true }), pendingApplications: [waiting] }));
+    expect(sameLender).toMatchObject({
+      eligible: false,
+      reasonCode: 'AWAITING_DOCUMENTS',
+      reasonParams: { product: 'Third' },
+    });
+
+    // Another lender still lends, with the waiting amount counted only where it was asked.
+    const elsewhere = decideEligibility(
+      facts({ product: product({ allowConcurrentLoans: true }), pendingApplications: [{ ...waiting, providerId: 'prov-2' }] }),
+    );
+    expect(elsewhere.eligible).toBe(true);
+    expect(elsewhere.limits.outstandingWithProvider).toBe(0);
+  });
+
+  it('counts an application waiting for documents among the open loans and applications', () => {
+    const result = decideEligibility(
+      facts({
+        product: product({ allowConcurrentLoans: true }),
+        settings: { applicationsEnabled: true, refuseAfterWriteOff: true, maxOpenLoans: 1 },
+        pendingApplications: [
+          { productId: 'elsewhere', providerId: 'prov-2', requestedAmount: 1_000_000, status: 'AWAITING_DOCUMENTS', productName: 'Elsewhere' },
+        ],
+      }),
+    );
+    expect(result).toMatchObject({ eligible: false, reasonCode: 'TOO_MANY_OPEN' });
   });
 
   it('refuses a second loan alongside one that does not allow concurrency', () => {

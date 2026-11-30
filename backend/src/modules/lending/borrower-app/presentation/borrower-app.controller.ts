@@ -22,7 +22,7 @@ import {
   RepaymentSchema,
   repaymentDto,
 } from '#modules/lending/servicing/presentation/servicing.dto.js';
-import { BorrowerAppUseCases, type BorrowerSession, withChoice } from '../application/borrower-app.use-cases.js';
+import { BorrowerAppUseCases, type BorrowerSession, shownReason, withChoice } from '../application/borrower-app.use-cases.js';
 import {
   AccountsRefreshedDto,
   AmountSchema,
@@ -234,9 +234,12 @@ export class BorrowerAppController extends BaseController {
         requestedAmount: a.requestedAmount,
         approvedAmount: a.approvedAmount,
         status: a.status,
-        reviewNote: a.status === 'REJECTED' ? a.reviewNote : null,
+        reviewNote: shownReason(a.status, a.reviewNote),
         loanId: a.loanId,
         documents: [],
+        checklist: [],
+        lapsesAt: null,
+        reviewHours: 0,
         createdAt: a.createdAt.toISOString(),
       })),
     );
@@ -244,7 +247,10 @@ export class BorrowerAppController extends BaseController {
 
   @Post('applications')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Apply: disburses at once, or waits for review when the product asks' })
+  @ApiOperation({
+    summary:
+      'Apply: disburses at once, waits for review when the product asks, or waits for documents still being checked',
+  })
   @ApiZodBody(ApplySchema)
   @ApiEnvelope(200, 'Submitted', SubmittedDto)
   async apply(
@@ -288,12 +294,15 @@ export class BorrowerAppController extends BaseController {
       reviewNote: a.reviewNote,
       loanId: a.loanId,
       documents: a.documents,
+      checklist: a.checklist,
+      lapsesAt: a.lapsesAt?.toISOString() ?? null,
+      reviewHours: a.reviewHours,
       createdAt: a.createdAt.toISOString(),
     });
   }
 
   @Delete('applications/:id')
-  @ApiOperation({ summary: 'Withdraw an application still waiting for review' })
+  @ApiOperation({ summary: 'Withdraw an application still waiting for review or for documents' })
   @ApiEnvelope(200, 'Cancelled')
   async cancel(
     @CurrentBorrower() ctx: BorrowerContext,

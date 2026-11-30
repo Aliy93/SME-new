@@ -25,6 +25,7 @@ type AppRow = Prisma.LoanApplicationGetPayload<{ include: typeof APP_INCLUDE }>;
 const toApplication = (a: AppRow): BorrowerApplicationRow => ({
   id: a.id,
   applicationNo: a.applicationNo,
+  productId: a.productId,
   productName: a.product.name,
   providerId: a.providerId,
   providerName: a.provider.name,
@@ -81,9 +82,9 @@ export class PrismaBorrowerAppQueries implements BorrowerAppQueries {
     return r ? { loan: toLoanRecord(r), productName: r.product.name, providerName: r.provider.name } : null;
   }
 
-  async applications(borrowerId: string, options: { status?: string; take: number }) {
+  async applications(borrowerId: string, options: { statuses?: readonly string[]; take: number }) {
     const rows = await this.db.loanApplication.findMany({
-      where: { borrowerId, ...(options.status ? { status: options.status } : {}) },
+      where: { borrowerId, ...(options.statuses ? { status: { in: [...options.statuses] } } : {}) },
       include: APP_INCLUDE,
       orderBy: { createdAt: 'desc' },
       take: options.take,

@@ -161,6 +161,8 @@ export interface DashboardCounts {
   queuedDisbursements: number;
   /** Borrower documents waiting for the given reviewer scope (the bank's when null). */
   pendingDocuments: number;
+  /** Of those, the ones sent before the review-time cutoff (0 when there is no target). */
+  overdueDocuments: number;
   lentToDate: { amount: Cents; loans: number };
   borrowersServed: number;
   /** Every journal line's debits equal its credits, in scope. */
@@ -239,7 +241,11 @@ export interface ReportQueries {
     scope: ReportScope,
   ): Promise<Array<{ productId: string; status: string; loans: number; amount: Cents }>>;
   loanStatusCounts(scope: ReportScope): Promise<Map<string, number>>;
-  dashboardCounts(scope: ReportScope, documentReviewer: string | null): Promise<DashboardCounts>;
+  dashboardCounts(
+    scope: ReportScope,
+    documentReviewer: string | null,
+    documentsSentBefore: Date | null,
+  ): Promise<DashboardCounts>;
 }
 
 export const REPORT_QUERIES = Symbol('ReportQueries');

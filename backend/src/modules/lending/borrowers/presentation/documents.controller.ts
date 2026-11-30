@@ -43,6 +43,12 @@ export const DocumentDto = apiSchema(
     typeName: z.string(),
     providerName: z.string().nullable(),
     replacesApproved: z.boolean(),
+    /** Waiting for review longer than the review-time target (Settings → Lending). */
+    overdue: z.boolean(),
+    /** The borrower's application waiting for these documents, if any. */
+    loanWaiting: z
+      .object({ applicationNo: z.string(), amount: z.int(), productName: z.string() })
+      .nullable(),
   }),
 );
 
@@ -94,17 +100,21 @@ const core = (d: StoredDocument): z.infer<typeof DocumentCore> => ({
   reviewNote: d.reviewNote,
 });
 
-export const documentDto = (d: QueueDocument): ApiDto<typeof DocumentDto> => ({
+export const documentDto = (d: QueueDocument & { overdue?: boolean }): ApiDto<typeof DocumentDto> => ({
   ...core(d),
   borrower: d.borrower,
   typeName: d.typeName,
   providerName: d.providerName,
   replacesApproved: d.replacesApproved,
+  overdue: d.overdue ?? false,
+  loanWaiting: d.loanWaiting,
 });
 
 const QueueQuery = z.object({
   status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'SUPERSEDED', 'WITHDRAWN', 'ALL']).default('PENDING'),
   owner: z.enum(['bank', 'providers', 'all']).default('bank'),
+  /** overdue: past the review-time target; loanWaiting: an application waits for them. */
+  only: z.enum(['overdue', 'loanWaiting']).optional(),
   q: z.string().trim().max(100).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
@@ -140,7 +150,7 @@ export class DocumentsController extends BaseController {
   ): Promise<ApiResult<Array<ApiDto<typeof DocumentDto>>>> {
     const { documents, totalBorrowers } = await this.documents.queue(
       principal,
-      { status: query.status, owner: query.owner, search: query.q },
+      { status: query.status, owner: query.owner, search: query.q, only: query.only },
       query.page,
       query.pageSize,
     );
@@ -190,7 +200,10 @@ export class DocumentsController extends BaseController {
   @Post(':id/decision')
   @HttpCode(200)
   @RequirePermissions(lp('documents', 'approve'))
-  @ApiOperation({ summary: 'Approve or reject a pending document (the borrower is told by SMS)' })
+  @ApiOperation({
+    summary:
+      'Approve or reject a pending document. The borrower is told by SMS, once for documents approved together; an application waiting for them moves on.',
+  })
   @ApiZodBody(DecisionSchema)
   @ApiEnvelope(200, 'Decided')
   async decide(

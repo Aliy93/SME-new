@@ -100,6 +100,7 @@ export const ELIGIBILITY_REASON_CODES = [
   'TOO_MANY_OPEN',
   'ALREADY_OPEN',
   'APPLICATION_PENDING',
+  'AWAITING_DOCUMENTS',
   'NOT_ALONGSIDE',
   'EXCLUSIVE_OPEN',
   'PROFILE_MISMATCH',
@@ -164,7 +165,14 @@ export interface EligibilityFacts {
     productName: string;
     allowConcurrentLoans: boolean;
   }>;
-  pendingApplications: ReadonlyArray<{ productId: string; providerId: string; requestedAmount: Cents }>;
+  /** Applications still open: under review (SUBMITTED) or waiting for documents (AWAITING_DOCUMENTS). */
+  pendingApplications: ReadonlyArray<{
+    productId: string;
+    providerId: string;
+    requestedAmount: Cents;
+    status: string;
+    productName: string;
+  }>;
   features: BorrowerFeatures;
   scoringModel: ScoringParameterInput[];
   /** The borrower's bank records are being read now. */
@@ -203,7 +211,8 @@ function refuse(
  *
  *  - Outstanding exposure is the principal still owed (interest paid never
  *    raises a limit).
- *  - Loans awaiting disbursement and applications awaiting review count.
+ *  - Loans awaiting disbursement and applications awaiting review count, and
+ *    so do applications waiting for documents: one at a time per provider.
  *  - An open loan on a product that does not allow concurrent loans blocks
  *    new borrowing too, not only the other way round.
  *
@@ -250,6 +259,18 @@ export function decideEligibility(f: EligibilityFacts): EligibilityResult {
       'ALREADY_OPEN',
       `You already have an open ${product.name} loan. Repay it before applying again.`,
       { product: product.name },
+    ]);
+  }
+  // A borrower waits for one application's documents with a lender at a time:
+  // the same papers would only be counted twice.
+  const waiting = f.pendingApplications.find(
+    (a) => a.status === 'AWAITING_DOCUMENTS' && a.providerId === product.providerId,
+  );
+  if (waiting) {
+    return refuse(product, [
+      'AWAITING_DOCUMENTS',
+      `Your ${waiting.productName} application is waiting for your documents to be approved.`,
+      { product: waiting.productName },
     ]);
   }
   if (f.pendingApplications.some((a) => a.productId === product.id)) {

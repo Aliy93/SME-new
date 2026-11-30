@@ -919,6 +919,9 @@ model DocumentType {
   kind           String        @default("FILE")
   /// The borrower gives the date it expires; once past, it counts as missing.
   requiresExpiry Boolean       @default(false)
+  /// Asked only by products that lend more than this; null: by every product
+  /// (a bank document) or every product listing it (a provider's).
+  askAboveAmount Decimal?      @db.Decimal(18, 2)
   status         String        @default("ACTIVE") // ACTIVE | INACTIVE
   sortOrder      Int           @default(0)
   createdAt      DateTime      @default(now())
@@ -992,7 +995,11 @@ model LoanApplication {
   score               Int?
   eligibleAmount      Decimal?     @db.Decimal(18, 2)
   disbursementAccount String
-  status              String       @default("SUBMITTED") // SUBMITTED | APPROVED | REJECTED | CANCELLED | DISBURSED
+  status              String       @default("SUBMITTED") // AWAITING_DOCUMENTS | SUBMITTED | APPROVED | REJECTED | CANCELLED | LAPSED | DISBURSED | FAILED
+  /// JSON of the loan terms the borrower saw and agreed to when applying
+  /// (price, taxes, schedule shape). An application that waited for its
+  /// documents only becomes a loan on these same terms.
+  agreedTerms         String?      @db.NVarChar(Max)
   reviewNote          String?      @db.NVarChar(2000)
   reviewedById        String?
   reviewedByName      String?

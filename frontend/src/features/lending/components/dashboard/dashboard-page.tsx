@@ -9,6 +9,7 @@ import {
   ClipboardList,
   FileCheck2,
   HandCoins,
+  Hourglass,
   LayoutDashboard,
   Scale,
   Send,
@@ -37,6 +38,7 @@ import { Section } from '../shared/section';
 const ATTENTION_ICON = {
   APPLICATIONS: ClipboardList,
   DOCUMENTS: FileCheck2,
+  DOCUMENTS_OVERDUE: Hourglass,
   UNKNOWN_DISBURSEMENTS: AlertTriangle,
   QUEUED_DISBURSEMENTS: Send,
 } as const;

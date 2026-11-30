@@ -28,6 +28,8 @@ import { Facts, Section } from '../shared/section';
  * One application: what was asked, the borrower's documents as they stand,
  * and — while it waits — eligibility re-worked as of now, which is what an
  * approval is decided on. Approving creates the loan and sends the money.
+ * One waiting for the borrower's documents moves on by itself once they are
+ * approved; until then it can only be rejected.
  */
 export function ApplicationDetailPage({ id }: Readonly<{ id: string }>) {
   const t = useTranslations('lending.applications');
@@ -47,8 +49,9 @@ export function ApplicationDetailPage({ id }: Readonly<{ id: string }>) {
   const a = application.data;
   const now = a.now;
   const open = a.status === 'SUBMITTED';
+  const waiting = a.status === 'AWAITING_DOCUMENTS';
   const missing = a.checklist.filter((item) => !item.satisfied);
-  const canDecide = open && can(lp('applications', 'approve'));
+  const canDecide = (open || waiting) && can(lp('applications', 'approve'));
   const approvable = !!now?.eligible && missing.length === 0;
   const suggested = now ? Math.min(a.requestedAmount, now.maxAmount) : a.requestedAmount;
 
@@ -72,7 +75,7 @@ export function ApplicationDetailPage({ id }: Readonly<{ id: string }>) {
         actions={
           canDecide ? (
             <>
-              {approvable ? (
+              {open && approvable ? (
                 <ActionDialog
                   trigger={{
                     label: t('approve.action'),
@@ -120,7 +123,14 @@ export function ApplicationDetailPage({ id }: Readonly<{ id: string }>) {
       />
 
       <div className="space-y-4">
-        {canDecide && !approvable ? (
+        {waiting ? (
+          <Alert tone="info" title={t('waitingTitle')}>
+            {t(a.requiresReview ? 'waitingReview' : 'waitingLoan', {
+              date: formatDateTime(a.lapsesAt, locale),
+            })}
+          </Alert>
+        ) : null}
+        {open && canDecide && !approvable ? (
           <Alert tone="warning" title={t('cannotApprove')}>
             {now?.eligible === false
               ? now.reason
@@ -158,6 +168,11 @@ export function ApplicationDetailPage({ id }: Readonly<{ id: string }>) {
                 },
                 { label: t('submitted'), value: formatDateTime(a.createdAt, locale) },
                 {
+                  label: t('lapsesAt'),
+                  hidden: !a.lapsesAt,
+                  value: formatDateTime(a.lapsesAt, locale),
+                },
+                {
                   label: tf('loan'),
                   hidden: !a.loanId,
                   value: (
@@ -174,14 +189,18 @@ export function ApplicationDetailPage({ id }: Readonly<{ id: string }>) {
                   hidden: !a.reviewedAt,
                   value: `${a.reviewedByName ?? '—'} · ${formatDateTime(a.reviewedAt, locale)}`,
                 },
-                { label: t('reviewNote'), hidden: !a.reviewNote, value: a.reviewNote },
+                {
+                  label: a.status === 'LAPSED' ? t('closedReason') : t('reviewNote'),
+                  hidden: !a.reviewNote,
+                  value: a.reviewNote,
+                },
               ]}
             />
           </Section>
 
           <Section
             title={t('sections.documents')}
-            description={open ? t('documentsHelp') : t('documentsDecided')}
+            description={open || waiting ? t('documentsHelp') : t('documentsDecided')}
           >
             {a.checklist.length === 0 &&
             a.legacyDocuments.length === 0 &&

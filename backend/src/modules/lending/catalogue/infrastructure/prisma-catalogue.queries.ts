@@ -54,7 +54,8 @@ export class PrismaCatalogueQueries implements CatalogueQueries {
       }),
       this.prisma.db.loanApplication.groupBy({
         by: ['productId'],
-        where: { productId: { in: ids }, status: 'SUBMITTED', ...inBranches },
+        // Open applications: with a loan officer, or waiting for the borrower's documents.
+        where: { productId: { in: ids }, status: { in: ['SUBMITTED', 'AWAITING_DOCUMENTS'] }, ...inBranches },
         _count: { _all: true },
       }),
     ]);

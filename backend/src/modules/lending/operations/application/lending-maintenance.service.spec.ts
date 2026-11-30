@@ -28,6 +28,7 @@ function setup(options: { claimFree?: boolean; accrued?: number; expired?: numbe
     { learnMissingBranches: () => Promise.resolve(0) } as never,
     { reminderHour: () => Promise.resolve(9) } as never,
     audit as never,
+    { sweep: () => Promise.resolve({ movedOn: 0, lapsed: 0 }) } as never,
   );
   return { maintenance, claims, servicing, documents, audit, book };
 }

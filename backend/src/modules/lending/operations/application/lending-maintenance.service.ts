@@ -10,6 +10,7 @@ import { SmsCampaignSender, type SenderOutcome } from '#modules/lending/campaign
 import { BorrowerBanking } from '#modules/lending/borrowers/application/bank-accounts.service.js';
 import { BorrowerDocuments } from '#modules/lending/borrowers/application/borrower-documents.service.js';
 import { Disbursements, type QueueRunResult } from '#modules/lending/origination/application/disbursements.service.js';
+import { WaitingApplications } from '#modules/lending/origination/application/waiting-applications.service.js';
 import { LoanBook, type AccrualBatchResult } from '#modules/lending/servicing/application/loan-book.service.js';
 import { RepaymentEvidence } from '#modules/lending/servicing/application/repayment-evidence.service.js';
 import { ServicingUseCases } from '#modules/lending/servicing/application/servicing.use-cases.js';
@@ -19,6 +20,8 @@ export interface MaintenanceSummary {
   businessDate: string;
   expiredPayments: number;
   disbursements: QueueRunResult | null;
+  /** Applications that waited for documents: moved on now they are approved, or lapsed. */
+  waitingApplications: { movedOn: number; lapsed: number } | null;
   accrual: { processed: number; posted: number; failed: number; nplFlagged: number } | null;
   reminders: number | null;
   documentReminders: number | null;
@@ -39,6 +42,7 @@ const BRANCHES_PER_DAY = 500;
  * up by the next one and two drivers running at once do no harm:
  *
  *  - wallet payments nobody confirmed are marked expired;
+ *  - applications waiting for documents move on once those are approved, or lapse;
  *  - queued disbursements are sent, and interrupted ones flagged for review;
  *  - every active loan is accrued to today (a no-op after the first run of the day);
  *  - due-date and document-expiry reminders go out once per business day, from the configured hour;
@@ -66,6 +70,7 @@ export class LendingMaintenance {
     private readonly banking: BorrowerBanking,
     private readonly settings: LendingSettings,
     private readonly audit: LendingAuditTrail,
+    private readonly waiting: WaitingApplications,
   ) {}
 
   async run(): Promise<MaintenanceSummary> {
@@ -74,6 +79,7 @@ export class LendingMaintenance {
       businessDate: dayToIso(day),
       expiredPayments: 0,
       disbursements: null,
+      waitingApplications: null,
       accrual: null,
       reminders: null,
       documentReminders: null,
@@ -86,6 +92,8 @@ export class LendingMaintenance {
 
     try {
       summary.expiredPayments = await this.payments.expireStale();
+      // Before the queue: a waiting application that becomes a loan is paid out in the same pass.
+      summary.waitingApplications = await this.waiting.sweep();
       summary.disbursements = await this.disbursements.processQueue();
 
       const accrual = await this.book.accrueAll({ toDay: day });
@@ -119,6 +127,8 @@ export class LendingMaintenance {
 
       const changed =
         summary.expiredPayments > 0 ||
+        (summary.waitingApplications?.movedOn ?? 0) > 0 ||
+        (summary.waitingApplications?.lapsed ?? 0) > 0 ||
         (summary.disbursements?.attempted ?? 0) > 0 ||
         (summary.disbursements?.markedUnknown ?? 0) > 0 ||
         (summary.accrual?.processed ?? 0) > 0 ||

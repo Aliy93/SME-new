@@ -3,6 +3,7 @@ import type { Prisma } from '#generated/prisma/client.js';
 import { PrismaService } from '#core/infrastructure/prisma/prisma.service.js';
 import { dateFromDay, dayFromDate, type Day } from '#modules/lending/domain/business-date.js';
 import { normalizePhone } from '#modules/lending/domain/format.js';
+import { toCents } from '#modules/lending/domain/money.js';
 import { borrowersIn } from '#modules/lending/kernel/infrastructure/staff-scope.where.js';
 import type {
   BorrowerDocumentRepository,
@@ -10,6 +11,7 @@ import type {
   QueueDocument,
   ReviewQueueFilter,
   StoredDocument,
+  WaitingLoan,
 } from '../application/ports/borrower-document.repository.js';
 import {
   documentKind,
@@ -26,6 +28,7 @@ const TYPE_SELECT = {
   description: true,
   kind: true,
   requiresExpiry: true,
+  askAboveAmount: true,
   status: true,
   provider: { select: { name: true } },
 } satisfies Prisma.DocumentTypeSelect;
@@ -41,6 +44,7 @@ const toRequired = (row: TypeRow): RequiredDocumentType => ({
   description: row.description,
   kind: documentKind(row.kind),
   requiresExpiry: row.requiresExpiry,
+  askAboveAmount: row.askAboveAmount === null ? null : toCents(row.askAboveAmount),
 });
 
 type DocRow = Prisma.BorrowerDocumentGetPayload<object>;
@@ -106,9 +110,35 @@ export class PrismaBorrowerDocumentRepository implements BorrowerDocumentReposit
     return rows.map(toStored);
   }
 
-  async sentProviderTypeIds(borrowerId: string): Promise<string[]> {
+  async pendingCount(borrowerId: string): Promise<number> {
+    return this.db.borrowerDocument.count({ where: { borrowerId, status: 'PENDING' } });
+  }
+
+  async approvedNamesSince(borrowerId: string, since: Date): Promise<string[]> {
     const rows = await this.db.borrowerDocument.findMany({
-      where: { borrowerId, providerId: { not: null }, status: { in: [...LIVE_STATUSES] } },
+      where: { borrowerId, status: 'APPROVED', reviewedAt: { gte: since } },
+      select: { documentType: { select: { name: true } } },
+      orderBy: { reviewedAt: 'asc' },
+    });
+    return [...new Set(rows.map((r) => r.documentType.name))];
+  }
+
+  async hasWaitingApplication(borrowerId: string): Promise<boolean> {
+    return (await this.db.loanApplication.count({ where: { borrowerId, status: 'AWAITING_DOCUMENTS' } })) > 0;
+  }
+
+  async lastMessageAt(recipient: string, template: string): Promise<Date | null> {
+    const row = await this.db.notificationLog.findFirst({
+      where: { recipient, template },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true },
+    });
+    return row?.createdAt ?? null;
+  }
+
+  async sentTypeIds(borrowerId: string): Promise<string[]> {
+    const rows = await this.db.borrowerDocument.findMany({
+      where: { borrowerId, status: { in: [...LIVE_STATUSES] } },
       select: { documentTypeId: true },
       distinct: ['documentTypeId'],
     });
@@ -244,16 +274,40 @@ export class PrismaBorrowerDocumentRepository implements BorrowerDocumentReposit
     return applications + documents > 0;
   }
 
+  /** Each borrower's oldest application waiting for their documents. */
+  private async waitingLoans(borrowerIds: readonly string[]): Promise<Map<string, WaitingLoan>> {
+    if (!borrowerIds.length) return new Map();
+    const rows = await this.db.loanApplication.findMany({
+      where: { borrowerId: { in: [...new Set(borrowerIds)] }, status: 'AWAITING_DOCUMENTS' },
+      select: { borrowerId: true, applicationNo: true, requestedAmount: true, product: { select: { name: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
+    const out = new Map<string, WaitingLoan>();
+    for (const r of rows) {
+      if (!out.has(r.borrowerId)) {
+        out.set(r.borrowerId, {
+          applicationNo: r.applicationNo,
+          amount: toCents(r.requestedAmount),
+          productName: r.product.name,
+        });
+      }
+    }
+    return out;
+  }
+
   private withSiblings = async (rows: Array<Prisma.BorrowerDocumentGetPayload<{ include: typeof QUEUE_INCLUDE }>>): Promise<QueueDocument[]> => {
-    const approved = rows.length
-      ? await this.db.borrowerDocument.findMany({
-          where: {
-            status: 'APPROVED',
-            OR: rows.map((d) => ({ borrowerId: d.borrowerId, documentTypeId: d.documentTypeId })),
-          },
-          select: { id: true, borrowerId: true, documentTypeId: true },
-        })
-      : [];
+    const [approved, waiting] = await Promise.all([
+      rows.length
+        ? this.db.borrowerDocument.findMany({
+            where: {
+              status: 'APPROVED',
+              OR: rows.map((d) => ({ borrowerId: d.borrowerId, documentTypeId: d.documentTypeId })),
+            },
+            select: { id: true, borrowerId: true, documentTypeId: true },
+          })
+        : Promise.resolve([]),
+      this.waitingLoans(rows.map((r) => r.borrowerId)),
+    ]);
     return rows.map((r) => ({
       ...toStored(r),
       borrower: r.borrower,
@@ -262,6 +316,7 @@ export class PrismaBorrowerDocumentRepository implements BorrowerDocumentReposit
       replacesApproved: approved.some(
         (a) => a.borrowerId === r.borrowerId && a.documentTypeId === r.documentTypeId && a.id !== r.id,
       ),
+      loanWaiting: waiting.get(r.borrowerId) ?? null,
     }));
   };
 
@@ -276,11 +331,13 @@ export class PrismaBorrowerDocumentRepository implements BorrowerDocumentReposit
             ? { providerId: { not: null } }
             : {}),
       ...(status !== 'ALL' ? { status } : {}),
+      ...(filter.sentBefore ? { submittedAt: { lt: filter.sentBefore } } : {}),
     };
     const q = filter.search?.trim();
     where.borrower = {
       ...borrowersIn(filter),
       ...(q ? { OR: [{ phoneNumber: { contains: normalizePhone(q) || q } }, { fullName: { contains: q } }] } : {}),
+      ...(filter.loanWaiting ? { applications: { some: { status: 'AWAITING_DOCUMENTS' } } } : {}),
     };
     const oldestFirst = status === 'PENDING';
     const [borrowerPage, totalBorrowers] = await Promise.all([

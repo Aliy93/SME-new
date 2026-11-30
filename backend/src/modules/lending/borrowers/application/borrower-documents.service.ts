@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { EVENT_BUS, type EventBus } from '#core/application/ports/event-bus.port.js';
 import {
   RETRY_DEADLOCKS,
   TRANSACTION_MANAGER,
@@ -13,7 +14,9 @@ import {
 } from '#modules/lending/domain/document-requirements.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
 import { lockNames } from '#modules/lending/domain/locks.js';
+import type { Cents } from '#modules/lending/domain/money.js';
 import { LendingAuditTrail } from '#modules/lending/kernel/application/lending-audit-trail.js';
+import { LendingEvents, type DocumentApprovedEvent } from '#modules/lending/kernel/application/lending-events.js';
 import { LendingSettings } from '#modules/lending/kernel/application/lending-settings.js';
 import {
   BORROWER_FILES,
@@ -32,6 +35,7 @@ import { StaffAccess } from '#modules/lending/kernel/application/staff-access.js
 import { StaffNames } from '#modules/lending/kernel/application/staff-names.js';
 import { providerScopeOf } from '#modules/lending/kernel/application/staff-scope.js';
 import {
+  askedBy,
   checklistItem,
   describeOutstanding,
   documentKind,
@@ -44,6 +48,7 @@ import {
 import {
   BORROWER_DOCUMENTS,
   type BorrowerDocumentRepository,
+  type QueueDocument,
   type ReviewQueueFilter,
 } from './ports/borrower-document.repository.js';
 
@@ -51,7 +56,19 @@ export interface ProductDocumentNeeds {
   id: string;
   providerId: string;
   documentTypeIds: readonly string[];
+  /** The most the product lends: a type with an amount limit is asked only above it. */
+  maxAmount: Cents;
 }
+
+/** A queue row, flagged when it has waited longer than the review-time target. */
+export type QueueRow = QueueDocument & { overdue: boolean };
+
+/** What the review queue may be narrowed to, besides status, owner and search. */
+export type QueueOnly = 'overdue' | 'loanWaiting';
+
+const HOUR_MS = 3_600_000;
+/** The approval message names the documents approved within this window. */
+const APPROVED_TOGETHER_MS = 24 * HOUR_MS;
 
 export interface DocumentSubmission {
   documentTypeId: string;
@@ -78,6 +95,7 @@ export class BorrowerDocuments {
     private readonly audit: LendingAuditTrail,
     private readonly staffNames: StaffNames,
     private readonly access: StaffAccess,
+    @Inject(EVENT_BUS) private readonly events: EventBus,
   ) {}
 
   // ── Checklists ────────────────────────────────────────────────────────────
@@ -110,7 +128,7 @@ export class BorrowerDocuments {
           // A type is only ever asked for by its own provider's products.
           return type && type.providerId === product.providerId ? [type] : [];
         }),
-      ];
+      ].filter((type) => askedBy(type, product.maxAmount));
       result.set(product.id, types.map((type) => checklistItem(type, versions, todayDay)));
     }
     return result;
@@ -144,16 +162,20 @@ export class BorrowerDocuments {
   }
 
   /**
-   * Under Profile → My documents: every bank document, and every provider
-   * document the borrower has sent.
+   * Under Profile → My documents: every bank document asked of everyone, the
+   * bank's larger-loan documents once sent, and every provider document the
+   * borrower has sent.
    */
   async profileChecklist(borrowerId: string): Promise<ChecklistItem[]> {
-    const sent = await this.documents.sentProviderTypeIds(borrowerId);
+    const sent = await this.documents.sentTypeIds(borrowerId);
     const [global, own] = await Promise.all([
       this.documents.activeTypes({ scope: 'GLOBAL' }),
       this.documents.activeTypes({ ids: sent }),
     ]);
-    const types = [...global, ...own.filter((t) => t.scope === 'PRODUCT')];
+    const types = [
+      ...global.filter((t) => t.askAboveAmount === null || sent.includes(t.id)),
+      ...own.filter((t) => t.scope === 'PRODUCT'),
+    ];
     const versions = await this.documents.liveVersions(borrowerId, types.map((t) => t.id));
     const todayDay = today();
     return types.map((type) => checklistItem(type, versions, todayDay));
@@ -278,13 +300,44 @@ export class BorrowerDocuments {
     return this.documents.knownToProvider(borrowerId, providerId);
   }
 
+  /**
+   * The review queue in the reviewer's scope. `only: 'overdue'` keeps what has
+   * waited longer than the review-time target; `only: 'loanWaiting'` keeps
+   * borrowers whose application waits for these documents.
+   */
   async queue(
     principal: Principal,
-    filter: Omit<ReviewQueueFilter, 'providerId' | 'branches'>,
+    filter: Omit<ReviewQueueFilter, 'providerId' | 'branches' | 'sentBefore' | 'loanWaiting'> & { only?: QueueOnly },
     page: number,
     pageSize: number,
-  ) {
-    return this.documents.queue({ ...filter, ...(await this.access.scopeOf(principal)) }, page, pageSize);
+  ): Promise<{ documents: QueueRow[]; totalBorrowers: number }> {
+    const { only, ...rest } = filter;
+    const cutoff = await this.reviewCutoff();
+    // With no target set, nothing is late.
+    if (only === 'overdue' && !cutoff) return { documents: [], totalBorrowers: 0 };
+    const found = await this.documents.queue(
+      {
+        ...rest,
+        ...(only === 'overdue' ? { status: 'PENDING', sentBefore: cutoff } : {}),
+        ...(only === 'loanWaiting' ? { loanWaiting: true } : {}),
+        ...(await this.access.scopeOf(principal)),
+      },
+      page,
+      pageSize,
+    );
+    return {
+      totalBorrowers: found.totalBorrowers,
+      documents: found.documents.map((d) => ({
+        ...d,
+        overdue: d.status === 'PENDING' && cutoff !== null && d.submittedAt < cutoff,
+      })),
+    };
+  }
+
+  /** Documents sent before this have waited longer than the review-time target; null when there is none. */
+  async reviewCutoff(now: Date = new Date()): Promise<Date | null> {
+    const hours = await this.settings.documentReviewHours();
+    return hours > 0 ? new Date(now.getTime() - hours * HOUR_MS) : null;
   }
 
   async ofBorrower(principal: Principal, borrowerId: string) {
@@ -396,10 +449,55 @@ export class BorrowerDocuments {
       });
     }, RETRY_DEADLOCKS);
 
+    if (!approve) {
+      // The borrower has something to do: they hear at once.
+      void this.notifier.notify({
+        phone: doc.borrowerPhone,
+        template: 'DOCUMENT_REJECTED',
+        vars: { document: doc.typeName, reason: note ?? '' },
+        entity: 'Borrower',
+        entityId: doc.borrowerId,
+        providerId: doc.providerId ?? undefined,
+      });
+      if (!(await this.documents.hasWaitingApplication(doc.borrowerId))) await this.announceApprovals(doc);
+      return;
+    }
+    // Asked first: an application moving on changes the answer.
+    const loanWaiting = await this.documents.hasWaitingApplication(doc.borrowerId);
+    // Applications waiting for these documents move on now, and tell the borrower themselves.
+    await this.events.publish<DocumentApprovedEvent>({
+      name: LendingEvents.DocumentApproved,
+      payload: { borrowerId: doc.borrowerId, documentId: id },
+      actorId: principal.userId,
+    });
+    if (!loanWaiting) await this.announceApprovals(doc);
+  }
+
+  /**
+   * Once nothing of the borrower's waits for review, one message names the
+   * documents approved since the last such message (within a day), instead of
+   * one message per document.
+   */
+  private async announceApprovals(doc: {
+    borrowerId: string;
+    borrowerPhone: string;
+    providerId: string | null;
+  }): Promise<void> {
+    const [stillWaiting, lastSent] = await Promise.all([
+      this.documents.pendingCount(doc.borrowerId),
+      this.documents.lastMessageAt(doc.borrowerPhone, 'DOCUMENT_APPROVED'),
+    ]);
+    if (stillWaiting > 0) return;
+    const dayAgo = new Date(Date.now() - APPROVED_TOGETHER_MS);
+    const names = await this.documents.approvedNamesSince(
+      doc.borrowerId,
+      lastSent && lastSent > dayAgo ? lastSent : dayAgo,
+    );
+    if (!names.length) return;
     void this.notifier.notify({
       phone: doc.borrowerPhone,
-      template: approve ? 'DOCUMENT_APPROVED' : 'DOCUMENT_REJECTED',
-      vars: approve ? { document: doc.typeName } : { document: doc.typeName, reason: note ?? '' },
+      template: 'DOCUMENT_APPROVED',
+      vars: { document: names.join(', ') },
       entity: 'Borrower',
       entityId: doc.borrowerId,
       providerId: doc.providerId ?? undefined,

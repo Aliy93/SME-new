@@ -14,6 +14,7 @@ import {
 import { consolePages } from '#modules/lending/kernel/application/console-pages.js';
 import { LendingAuditTrail } from '#modules/lending/kernel/application/lending-audit-trail.js';
 import { LendingEnvironment } from '#modules/lending/kernel/application/lending-environment.js';
+import { LendingSettings } from '#modules/lending/kernel/application/lending-settings.js';
 import { StaffAccess } from '#modules/lending/kernel/application/staff-access.js';
 import { assertEveryBranch, providerScopeOf, unitsOf } from '#modules/lending/kernel/application/staff-scope.js';
 import { bookHeadline } from '../domain/book-figures.js';
@@ -100,6 +101,7 @@ export class ReportsUseCases {
     private readonly authorization: AuthorizationService,
     private readonly access: StaffAccess,
     @Inject(BRANCH_DIRECTORY) private readonly branches: BranchDirectory,
+    private readonly settings: LendingSettings,
   ) {}
 
   /**
@@ -404,9 +406,14 @@ export class ReportsUseCases {
     const monthStart = isoToDay(`${dayToIso(T).slice(0, 8)}01`);
     const since = Math.min(T - 13, monthStart);
 
+    const reviewHours = await this.settings.documentReviewHours();
     const [book, counts, disbursed, collected, funds, loans, statusCounts, products] = await Promise.all([
       this.portfolio(scope),
-      this.queries.dashboardCounts(scope, own.providerId),
+      this.queries.dashboardCounts(
+        scope,
+        own.providerId,
+        reviewHours > 0 ? new Date(Date.now() - reviewHours * 3_600_000) : null,
+      ),
       this.queries.disbursedByDay(since, T, scope),
       this.queries.collectedByDay(since, T, scope),
       everyBranch
@@ -443,6 +450,10 @@ export class ReportsUseCases {
         : null,
       counts.pendingDocuments > 0 && can('documents')
         ? { kind: 'DOCUMENTS', count: counts.pendingDocuments, href: consolePages.documents }
+        : null,
+      // Past the review-time target: borrowers were told to expect an answer by now.
+      counts.overdueDocuments > 0 && can('documents')
+        ? { kind: 'DOCUMENTS_OVERDUE', count: counts.overdueDocuments, href: consolePages.documentsOverdue }
         : null,
       counts.unknownDisbursements > 0 && can('disbursements')
         ? { kind: 'UNKNOWN_DISBURSEMENTS', count: counts.unknownDisbursements, href: consolePages.disbursements('UNKNOWN') }

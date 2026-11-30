@@ -11,6 +11,7 @@ import {
   SERVICE_FEE_TYPES,
 } from '#modules/lending/domain/terms.js';
 import {
+  amountText,
   decimalText,
   formBoolean,
   LendingId,
@@ -229,7 +230,8 @@ export const ProductFormOptionsDto = apiSchema(
         status: z.string(),
       }),
     ),
-    bankDocuments: z.array(z.string()),
+    /** The bank's documents; `askAboveAmount` (decimal text) when only larger products ask for one. */
+    bankDocuments: z.array(z.object({ name: z.string(), askAboveAmount: z.string().nullable() })),
     lists: z.array(
       z.object({ id: z.string(), providerId: z.string(), name: z.string(), entryCount: z.int() }),
     ),
@@ -295,6 +297,11 @@ const DocumentTypeFields = {
   name: text(100),
   description: text(300).default(''),
   requiresExpiry: formBoolean.default(false),
+  /** Asked only by products lending more than this; empty: by every product. */
+  askAboveAmount: z
+    .union([z.literal(''), z.null(), amountText])
+    .optional()
+    .transform((v) => v || null),
   status: z.enum(['ACTIVE', 'INACTIVE']).default('ACTIVE'),
   sortOrder: int(0, 999).default(0),
 };
@@ -317,6 +324,8 @@ export const DocumentTypeDto = apiSchema(
     description: z.string(),
     kind: z.string(),
     requiresExpiry: z.boolean(),
+    /** Decimal text; null when every product asks for it. */
+    askAboveAmount: z.string().nullable(),
     status: z.string(),
     sortOrder: z.int(),
     approvedDocuments: z.int(),

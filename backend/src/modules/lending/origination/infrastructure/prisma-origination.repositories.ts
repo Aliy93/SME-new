@@ -3,6 +3,7 @@ import type { Prisma } from '#generated/prisma/client.js';
 import { PrismaService } from '#core/infrastructure/prisma/prisma.service.js';
 import { normalizePhone } from '#modules/lending/domain/format.js';
 import { centsToDecimal, toCents, type Cents } from '#modules/lending/domain/money.js';
+import { OPEN_APPLICATION_STATUSES } from '#modules/lending/domain/types.js';
 import type { StaffScope } from '#modules/lending/kernel/application/staff-access.js';
 import { recordsIn } from '#modules/lending/kernel/infrastructure/staff-scope.where.js';
 import type {
@@ -36,6 +37,7 @@ const toApplication = (r: AppRow): ApplicationRecord => ({
   reviewedAt: r.reviewedAt,
   loanId: r.loanId,
   documentSnapshot: r.documentSnapshot,
+  agreedTerms: r.agreedTerms,
   createdAt: r.createdAt,
 });
 
@@ -62,13 +64,14 @@ export class PrismaApplicationRepository implements ApplicationRepository {
     eligibleAmount: Cents;
     disbursementAccount: string;
     documentSnapshot: string;
+    agreedTerms: string;
+    status: 'SUBMITTED' | 'AWAITING_DOCUMENTS';
   }): Promise<ApplicationRecord> {
     const row = await this.db.loanApplication.create({
       data: {
         ...a,
         requestedAmount: centsToDecimal(a.requestedAmount),
         eligibleAmount: centsToDecimal(a.eligibleAmount),
-        status: 'SUBMITTED',
       },
     });
     return toApplication(row);
@@ -101,9 +104,9 @@ export class PrismaApplicationRepository implements ApplicationRepository {
     await this.db.loanApplication.update({ where: { id }, data: { status } });
   }
 
-  async rejectIfSubmitted(id: string, review: { reviewerId: string; reviewerName: string; reason: string }) {
+  async rejectIfOpen(id: string, review: { reviewerId: string; reviewerName: string; reason: string }) {
     const claim = await this.db.loanApplication.updateMany({
-      where: { id, status: 'SUBMITTED' },
+      where: { id, status: { in: [...OPEN_APPLICATION_STATUSES] } },
       data: {
         status: 'REJECTED',
         reviewNote: review.reason,
@@ -115,10 +118,43 @@ export class PrismaApplicationRepository implements ApplicationRepository {
     return claim.count === 1;
   }
 
-  async cancelIfSubmitted(id: string, borrowerId: string): Promise<boolean> {
+  async cancelIfOpen(id: string, borrowerId: string): Promise<boolean> {
     const claim = await this.db.loanApplication.updateMany({
-      where: { id, borrowerId, status: 'SUBMITTED' },
+      where: { id, borrowerId, status: { in: [...OPEN_APPLICATION_STATUSES] } },
       data: { status: 'CANCELLED' },
+    });
+    return claim.count === 1;
+  }
+
+  async hasAcceptedTerms(borrowerId: string, termsId: string): Promise<boolean> {
+    const row = await this.db.termsAcceptance.findUnique({
+      where: { borrowerId_termsId: { borrowerId, termsId } },
+      select: { termsId: true },
+    });
+    return row !== null;
+  }
+
+  async waiting(filter: { borrowerId?: string; take: number }): Promise<ApplicationRecord[]> {
+    const rows = await this.db.loanApplication.findMany({
+      where: { status: 'AWAITING_DOCUMENTS', ...(filter.borrowerId ? { borrowerId: filter.borrowerId } : {}) },
+      orderBy: { createdAt: 'asc' },
+      take: filter.take,
+    });
+    return rows.map(toApplication);
+  }
+
+  async moveOn(id: string, documentSnapshot: string): Promise<boolean> {
+    const claim = await this.db.loanApplication.updateMany({
+      where: { id, status: 'AWAITING_DOCUMENTS' },
+      data: { status: 'SUBMITTED', documentSnapshot },
+    });
+    return claim.count === 1;
+  }
+
+  async lapse(id: string, reason: string): Promise<boolean> {
+    const claim = await this.db.loanApplication.updateMany({
+      where: { id, status: 'AWAITING_DOCUMENTS' },
+      data: { status: 'LAPSED', reviewNote: reason.slice(0, 2000), reviewedAt: new Date() },
     });
     return claim.count === 1;
   }
@@ -336,12 +372,16 @@ export class PrismaOriginationQueries implements OriginationQueries {
     const rows = await this.db.loanApplication.findMany({
       where: {
         borrowerId,
-        status: 'SUBMITTED',
+        status: { in: [...OPEN_APPLICATION_STATUSES] },
         ...(excludeApplicationId ? { id: { not: excludeApplicationId } } : {}),
       },
-      select: { productId: true, providerId: true, requestedAmount: true },
+      select: { productId: true, providerId: true, requestedAmount: true, status: true, product: { select: { name: true } } },
     });
-    return rows.map((a) => ({ ...a, requestedAmount: toCents(a.requestedAmount) }));
+    return rows.map(({ product, ...a }) => ({
+      ...a,
+      requestedAmount: toCents(a.requestedAmount),
+      productName: product.name,
+    }));
   }
 
   writtenOffLoans(borrowerId: string): Promise<number> {
@@ -391,7 +431,8 @@ export class PrismaOriginationQueries implements OriginationQueries {
           product: { select: { id: true, name: true, requiresReview: true } },
           provider: { select: { name: true } },
         },
-        orderBy: { createdAt: filter.status === 'SUBMITTED' ? 'asc' : 'desc' },
+        // What still waits comes oldest first.
+        orderBy: { createdAt: filter.status === 'SUBMITTED' || filter.status === 'AWAITING_DOCUMENTS' ? 'asc' : 'desc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
@@ -419,7 +460,7 @@ export class PrismaOriginationQueries implements OriginationQueries {
       where: { id: application.id },
       include: {
         borrower: { select: { id: true, fullName: true, phoneNumber: true, status: true, isNpl: true } },
-        product: { select: { name: true, requiredDocuments: true } },
+        product: { select: { name: true, requiredDocuments: true, requiresReview: true } },
         provider: { select: { name: true } },
         documents: { orderBy: { uploadedAt: 'asc' } },
         answers: true,
@@ -428,6 +469,7 @@ export class PrismaOriginationQueries implements OriginationQueries {
     return {
       borrower: row.borrower,
       productName: row.product.name,
+      requiresReview: row.product.requiresReview,
       providerName: row.provider.name,
       legacyRequiredDocuments: row.product.requiredDocuments,
       legacyDocuments: row.documents.map((d) => ({
