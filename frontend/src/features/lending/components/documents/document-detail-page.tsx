@@ -12,6 +12,7 @@ import { useBorrowerDocument, useDecideBorrowerDocument } from '../../hooks/use-
 import { lp } from '../../permissions';
 import { ActionDialog } from '../shared/action-dialog';
 import { DownloadButton } from '../shared/download-button';
+import { DocumentPreview } from './document-preview';
 import { LendingStatus } from '../shared/lending-status';
 import { QueryError } from '../shared/query-error';
 import { Facts, Section } from '../shared/section';
@@ -25,10 +26,11 @@ const size = (bytes: number | null) =>
       : `${Math.ceil(bytes / KB)} KB`;
 
 /**
- * One borrower document: the version under review, its history, and any other
- * borrower who sent the very same file (a warning sign). The reviewer approves
- * — giving the expiry date when the type has one — or rejects with a reason
- * the borrower is sent.
+ * One borrower document: the version under review (a photo shown in the page),
+ * its history, and any other borrower who sent the very same file (a warning
+ * sign, found by the file's fingerprint, which is kept but not shown). The
+ * reviewer approves — giving the expiry date when the type has one — or
+ * rejects with a reason the borrower is sent.
  */
 export function DocumentDetailPage({ id }: Readonly<{ id: string }>) {
   const t = useTranslations('lending.documents');
@@ -170,11 +172,6 @@ export function DocumentDetailPage({ id }: Readonly<{ id: string }>) {
                 value: `${doc.fileName} · ${size(doc.sizeBytes)}`,
                 hidden: !doc.fileName,
               },
-              {
-                label: 'SHA-256',
-                value: <span className="font-mono text-xs break-all">{doc.sha256}</span>,
-                hidden: !doc.sha256,
-              },
               { label: t('submitted'), value: formatDateTime(doc.submittedAt, locale) },
               {
                 label: t('expires'),
@@ -190,6 +187,12 @@ export function DocumentDetailPage({ id }: Readonly<{ id: string }>) {
             ]}
           />
         </Section>
+
+        {doc.fileName ? (
+          <Section title={t('sections.preview')}>
+            <DocumentPreview documentId={doc.id} mimeType={doc.mimeType} fileName={doc.fileName} />
+          </Section>
+        ) : null}
 
         <Section title={t('sections.history')} flush>
           <SubTable

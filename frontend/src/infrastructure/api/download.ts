@@ -14,6 +14,21 @@ function fileNameFrom(disposition: string | null, fallback: string): string {
   return /filename="?([^";]+)"?/i.exec(disposition ?? '')?.[1] ?? fallback;
 }
 
+/** A failed file response as the error callers show (the standard envelope when there is one). */
+async function failure(res: Response, message: string): Promise<ApiClientError> {
+  const body: unknown = await res.json().catch(() => null);
+  return isApiErrorResponse(body)
+    ? ApiClientError.fromEnvelope(body, res.status, res.headers.get('retry-after'))
+    : new ApiClientError({ code: 'UNKNOWN_ERROR', message, status: res.status });
+}
+
+const fileRequest = (signal?: AbortSignal): RequestInit => ({
+  credentials: 'same-origin',
+  headers: { 'x-requested-with': 'appcore', 'x-correlation-id': crypto.randomUUID() },
+  cache: 'no-store',
+  signal,
+});
+
 /**
  * Downloads a file from a BFF endpoint (same-origin, session cookie). API
  * errors come back as the standard envelope and are thrown as ApiClientError,
@@ -24,21 +39,8 @@ export async function downloadFromApi(
   query: URLSearchParams,
   fallbackName: string,
 ): Promise<DownloadResult> {
-  const res = await fetch(`${path}?${query.toString()}`, {
-    credentials: 'same-origin',
-    headers: { 'x-requested-with': 'appcore', 'x-correlation-id': crypto.randomUUID() },
-    cache: 'no-store',
-  });
-  if (!res.ok) {
-    const body: unknown = await res.json().catch(() => null);
-    throw isApiErrorResponse(body)
-      ? ApiClientError.fromEnvelope(body, res.status, res.headers.get('retry-after'))
-      : new ApiClientError({
-          code: 'UNKNOWN_ERROR',
-          message: 'The download failed.',
-          status: res.status,
-        });
-  }
+  const res = await fetch(`${path}?${query.toString()}`, fileRequest());
+  if (!res.ok) throw await failure(res, 'The download failed.');
   const fileName = fileNameFrom(res.headers.get('content-disposition'), fallbackName);
   const url = URL.createObjectURL(await res.blob());
   const a = Object.assign(document.createElement('a'), { href: url, download: fileName });
@@ -51,4 +53,20 @@ export async function downloadFromApi(
     rows: Number(res.headers.get('x-export-rows') ?? '') || undefined,
     truncated: res.headers.get('x-export-truncated') === 'true',
   };
+}
+
+/**
+ * A file from a BFF endpoint as an object URL, to show in the page. The blob
+ * is given `type` — what the server found in the file's own bytes — never the
+ * type a response claims, and callers pass only types the page may show (an
+ * image cannot run script). The caller revokes the URL when done.
+ */
+export async function fileObjectUrl(
+  path: string,
+  type: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const res = await fetch(path, fileRequest(signal));
+  if (!res.ok) throw await failure(res, 'The file could not be loaded.');
+  return URL.createObjectURL(new Blob([await res.arrayBuffer()], { type }));
 }

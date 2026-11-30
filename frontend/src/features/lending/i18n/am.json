@@ -463,7 +463,8 @@
       },
       "sections": {
         "version": "ይህ ስሪት",
-        "history": "ሁሉም ስሪቶች"
+        "history": "ሁሉም ስሪቶች",
+        "preview": "ቅድመ እይታ"
       },
       "approve": {
         "action": "አጽድቅ",
@@ -488,7 +489,14 @@
       },
       "overdue": "ከገደቡ ያለፈ",
       "loanWaiting": "የሚጠብቅ ብድር፦ {amount} · {product}",
-      "emptyOverdue": "ከገደቡ በላይ የቆየ ሰነድ የለም።"
+      "emptyOverdue": "ከገደቡ በላይ የቆየ ሰነድ የለም።",
+      "previewAlt": "{name}፣ ተበዳሪው እንደላከው",
+      "previewLoading": "ፋይሉ እየተጫነ ነው…",
+      "previewFailed": "ፋይሉን ማሳየት አልተቻለም።",
+      "previewRetry": "እንደገና ይሞክሩ",
+      "previewPdf": "ፒዲኤፍ እዚህ አይታይም፤ ለመክፈት ያውርዱት።",
+      "previewActualSize": "በትክክለኛ መጠን አሳይ",
+      "previewFit": "ከገጹ ጋር አስማማ"
     },
     "providers": {
       "title": "አበዳሪዎች",

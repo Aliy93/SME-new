@@ -463,7 +463,8 @@
       },
       "sections": {
         "version": "This version",
-        "history": "All versions"
+        "history": "All versions",
+        "preview": "Preview"
       },
       "approve": {
         "action": "Approve",
@@ -488,7 +489,14 @@
       },
       "overdue": "Over target",
       "loanWaiting": "Loan waiting: {amount} · {product}",
-      "emptyOverdue": "Nothing has waited longer than the target."
+      "emptyOverdue": "Nothing has waited longer than the target.",
+      "previewAlt": "{name}, as the borrower sent it",
+      "previewLoading": "Loading the file…",
+      "previewFailed": "The file could not be shown.",
+      "previewRetry": "Try again",
+      "previewPdf": "A PDF is not shown here: download it to open it.",
+      "previewActualSize": "Show at actual size",
+      "previewFit": "Fit to the page"
     },
     "providers": {
       "title": "Providers",
