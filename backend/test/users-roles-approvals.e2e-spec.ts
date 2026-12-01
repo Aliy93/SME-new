@@ -175,12 +175,19 @@ describe('users', () => {
     const lockRoot = await checker.patch(`/api/v1/users/${root.id}`, { version: root.version, status: 'LOCKED' });
     expect(lockRoot.status).toBe(403);
 
-    // Every refusal is on record.
-    const denied = await admin.get<Array<{ action: string; actorUsername: string; resourceId: string }>>(
-      `/api/v1/audit-logs?filter[action]=AUTHZ_DENIED&filter[resourceId]=${officer.id}&pageSize=20`,
-    );
-    expect(denied.status).toBe(200);
-    expect(denied.body.data.filter((r) => r.actorUsername === 'useradmin').length).toBeGreaterThanOrEqual(2);
+    // Every refusal is on record. The entry is written after the 403 goes out
+    // (a refusal never waits for its audit write), so it may take a moment.
+    const deniedByChecker = async () => {
+      const denied = await admin.get<Array<{ action: string; actorUsername: string; resourceId: string }>>(
+        `/api/v1/audit-logs?filter[action]=AUTHZ_DENIED&filter[resourceId]=${officer.id}&pageSize=20`,
+      );
+      expect(denied.status).toBe(200);
+      return denied.body.data.filter((r) => r.actorUsername === 'useradmin').length;
+    };
+    await vi.waitFor(async () => expect(await deniedByChecker()).toBeGreaterThanOrEqual(2), {
+      timeout: 5_000,
+      interval: 100,
+    });
 
     // Containment stays possible: disabling the officer takes effect at once.
     const disabled = await checker.patch<User>(`/api/v1/users/${officer.id}`, {
