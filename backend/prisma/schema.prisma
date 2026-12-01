@@ -1404,6 +1404,43 @@ model NotificationLog {
   @@index([providerId, createdAt])
 }
 
+/// Operator wording of an e-mail to lending staff (work waiting for them). A
+/// code with no row sends the default from domain/staff-email-templates.ts;
+/// the row appears the first time someone edits or switches that e-mail off.
+model StaffEmailTemplate {
+  code        String   @id @db.NVarChar(60)
+  subject     String   @db.NVarChar(200)
+  body        String   @db.NVarChar(2000)
+  active      Boolean  @default(true)
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
+
+/// Every e-mail to lending staff, one row per recipient, as it was sent (or
+/// why it was not).
+model StaffEmailLog {
+  id            String   @id @default(cuid())
+  /// The address it went to; empty when nobody could be sent it.
+  recipient     String   @db.NVarChar(254)
+  recipientName String?  @db.NVarChar(200)
+  template      String   @db.NVarChar(60)
+  subject       String   @db.NVarChar(300)
+  body          String   @db.NVarChar(2000)
+  status        String   @db.NVarChar(20) // SENT | FAILED | SKIPPED
+  error         String?  @db.NVarChar(1000)
+  entity        String?  @db.NVarChar(60)
+  entityId      String?  @db.NVarChar(64)
+  /// The provider and the borrower's branch the record belongs to, so confined
+  /// staff see the e-mails about their own book only.
+  providerId    String?
+  branchCode    String?  @db.NVarChar(64)
+  createdAt     DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([status, createdAt])
+  @@index([providerId, createdAt])
+}
+
 /// A message to a group of borrowers. Nothing is sent before a second person
 /// has approved it, and the group is fixed at that moment.
 model SmsCampaign {

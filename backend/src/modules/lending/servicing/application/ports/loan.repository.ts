@@ -40,6 +40,11 @@ export interface LoanRepository {
    * threshold in days past due) for one borrower, or all; returns how many changed.
    */
   refreshNplFlags(borrowerId?: string): Promise<number>;
+  /**
+   * Whether the loan was booked on a payout core banking has not confirmed and
+   * that is still being reconciled: it takes no repayment until then.
+   */
+  payoutUnconfirmed(loanId: string): Promise<boolean>;
 }
 
 export const LOANS = Symbol('LoanRepository');

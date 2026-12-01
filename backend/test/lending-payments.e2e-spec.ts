@@ -98,6 +98,11 @@ async function approve(approvalId: string) {
 
 async function makeAndCheck(path: string, body: unknown) {
   const reply = await admin.post<{ approvalId: string }>(path, body);
+  // A product is saved as a draft at once; its activation is what a checker approves.
+  if (path === '/api/v1/lending/products') {
+    expect(reply.status, `${path}: ${JSON.stringify(reply.body.error)}`).toBe(201);
+    return;
+  }
   expect(reply.status, `${path}: ${JSON.stringify(reply.body.error)}`).toBe(202);
   await approve(reply.body.data.approvalId);
 }
@@ -569,7 +574,9 @@ describe('a payout core banking does not confirm', () => {
       ).balance,
     );
   const attemptOf = async (id: string) => {
-    const list = await admin.get<Array<{ id: string; status: string; errorMessage: string | null; loan: { id: string } }>>(
+    const list = await admin.get<
+      Array<{ id: string; status: string; errorMessage: string | null; pendingApprovalId: string | null; loan: { id: string } }>
+    >(
       '/api/v1/lending/disbursements?status=UNCONFIRMED&pageSize=100',
     );
     return list.body.data.find((a) => a.loan.id === id);
@@ -622,32 +629,95 @@ describe('a payout core banking does not confirm', () => {
       if (!texted) await new Promise((r) => setTimeout(r, 250));
     }
     expect(texted).toBe(true);
+    // The staff who reconcile payouts are e-mailed that it waits for them.
+    let emailed: { recipient: string; status: string; subject: string } | undefined;
+    for (let i = 0; i < 20 && !emailed; i++) {
+      const logs = await admin.get<Array<{ entityId: string | null; recipient: string; status: string; subject: string }>>(
+        '/api/v1/lending/notifications/email/logs?template=PAYOUT_UNCONFIRMED&pageSize=200',
+      );
+      emailed = logs.body.data?.find((l) => l.entityId === refused && l.status === 'SENT');
+      if (!emailed) await new Promise((r) => setTimeout(r, 250));
+    }
+    expect(emailed?.recipient).toContain('@');
+    expect(emailed?.subject).toMatch(/^Reconcile the payout of LN-/);
   });
 
-  it('is not found "not received" once the borrower has repaid on it', async () => {
-    await makeAndCheck(`/api/v1/lending/loans/${refused}/repayments`, {
+  it('e-mails staff in wording platform staff edit, checked for placeholders', async () => {
+    const templates = await admin.get<Array<{ code: string; subject: string; defaultSubject: string; placeholders: string[] }>>(
+      '/api/v1/lending/notifications/email/templates',
+    );
+    expect(templates.body.data.map((t) => t.code)).toEqual(['PAYOUT_UNCONFIRMED', 'PAYOUT_UNKNOWN', 'APPLICATION_TO_REVIEW']);
+    const payout = templates.body.data.find((t) => t.code === 'PAYOUT_UNCONFIRMED')!;
+    expect(payout.placeholders).toContain('bankSaid');
+
+    const wrong = await admin.patch('/api/v1/lending/notifications/email/templates/PAYOUT_UNCONFIRMED', {
+      subject: 'Payout {loanNo}',
+    });
+    expect(wrong.status).toBe(400);
+    const saved = await admin.patch('/api/v1/lending/notifications/email/templates/PAYOUT_UNCONFIRMED', {
+      subject: '{platform}: reconcile {loanNumber}',
+    });
+    expect(saved.status, JSON.stringify(saved.body.error)).toBe(200);
+    const after = await admin.get<Array<{ code: string; subject: string }>>('/api/v1/lending/notifications/email/templates');
+    expect(after.body.data.find((t) => t.code === 'PAYOUT_UNCONFIRMED')?.subject).toBe('{platform}: reconcile {loanNumber}');
+    // Back to the standard wording for the tests that follow.
+    await admin.patch('/api/v1/lending/notifications/email/templates/PAYOUT_UNCONFIRMED', { subject: payout.defaultSubject });
+
+    const summary = await admin.get<{ counts: { SENT: number }; emailConfigured: boolean }>(
+      '/api/v1/lending/notifications/email/summary',
+    );
+    expect(summary.body.data.counts.SENT).toBeGreaterThan(0);
+  });
+
+  it('takes no repayment until reconciliation is over, from the borrower or from staff', async () => {
+    // Straight to the service: the borrower's request limit is kept for the tests that follow.
+    const payments = api.app.get(WalletPayments);
+    const { borrowerId } = await prisma.client.loan.findUniqueOrThrow({
+      where: { id: refused },
+      select: { borrowerId: true },
+    });
+    await expect(
+      payments.start({
+        borrower: { id: borrowerId, phoneNumber: phone },
+        superAppToken: TOKEN,
+        isTest: false,
+        loanId: refused,
+        amount: 10_000,
+      }),
+    ).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/checking with the bank/) });
+    const recorded = await admin.post(`/api/v1/lending/loans/${refused}/repayments`, {
       amount: '100',
       reference: ref('SLIP'),
       source: 'CASH',
       paidOn: dayAgo(4),
     });
-    const attempt = (await attemptOf(refused))!;
-    const asked = await resolve(attempt.id, { resolution: 'FAIL', note: 'Not on the statement of the day' });
-    expect(asked.status).toBe(409);
-    expect(asked.body.error?.message).toMatch(/repaid/);
+    expect(recorded.status).toBe(409);
+    expect(recorded.body.error?.message).toMatch(/Reconcile it on the Disbursements page/);
+    expect(await posted(refused)).toEqual([]);
   });
 
   it('is reversed with every charge when reconciliation finds the money did not arrive', async () => {
-    const [repayment] = await posted(refused);
-    await makeAndCheck(`/api/v1/lending/repayments/${repayment!.id}/reverse`, { reason: 'Recorded on the wrong loan' });
     await admin.post('/api/v1/lending/accounting/accruals');
     const before = await cash();
     const attempt = (await attemptOf(refused))!;
 
-    await makeAndCheck(`/api/v1/lending/disbursements/${attempt.id}/resolve`, {
+    // A reversal proves no transfer: a reference sent with it is not kept.
+    const asked = await resolve(attempt.id, {
       resolution: 'FAIL',
+      reference: 'FT-NOT-KEPT',
       note: 'Not on the statement of the day',
     });
+    expect(asked.status, JSON.stringify(asked.body.error)).toBe(202);
+    const request = await approver.get<{ after: Record<string, unknown>; presentation: { rows: Array<{ label: string }> } }>(
+      `/api/v1/approvals/${asked.body.data.approvalId}`,
+    );
+    expect(request.body.data.after.reference).toBeUndefined();
+    expect(request.body.data.presentation.rows.map((r) => r.label)).not.toContain('Core banking reference');
+    // Waiting for a checker: the row says so, and a second request is refused.
+    expect((await attemptOf(refused))?.pendingApprovalId).toBe(asked.body.data.approvalId);
+    expect((await resolve(attempt.id, { resolution: 'FAIL', note: 'Asked twice by mistake' })).status).toBe(409);
+    await approve(asked.body.data.approvalId);
+
     const after = await loan(refused);
     expect(after.view).toMatchObject({ status: 'REVERSED', outstanding: { total: 0 } });
     expect(after.disbursements[0]!.status).toBe('FAILED');

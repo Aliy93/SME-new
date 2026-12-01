@@ -38,10 +38,36 @@ const schema = z.object({
   fundingAccountNo: account,
   collectionAccountNo: account,
   status: z.enum(['ACTIVE', 'INACTIVE']),
+  /** New providers only: the capital it starts with, and the bank's reference for the transfer. */
+  initialCapital: z
+    .string()
+    .trim()
+    .regex(/^(\d+(\.\d{1,2})?)?$/, 'A positive amount with at most two decimals.'),
+  capitalReference: z
+    .string()
+    .trim()
+    .max(60)
+    .regex(/^[\w./:-]*$/, 'Letters, digits and . / : - _ only.'),
+});
+const createSchema = schema.superRefine((v, ctx) => {
+  if (v.initialCapital && Number(v.initialCapital) <= 0) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['initialCapital'],
+      message: 'Enter an amount above zero.',
+    });
+  }
+  if (v.initialCapital && v.capitalReference.length < 3) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['capitalReference'],
+      message: 'Enter the bank reference of the capital transfer.',
+    });
+  }
 });
 type Values = z.input<typeof schema>;
 
-/** Create or change a lending provider (both wait for a checker). */
+/** Create or change a lending provider (both wait for a checker); a new one may bring its capital. */
 export function ProviderFormDialog({
   open,
   onOpenChange,
@@ -55,7 +81,7 @@ export function ProviderFormDialog({
       onOpenChange={onOpenChange}
       title={provider ? t('form.editTitle', { name: provider.name }) : t('form.newTitle')}
       description={t('form.help')}
-      schema={schema}
+      schema={provider ? schema : createSchema}
       needsApproval
       successMessage={t('form.saved')}
       defaults={{
@@ -68,13 +94,20 @@ export function ProviderFormDialog({
         fundingAccountNo: provider?.fundingAccountNo ?? '',
         collectionAccountNo: provider?.collectionAccountNo ?? '',
         status: (provider?.status as 'ACTIVE' | 'INACTIVE' | undefined) ?? 'ACTIVE',
+        initialCapital: '',
+        capitalReference: '',
       }}
-      onSubmit={(values, reason) => {
+      onSubmit={({ initialCapital, capitalReference, ...values }, reason) => {
         const input: ProviderInput = {
           ...values,
           fundingAccountNo: values.fundingAccountNo || null,
           collectionAccountNo: values.collectionAccountNo || null,
         };
+        // Capital comes with a new provider only; later movements go through Accounting → Capital.
+        if (!provider && initialCapital) {
+          input.initialCapital = initialCapital;
+          input.capitalReference = capitalReference;
+        }
         return save.mutateAsync({ id: provider?.id, version: provider?.version, input, reason });
       }}
     >
@@ -106,6 +139,24 @@ export function ProviderFormDialog({
             description={t('fields.nplHelp')}
             required
           />
+          {provider ? null : (
+            <>
+              <TextField<Values>
+                name="initialCapital"
+                label={t('fields.initialCapital')}
+                description={t('fields.initialCapitalHelp')}
+                inputMode="decimal"
+                autoComplete="off"
+              />
+              <TextField<Values>
+                name="capitalReference"
+                label={t('fields.capitalReference')}
+                description={t('fields.capitalReferenceHelp')}
+                autoComplete="off"
+                className="[&_input]:font-mono"
+              />
+            </>
+          )}
           <NumberField<Values> name="displayOrder" label={t('fields.displayOrder')} />
           <TextField<Values>
             name="colorHex"

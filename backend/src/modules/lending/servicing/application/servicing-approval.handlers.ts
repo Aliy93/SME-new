@@ -179,6 +179,7 @@ export class ServicingApprovalHandlers implements OnModuleInit {
       describe: async (p, maker) => {
         const loan = await this.loanFor(maker, p.loanId);
         if (loan.status !== 'ACTIVE') throw new ApiError(409, 'Only an active loan can take a repayment.');
+        await this.book.assertPayoutSettled(loan.id);
         await this.assertWithinLimit(amountOf(p.amount));
         const problem = referenceProblem(p.source ?? 'OTHER', p.reference);
         if (problem) throw new ApiError(400, problem, 'reference');
@@ -197,6 +198,7 @@ export class ServicingApprovalHandlers implements OnModuleInit {
       },
       execute: async (p, maker, context) => {
         const amount = amountOf(p.amount);
+        await this.book.assertPayoutSettled(p.loanId);
         const receiptNo = await this.tx.run(async () => {
           const posted = await this.book.repay({
             loanId: p.loanId,

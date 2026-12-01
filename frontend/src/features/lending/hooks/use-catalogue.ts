@@ -23,6 +23,9 @@ export interface ProviderInput {
   fundingAccountNo: string | null;
   collectionAccountNo: string | null;
   status: 'ACTIVE' | 'INACTIVE';
+  /** A new provider only: the capital posted to its fund once approved, with the transfer's reference. */
+  initialCapital?: string;
+  capitalReference?: string;
 }
 
 export const useProviders = () => useLendingData<'GET /lending/providers'>('/providers');

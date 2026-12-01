@@ -37,6 +37,11 @@ import { documentNeeds } from './document-needs.js';
 import { EligibilityService } from './eligibility.service.js';
 import { LoanOrigination } from './loan-origination.service.js';
 import { APPLICATIONS, type ApplicationRecord, type ApplicationRepository } from './ports/application.repository.js';
+import { consolePages } from '#modules/lending/kernel/application/console-pages.js';
+import {
+  STAFF_ALERTS,
+  type StaffAlerts,
+} from '#modules/lending/kernel/application/ports/staff-alerts.port.js';
 
 /** Why a waiting application closed without becoming a loan, in the borrower's words. */
 export interface Closure {
@@ -92,6 +97,7 @@ export class WaitingApplications implements OnModuleInit, OnModuleDestroy {
     @Inject(TERMS) private readonly terms: TermsRepository,
     @Inject(LENDING_LOCKS) private readonly locks: LendingLocks,
     @Inject(BORROWER_NOTIFIER) private readonly notifier: BorrowerNotifier,
+    @Inject(STAFF_ALERTS) private readonly staffAlerts: StaffAlerts,
     @Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManager,
     @Inject(EVENT_BUS) private readonly events: EventBus,
     private readonly eligibility: EligibilityService,
@@ -226,6 +232,22 @@ export class WaitingApplications implements OnModuleInit, OnModuleDestroy {
         vars: { applicationNo: header.applicationNo },
         entity: 'LoanApplication',
         entityId: header.id,
+      });
+      // Now a loan officer decides it: they are told it is waiting.
+      void this.staffAlerts.send({
+        template: 'APPLICATION_TO_REVIEW',
+        vars: {
+          applicationNo: header.applicationNo,
+          amount: formatMoney(header.requestedAmount, await this.settings.currency()),
+          product: product.name,
+        },
+        about: {
+          entity: 'LoanApplication',
+          entityId: header.id,
+          providerId: header.providerId,
+          borrowerId: header.borrowerId,
+        },
+        link: consolePages.application(header.id),
       });
     } else if (step.outcome === 'LOAN') {
       // The payout's own message (sent, or not sent) tells the borrower.

@@ -3,7 +3,7 @@ import { staffRoute } from './lending-route';
 
 /**
  * Borrower SMS: templates, the delivery log (NestJS /lending/notifications) and
- * campaigns (/lending/campaigns).
+ * campaigns (/lending/campaigns); staff e-mails: templates and the delivery log.
  */
 
 export const smsSummary = staffRoute(
@@ -22,6 +22,25 @@ export const listSmsLogs = staffRoute(
   'GET /lending/notifications/logs',
   lp('notifications.logs', 'read'),
   { query: ['status', 'template', 'phone', 'from', 'to', 'page', 'pageSize'] },
+);
+
+/** E-mails to lending staff about work waiting for them (NestJS /lending/notifications/email). */
+export const staffEmailSummary = staffRoute(
+  'GET /lending/notifications/email/summary',
+  lp('notifications', 'read'),
+);
+export const listStaffEmailTemplates = staffRoute(
+  'GET /lending/notifications/email/templates',
+  lp('notifications.templates', 'read'),
+);
+export const updateStaffEmailTemplate = staffRoute(
+  'PATCH /lending/notifications/email/templates/{code}',
+  lp('notifications.templates', 'update'),
+);
+export const listStaffEmailLogs = staffRoute(
+  'GET /lending/notifications/email/logs',
+  lp('notifications.logs', 'read'),
+  { query: ['status', 'template', 'recipient', 'from', 'to', 'page', 'pageSize'] },
 );
 
 const campaigns = (action: 'read' | 'create' | 'update') => lp('notifications.campaigns', action);

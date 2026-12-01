@@ -14,7 +14,7 @@
       "repayments": "Repayments",
       "borrowers": "Borrowers",
       "documents": "Documents",
-      "notifications": "SMS notifications",
+      "notifications": "SMS & email",
       "providers": "Providers",
       "products": "Products",
       "creditScoring": "Credit scoring",
@@ -237,7 +237,7 @@
       "openReceipt": "Open {name}",
       "payoutUnconfirmed": {
         "title": "Core banking did not confirm this payout",
-        "help": "The loan is booked in case the money reached the borrower, and runs as usual until reconciliation confirms the payout or reverses the loan.",
+        "help": "The loan is booked in case the money reached the borrower. Until reconciliation confirms the payout or reverses the loan, it takes no repayment.",
         "link": "Reconcile it on the Disbursements page"
       }
     },
@@ -312,6 +312,7 @@
       "debitAccount": "Debit account",
       "creditAccount": "Credit account",
       "referenceOrDetail": "CBS reference / detail",
+      "awaitingApproval": "Awaiting approval",
       "pausedTitle": "Disbursements are paused",
       "pausedHelp": "New loans wait in the queue until disbursements are switched back on in Settings.",
       "queue": {
@@ -327,7 +328,7 @@
         "confirm": "The money reached the borrower",
         "fail": "No money was sent",
         "reference": "Core banking reference",
-        "referenceHelp": "Required when confirming.",
+        "referenceHelp": "The reference of the transfer in core banking, from the bank statement.",
         "note": "How you checked",
         "done": "Disbursement resolved."
       },
@@ -339,7 +340,7 @@
         "fail": "The money did not reach the borrower: reverse the loan",
         "done": "Sent for approval.",
         "waiting": "{count, plural, one {# loan was} other {# loans were}} booked although core banking did not confirm the payout",
-        "waitingHelp": "The money may have reached the borrower. Reconcile each against the bank statement: confirm the ones that arrived, reverse the others. Until then the loan runs as booked."
+        "waitingHelp": "The money may have reached the borrower. Reconcile each against the bank statement: confirm the ones that arrived, reverse the others. Until then the borrower cannot repay the loan."
       }
     },
     "repayments": {
@@ -548,6 +549,10 @@
         "fundingHelp": "Core-banking account loans are paid out from.",
         "collectionAccount": "Collection account",
         "collectionHelp": "Where wallet repayments are collected.",
+        "initialCapital": "Initial capital",
+        "initialCapitalHelp": "Optional. Posted to the provider's fund when it is approved, so it can lend at once.",
+        "capitalReference": "Capital transfer reference",
+        "capitalReferenceHelp": "The bank's reference for the capital transfer. Required with an initial capital.",
         "nplThreshold": "NPL after (days)",
         "nplHelp": "Days past due after which a borrower counts as non-performing.",
         "displayOrder": "Display order",
@@ -563,7 +568,7 @@
       "form": {
         "newTitle": "New provider",
         "editTitle": "Edit {name}",
-        "help": "A new provider gets its own chart of accounts once approved. Add capital under Accounting.",
+        "help": "A new provider gets its own chart of accounts once approved, with its initial capital if you give one. Add more capital later under Accounting.",
         "saved": "Provider saved."
       },
       "terms": {
@@ -655,7 +660,7 @@
       "loans": "Open / all loans",
       "penaltyCount": "Penalty rules",
       "restricted": "A customer list",
-      "draftHelp": "This product is a draft: borrowers cannot see it until it is activated.",
+      "draftHelp": "This product is a draft: borrowers cannot see it. Changes to a draft are saved at once; activating it needs approval, and the checker reviews the whole product.",
       "fields": {
         "provider": "Provider",
         "code": "Code",
@@ -720,9 +725,12 @@
       "editor": {
         "newTitle": "New product",
         "editTitle": "Edit {name}",
-        "newHelp": "Created as a draft once a checker approves it.",
+        "newHelp": "Saved as a draft at once. Borrowers see it once its activation is approved.",
+        "draftHelp": "A draft: changes are saved at once. Borrowers see it once its activation is approved.",
         "editHelp": "Applies to new loans once approved; loans already granted keep their terms.",
         "saved": "Product saved.",
+        "saveDraft": "Save draft",
+        "draftSaved": "Draft saved.",
         "pricingHelp": "Amounts in the platform currency.",
         "penaltiesHelp": "Charged on overdue installments, counted from the day after the due date.",
         "noPenalties": "No penalties.",
@@ -776,6 +784,7 @@
         "activateTitle": "Activate this product",
         "deactivateTitle": "Deactivate this product",
         "activateHelp": "Borrowers who qualify will see it and can apply.",
+        "launchHelp": "A checker reviews the whole product (pricing, rules and tiers) before borrowers who qualify can see it and apply. The draft cannot be changed while it waits.",
         "deactivateHelp": "No new applications. Loans already granted are not affected.",
         "done": "Status changed."
       },
@@ -789,6 +798,7 @@
         "remove": "Remove tier",
         "cancel": "Cancel",
         "save": "Send for approval",
+        "saveDraft": "Save tiers",
         "saved": "Tiers saved.",
         "scores": "Scores",
         "minScore": "From score",
@@ -1052,8 +1062,8 @@
       }
     },
     "sms": {
-      "title": "SMS notifications",
-      "description": "The text messages borrowers are sent, in English and Amharic, and a log of what went out.",
+      "title": "SMS & email",
+      "description": "The text messages borrowers are sent, in English and Amharic, the e-mails staff are sent about work waiting for them, and a log of what went out.",
       "notConfigured": "No SMS gateway is configured: messages are logged but not sent.",
       "disabled": "Borrower SMS are switched off in Settings.",
       "counts": {
@@ -1064,7 +1074,8 @@
       "tabs": {
         "templates": "Messages",
         "log": "Delivery log",
-        "campaigns": "Campaigns"
+        "campaigns": "Campaigns",
+        "email": "Email"
       },
       "message": "Message",
       "english": "English",
@@ -1161,6 +1172,32 @@
         "nobodyYet": "The group is fixed when the campaign is approved.",
         "recipients": "Who gets it",
         "noRecipients": "Nobody."
+      },
+      "email": {
+        "help": "E-mails to staff about work waiting for them. Each goes to the active staff who can act on it, for the record’s provider and branch. Change requests are e-mailed to checkers separately, by their own notification settings.",
+        "notConfigured": "E-mail is not set up on the server (MAIL_TRANSPORT and SMTP settings): e-mails are logged and written to the server log, not sent.",
+        "templates": "E-mails",
+        "log": "Delivery log",
+        "message": "E-mail",
+        "subject": "Subject",
+        "body": "Text",
+        "bodyHelp": "Leave a blank line between paragraphs. The e-mail ends with a link to the page where it is dealt with.",
+        "sentTo": "Sent to",
+        "wording": "Wording",
+        "customised": "Customised",
+        "standard": "Standard",
+        "active": "Sent",
+        "activeHelp": "Switched off, it is not sent, and each time it would have been is logged as skipped.",
+        "edit": "Edit",
+        "saved": "E-mail saved.",
+        "placeholders": "Placeholders you can use: {names}",
+        "standardText": "Standard: {text}",
+        "sentAt": "Sent",
+        "recipient": "To",
+        "nobody": "Nobody",
+        "status": "Status",
+        "search": "Name or address",
+        "noLogs": "No e-mails in this period."
       }
     },
     "reports": {
@@ -1587,6 +1624,7 @@
         "overdueBy": "{days, plural, one {# day overdue} other {# days overdue}}",
         "payToday": "Pay today and it is {amount}",
         "payNow": "Pay now",
+        "payoutChecking": "The bank is checking the money reached you",
         "viewLoan": "View the loan",
         "checking": "Checking your bank records",
         "checkingHelp": "This can take a few minutes the first time. What you can borrow appears as soon as the bank answers.",
@@ -1767,6 +1805,7 @@
         "borrowed": "Borrowed",
         "viewDetails": "Details",
         "repay": "Repay",
+        "payoutChecking": "You can repay once the bank confirms the money reached your account.",
         "summary": "Your borrowing",
         "repaid": "Repaid",
         "count": "Loans",
@@ -1785,7 +1824,7 @@
         "aboutLoan": "About this loan",
         "loanNumber": "Loan number",
         "noPayments": "No payments yet.",
-        "payoutUnconfirmed": "We are checking with the bank that this money reached your account ending {account}. If it did not, this loan will be cancelled and you will owe nothing."
+        "payoutUnconfirmed": "We are checking with the bank that this money reached your account ending {account}. If it did not, this loan will be cancelled and you will owe nothing. You can repay once the bank confirms it."
       },
       "repay": {
         "title": "Repay from your wallet",

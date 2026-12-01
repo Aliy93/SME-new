@@ -305,14 +305,21 @@ function NextPayment({ loan, color }: Readonly<{ loan: HomeLoan; color?: string 
         </p>
       ) : null}
       <div className="px-4 pb-4">
-        <Link
-          href={`/loans/${loan.id}?pay=1`}
-          className={cn(btn.primary, 'w-full')}
-          style={fillOf(color)}
-        >
-          <Wallet aria-hidden />
-          {t('payNow')}
-        </Link>
+        {loan.payoutUnconfirmed ? (
+          // No repaying while the bank checks the money arrived.
+          <Link href={`/loans/${loan.id}`} className={cn(btn.outline, 'w-full')}>
+            {t('payoutChecking')}
+          </Link>
+        ) : (
+          <Link
+            href={`/loans/${loan.id}?pay=1`}
+            className={cn(btn.primary, 'w-full')}
+            style={fillOf(color)}
+          >
+            <Wallet aria-hidden />
+            {t('payNow')}
+          </Link>
+        )}
       </div>
     </section>
   );

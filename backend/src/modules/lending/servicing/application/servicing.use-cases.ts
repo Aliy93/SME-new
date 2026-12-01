@@ -141,6 +141,8 @@ export class ServicingUseCases {
       // clear charges before principal, so principal alone would leave it short.
       const amount = this.reminderAmount(loans.get(due.loanId), target, day) ?? due.due;
       if (amount <= 0) continue;
+      // Not asked to pay while the bank checks the money arrived: repayments are refused until then.
+      if (await this.book.payoutUnconfirmed(due.loanId)) continue;
       const outcome = await this.notifier.notify({
         phone: due.phone,
         template: 'DUE_REMINDER',

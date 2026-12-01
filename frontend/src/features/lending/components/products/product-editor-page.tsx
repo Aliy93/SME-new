@@ -29,7 +29,11 @@ import {
   type ProductFormValues,
 } from './product-schema';
 
-/** A new product (created as a draft once approved), or a change to one (new loans only). */
+/**
+ * A new product or a change to a draft, saved at once (no borrower sees a
+ * draft; its activation is what a checker approves), or a change to a live
+ * product, which waits for a checker and applies to new loans only.
+ */
 export function ProductEditorPage({ id }: Readonly<{ id?: string }>) {
   const product = useProduct(id ?? '');
   const scope = useMyScope();
@@ -58,6 +62,8 @@ function ProductEditor({
   const feedback = useSaveFeedback();
   const save = useSaveProduct();
   const [reason, setReason] = useState('');
+  // A draft is shaped freely; only a live product's changes go to a checker.
+  const draft = !product || product.status === 'DRAFT';
   const form = useForm<ProductFormInput, unknown, ProductFormValues>({
     resolver: zodResolver(productSchema) as Resolver<ProductFormInput, unknown, ProductFormValues>,
     defaultValues: productDefaults(product, ownProvider),
@@ -79,7 +85,9 @@ function ProductEditor({
             {product ? t('editor.editTitle', { name: product.name }) : t('editor.newTitle')}
           </span>
         }
-        description={product ? t('editor.editHelp') : t('editor.newHelp')}
+        description={
+          !product ? t('editor.newHelp') : draft ? t('editor.draftHelp') : t('editor.editHelp')
+        }
       />
       <Form
         form={form}
@@ -89,32 +97,37 @@ function ProductEditor({
             id: product?.id,
             version: product?.version,
             input: productBody(values),
-            reason,
+            reason: draft ? undefined : reason,
           });
-          feedback(result.data, t('editor.saved'));
-          router.push(back);
+          feedback(result.data, draft ? t('editor.draftSaved') : t('editor.saved'));
+          // A new draft opens on its own page, where it is activated.
+          router.push(
+            !product && typeof result.data === 'string' ? `/admin/products/${result.data}` : back,
+          );
         }}
       >
         <ProductFields editing={!!product} scoped={!!ownProvider} />
-        <Section title={ta('reasonLabel')} description={ta('requiresApproval')}>
-          <Label htmlFor="product-reason" className="sr-only">
-            {ta('reasonLabel')}
-          </Label>
-          <Textarea
-            id="product-reason"
-            rows={2}
-            maxLength={1000}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            placeholder={ta('reasonPlaceholder')}
-          />
-        </Section>
+        {draft ? null : (
+          <Section title={ta('reasonLabel')} description={ta('requiresApproval')}>
+            <Label htmlFor="product-reason" className="sr-only">
+              {ta('reasonLabel')}
+            </Label>
+            <Textarea
+              id="product-reason"
+              rows={2}
+              maxLength={1000}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder={ta('reasonPlaceholder')}
+            />
+          </Section>
+        )}
         <FormRootError referenceLabel={tc('reference')} />
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={() => router.push(back)}>
             {tc('cancel')}
           </Button>
-          <SubmitButton>{tform('sendForApproval')}</SubmitButton>
+          <SubmitButton>{draft ? t('editor.saveDraft') : tform('sendForApproval')}</SubmitButton>
         </div>
       </Form>
     </>

@@ -48,6 +48,11 @@ async function approve(approvalId: string, by = approver) {
 }
 async function makeAndCheck(path: string, body: unknown) {
   const reply = await admin.post<{ approvalId: string }>(path, body);
+  // A product is saved as a draft at once; its activation is what a checker approves.
+  if (path === '/api/v1/lending/products') {
+    expect(reply.status, `${path}: ${JSON.stringify(reply.body.error)}`).toBe(201);
+    return;
+  }
   expect(reply.status, `${path}: ${JSON.stringify(reply.body.error)}`).toBe(202);
   expect((await approve(reply.body.data.approvalId)).status).toBe('APPROVED');
 }

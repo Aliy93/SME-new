@@ -131,7 +131,8 @@ export function LoanDetailPage({ id }: Readonly<{ id: string }>) {
           <>
             {/* The loan statement as PDF: balance, schedule and repayments (backend "lending-loans"). */}
             <DocumentActions source="lending-loans" id={view.id} name={view.loanNumber} />
-            {active && can(lp('repayments', 'create')) ? (
+            {/* No repayment while the payout is reconciled (the server refuses it too). */}
+            {active && !unconfirmed && can(lp('repayments', 'create')) ? (
               <RecordRepaymentDialog loanId={id} currency={c} owedToday={owed.total} />
             ) : null}
             {view.credit > 0 && can(lp('loans', 'update')) ? (

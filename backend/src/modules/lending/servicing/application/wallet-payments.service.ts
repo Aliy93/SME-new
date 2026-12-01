@@ -211,13 +211,23 @@ export class WalletPayments {
     }
   }
 
-  /** The loan is the borrower's, the amount between 1.00 and today's payoff, and no payment of it is open. */
+  /**
+   * The loan is the borrower's, its payout is not being reconciled, the amount
+   * is between 1.00 and today's payoff, and no payment of it is open.
+   */
   private async assertPayable(
     input: { borrower: { id: string }; loanId: string; amount: Cents },
     windowMs: number,
   ): Promise<{ loan: LoanRecord; state: LoanState; payoff: Cents }> {
     const quote = await this.payoffQuote(input.loanId);
     if (!quote || quote.loan.borrowerId !== input.borrower.id) throw new ApiError(404, 'Loan not found.');
+    if (await this.loans.payoutUnconfirmed(input.loanId)) {
+      // The money may never have arrived: nothing is taken until the bank says it did.
+      throw new ApiError(
+        409,
+        'We are still checking with the bank that this loan’s money reached your account. You can repay once that is confirmed.',
+      );
+    }
     if (input.amount < 100) throw new ApiError(400, 'The minimum repayment is 1.00.', 'amount');
     if (input.amount > quote.payoff) {
       throw new ApiError(400, `The most you can pay today is ${formatMoney(quote.payoff)}.`, 'amount');

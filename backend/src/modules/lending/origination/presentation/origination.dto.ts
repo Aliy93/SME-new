@@ -138,6 +138,8 @@ export const DisbursementRowDto = apiSchema(
     errorMessage: z.string().nullable(),
     createdAt: isoDateTime(),
     completedAt: isoDateTime().nullable(),
+    /** A resolution or reconciliation of this attempt waiting for a checker. */
+    pendingApprovalId: z.string().nullable(),
     loan: z.object({
       id: z.string(),
       loanNumber: z.string(),

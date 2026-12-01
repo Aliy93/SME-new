@@ -9,7 +9,7 @@ import {
 import type { Principal } from '#core/application/security/principal.js';
 import { lendingCheckers } from '#modules/lending/domain/access/lending-permissions.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
-import { formatMoney, toCents } from '#modules/lending/domain/money.js';
+import { formatMoney, parseUserAmount, toCents, type Cents } from '#modules/lending/domain/money.js';
 import type { AmountTier, ScoringParameterDefinition } from '#modules/lending/domain/scoring.js';
 import { findField } from '#modules/lending/domain/scoring-fields.js';
 import { applyingActor } from '#modules/lending/kernel/application/actor.js';
@@ -71,6 +71,22 @@ export const CATALOGUE_ACTIONS = {
 } as const;
 
 type WithId<T> = T & { id: string; version?: number };
+
+/** A new provider, with the capital it starts with when given (requests made before carry none). */
+type NewProvider = ProviderDetails & { initialCapital?: string | null; capitalReference?: string | null };
+
+/** The provider's details apart, and its initial capital checked: an amount needs the bank's reference. */
+function splitNewProvider(p: NewProvider): {
+  details: ProviderDetails;
+  capital: { amount: Cents; reference: string } | null;
+} {
+  const { initialCapital, capitalReference, ...details } = p;
+  if (!initialCapital) return { details, capital: null };
+  const amount = parseUserAmount(initialCapital);
+  if (amount === null) throw new ApiError(400, 'Enter a positive amount with at most two decimals.', 'initialCapital');
+  if (!capitalReference) throw new ApiError(400, 'Enter the bank reference of the capital transfer.', 'capitalReference');
+  return { details, capital: { amount, reference: capitalReference } };
+}
 
 const asValues = (value: object): Values => ({ ...value });
 
@@ -149,31 +165,58 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
   private registerProviders(): void {
     const checkers = lendingCheckers('providers');
 
-    this.register<ProviderDetails>({
+    this.register<NewProvider>({
       action: CATALOGUE_ACTIONS.providerCreate,
       resourceType: 'LoanProvider',
       checkerPermissions: checkers,
       mandatory: true,
       scope: () => Promise.resolve({ providerId: null }),
       describe: async (p, maker) => {
-        const draft = await this.providers.draft(maker, p);
-        return { resourceId: null, summary: `Create provider ${draft.name}`, before: null, after: asValues(draft.details()) };
+        const { details, capital } = splitNewProvider(p);
+        const draft = await this.providers.draft(maker, details);
+        return {
+          resourceId: null,
+          summary: `Create provider ${draft.name}${capital ? ` with ${p.initialCapital} capital` : ''}`,
+          before: null,
+          after: {
+            ...asValues(draft.details()),
+            ...(capital ? { initialCapital: p.initialCapital, capitalReference: capital.reference } : {}),
+          },
+        };
       },
       execute: async (p, maker, context) => {
-        const created = await this.providers.create(p, applyingActor(maker, context));
+        const { details, capital } = splitNewProvider(p);
+        const created = await this.providers.createFunded(details, capital, applyingActor(maker, context));
         return created.id;
       },
-      present: async (p) =>
-        presentation({
-          sentence: `Approving will create provider “${p.name}”.`,
-          rows: compareRows(PROVIDER_FIELDS, null, asValues(p), await this.ctx()),
-          impact: [
-            'Creates the provider with its own chart of accounts.',
-            'It cannot lend until it is funded (Accounting → Capital) and has an active product.',
+      present: async (p) => {
+        const ctx = await this.ctx();
+        const { details, capital } = splitNewProvider(p);
+        return presentation({
+          sentence: `Approving will create provider “${p.name}”${capital ? ' and post its initial capital' : ''}.`,
+          rows: [
+            ...compareRows(PROVIDER_FIELDS, null, asValues(details), ctx),
+            ...(capital
+              ? [
+                  oneOff('Initial capital', text(formatMoney(capital.amount, ctx.currency))),
+                  oneOff('Capital transfer reference', text(capital.reference, { mono: true })),
+                ]
+              : []),
           ],
+          impact: capital
+            ? [
+                'Creates the provider with its own chart of accounts.',
+                `Posts ${formatMoney(capital.amount, ctx.currency)} of capital to its fund (Cash and Capital) in the same step. Check the transfer in core banking first.`,
+                'It can lend once it has an active product.',
+              ]
+            : [
+                'Creates the provider with its own chart of accounts.',
+                'It cannot lend until it is funded (Accounting → Capital) and has an active product.',
+              ],
           comparedWith: null,
           subject: { label: 'Provider', name: p.name, href: null },
-        }),
+        });
+      },
     });
 
     this.register<WithId<ProviderDetails>>({
@@ -302,7 +345,7 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
           rows: compareRows(await this.productSpecs(true), null, asValues(p), await this.ctx()),
           comparedWith: null,
           impact: [
-            'Created as a draft. Borrowers cannot apply until it is activated, which is a separate approval.',
+            'Created as a draft. Borrowers cannot apply until it is activated, which is a separate approval. (New products are now saved as drafts without this step; this request was made before.)',
           ],
           subject: { label: 'Product', name: p.name, href: null },
         }),
@@ -364,11 +407,16 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
       describe: async (p, maker) => {
         const product = await this.products.find(p.id);
         assertWholeProvider(maker, product.providerId, 'Product');
+        // A draft was shaped without a checker: its activation carries the whole product.
+        const launch = p.status === 'ACTIVE' && product.status === 'DRAFT';
         return {
           resourceId: p.id,
           summary: `${p.status === 'ACTIVE' ? 'Activate' : 'Deactivate'} product ${product.name}`,
           before: { status: product.status },
-          after: { status: p.status },
+          after: {
+            status: p.status,
+            ...(launch ? { definition: asValues(product.definition()), tiers: product.tiers.map((t) => ({ ...t })) } : {}),
+          },
         };
       },
       execute: async (p, maker, context) => {
@@ -376,14 +424,33 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
         return p.id;
       },
       present: async (p, request) => {
+        const ctx = await this.ctx();
         const product = await this.products.find(p.id).catch(() => null);
         const spec: FieldSpec[] = [
           { label: 'Status', show: (r) => text(PRODUCT_STATUS_TEXT[String(r.status)] ?? r.status) },
         ];
-        const compared = compare(spec, request, product ? { status: product.status } : null, { status: p.status }, await this.ctx());
+        const compared = compare(spec, request, product ? { status: product.status } : null, { status: p.status }, ctx);
+        // The first activation of a draft: nobody has checked the product yet, so all of it is shown.
+        const launch = p.status === 'ACTIVE' && request.before?.status === 'DRAFT';
+        const pending = request.status === 'PENDING';
+        const asRequested = (request.after ?? {}) as { definition?: Values; tiers?: unknown };
+        const definition = pending && product ? asValues(product.definition()) : (asRequested.definition ?? null);
+        const tiers = pending && product ? [...product.tiers] : asRequested.tiers;
+        if (launch && definition) {
+          compared.rows = [
+            ...compared.rows,
+            ...compareRows(await this.productSpecs(true), null, definition, ctx),
+            ...(definition.requiresScoring ? [oneOff('Amount tiers', tiersTable(tiers, ctx))] : []),
+          ];
+        }
         const impact =
           p.status === 'ACTIVE'
             ? [
+                ...(launch
+                  ? [
+                      'The product was set up as a draft without a checker: this is the approval of its pricing, rules and tiers as shown here. Changes to it after activation need approval again.',
+                    ]
+                  : []),
                 'Borrowers who qualify can see and apply for the product as soon as this is approved.',
                 'Refused when approved if the product uses credit scoring but has no amount tiers, or its provider has no scoring model.',
               ]

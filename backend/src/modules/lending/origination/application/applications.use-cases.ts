@@ -55,6 +55,11 @@ import { EligibilityService, type EligibilityBorrower } from './eligibility.serv
 import { LoanOrigination } from './loan-origination.service.js';
 import { APPLICATIONS, type ApplicationRecord, type ApplicationRepository } from './ports/application.repository.js';
 import { ORIGINATION_QUERIES, type OriginationQueries } from './ports/origination-queries.port.js';
+import { consolePages } from '#modules/lending/kernel/application/console-pages.js';
+import {
+  STAFF_ALERTS,
+  type StaffAlerts,
+} from '#modules/lending/kernel/application/ports/staff-alerts.port.js';
 
 export interface SubmitApplicationResult {
   applicationId: string;
@@ -130,6 +135,7 @@ export class ApplicationsUseCases {
     @Inject(LENDING_LOCKS) private readonly locks: LendingLocks,
     @Inject(DOCUMENT_NUMBERS) private readonly numbers: DocumentNumbers,
     @Inject(BORROWER_NOTIFIER) private readonly notifier: BorrowerNotifier,
+    @Inject(STAFF_ALERTS) private readonly staffAlerts: StaffAlerts,
     @Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManager,
     private readonly eligibility: EligibilityService,
     private readonly origination: LoanOrigination,
@@ -241,7 +247,7 @@ export class ApplicationsUseCases {
         const { loan } = await this.origination.createFromApplication(application.id, input.amount, actor);
         loanId = loan.id;
       }
-      return { application, loanId, waiting };
+      return { application, loanId, waiting, productName: product.name };
     }, RETRY_DEADLOCKS);
 
     if (!created.loanId) {
@@ -255,6 +261,24 @@ export class ApplicationsUseCases {
         entity: 'LoanApplication',
         entityId: created.application.id,
       });
+      if (!created.waiting) {
+        // A loan officer decides it: they are told it is waiting.
+        void this.staffAlerts.send({
+          template: 'APPLICATION_TO_REVIEW',
+          vars: {
+            applicationNo: created.application.applicationNo,
+            amount: formatMoney(input.amount, await this.settings.currency()),
+            product: created.productName,
+          },
+          about: {
+            entity: 'LoanApplication',
+            entityId: created.application.id,
+            providerId: created.application.providerId,
+            borrowerId: created.application.borrowerId,
+          },
+          link: consolePages.application(created.application.id),
+        });
+      }
       return {
         applicationId: created.application.id,
         applicationNo: created.application.applicationNo,

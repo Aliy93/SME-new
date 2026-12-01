@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Hash of the contract this file was generated from. */
-export const CONTRACT_HASH = '56497cd4c447482b';
+export const CONTRACT_HASH = '85104444545453e6';
 
 export interface ApprovalPolicyEntry {
   action: string;
@@ -1473,6 +1473,7 @@ export interface LendingDisbursementRow {
     providerName: string;
     status: string;
   };
+  pendingApprovalId: string | null;
   status: string;
 }
 
@@ -2733,6 +2734,44 @@ export interface LendingSmsCampaignRecipient {
   status: "QUEUED" | "SENDING" | "SENT" | "FAILED" | "SKIPPED" | "UNKNOWN";
 }
 
+export interface LendingStaffEmailLog {
+  body: string;
+  createdAt: string;
+  entity: string | null;
+  entityId: string | null;
+  error: string | null;
+  id: string;
+  recipient: string;
+  recipientName: string | null;
+  status: string;
+  subject: string;
+  template: string;
+}
+
+export interface LendingStaffEmailSummary {
+  counts: {
+    FAILED: number;
+    SENT: number;
+    SKIPPED: number;
+  };
+  emailConfigured: boolean;
+  since: string;
+}
+
+export interface LendingStaffEmailTemplate {
+  active: boolean;
+  body: string;
+  code: string;
+  defaultBody: string;
+  defaultSubject: string;
+  name: string;
+  placeholders: string[];
+  recipients: string;
+  subject: string;
+  trigger: string;
+  updatedAt: string | null;
+}
+
 export interface LendingStaffScope {
   providerId: string | null;
   providerName: string | null;
@@ -3216,6 +3255,9 @@ export interface ApiSchemas {
   LendingSmsCampaignCreated: LendingSmsCampaignCreated;
   LendingSmsCampaignPreview: LendingSmsCampaignPreview;
   LendingSmsCampaignRecipient: LendingSmsCampaignRecipient;
+  LendingStaffEmailLog: LendingStaffEmailLog;
+  LendingStaffEmailSummary: LendingStaffEmailSummary;
+  LendingStaffEmailTemplate: LendingStaffEmailTemplate;
   LendingStaffScope: LendingStaffScope;
   LendingStaffUnits: LendingStaffUnits;
   LendingTax: LendingTax;
@@ -4685,6 +4727,42 @@ export interface ApiOperations {
     data: ApprovalTicket;
     paginated: false;
   };
+  "GET /lending/notifications/email/logs": {
+    /** Staff e-mail delivery log (paginated, filterable) */
+    params: never;
+    query: never;
+    body: never;
+    data: LendingStaffEmailLog[];
+    paginated: true;
+  };
+  "GET /lending/notifications/email/summary": {
+    /** Staff e-mails sent, failed and skipped in the last 30 days; e-mail set-up */
+    params: never;
+    query: never;
+    body: never;
+    data: LendingStaffEmailSummary;
+    paginated: false;
+  };
+  "GET /lending/notifications/email/templates": {
+    /** Staff e-mail templates, with who receives each and its default wording */
+    params: never;
+    query: never;
+    body: never;
+    data: LendingStaffEmailTemplate[];
+    paginated: false;
+  };
+  "PATCH /lending/notifications/email/templates/{code}": {
+    /** Change a staff e-mail: subject, text or on/off. Applies at once. */
+    params: { code: string };
+    query: never;
+    body: {
+      active?: boolean;
+      body?: string;
+      subject?: string;
+    };
+    data: Record<string, unknown>;
+    paginated: false;
+  };
   "GET /lending/notifications/logs": {
     /** Delivery log (paginated, filterable) */
     params: never;
@@ -4767,7 +4845,7 @@ export interface ApiOperations {
     paginated: false;
   };
   "POST /lending/products": {
-    /** Request a new product (created as a draft once approved) */
+    /** Create a product as a draft (its activation is what needs approval) */
     params: never;
     query: never;
     body: {
@@ -4810,7 +4888,7 @@ export interface ApiOperations {
       serviceFeeType: "NONE" | "FIXED" | "PERCENT";
       serviceFeeValue: string | number;
     };
-    data: ApprovalTicket;
+    data: string;
     paginated: false;
   };
   "GET /lending/products/{id}": {
@@ -4822,7 +4900,7 @@ export interface ApiOperations {
     paginated: false;
   };
   "PATCH /lending/products/{id}": {
-    /** Request a change to pricing and rules (new loans only) */
+    /** Change pricing and rules: at once for a draft, by request for a live product (new loans only) */
     params: { id: string };
     query: never;
     body: {
@@ -4890,7 +4968,7 @@ export interface ApiOperations {
     paginated: false;
   };
   "PUT /lending/products/{id}/tiers": {
-    /** Request a new loan amount tier table */
+    /** A new loan amount tier table: at once for a draft, by request for a live product */
     params: { id: string };
     query: never;
     body: {
@@ -4920,16 +4998,18 @@ export interface ApiOperations {
     paginated: false;
   };
   "POST /lending/providers": {
-    /** Request a new provider (created once approved) */
+    /** Request a new provider, with its initial capital if given (created once approved) */
     params: never;
     query: never;
     body: {
+      capitalReference?: string | null;
       code: string;
       collectionAccountNo?: string | null;
       colorHex?: string;
       displayOrder?: number;
       fundingAccountNo?: string | null;
       icon?: string;
+      initialCapital?: string | number | null;
       name: string;
       nplThresholdDays?: number;
       status?: "ACTIVE" | "INACTIVE";

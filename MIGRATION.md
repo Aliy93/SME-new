@@ -237,12 +237,67 @@ apply to the lending module.
    payout* is on by default. Off, a refused payout cancels the loan at once
    and an unanswered one waits for an operator, as before.
 3. Notifications › Templates: a new message, *Disbursement being confirmed*.
-4. Reconcile daily: until then an unconfirmed loan accrues and sends due
-   reminders like any other; a reversal takes every charge back.
+4. Reconcile daily: until then an unconfirmed loan accrues like any other
+   but takes no repayment and sends no due reminder (see the next section);
+   a reversal takes every charge back.
 5. Reports: an unconfirmed payout counts as paid out (it is on the books) but
    not as *Credited by the bank* until it is confirmed.
 6. Simulated core banking (development only) refuses an amount ending in
    `.41` and leaves one ending in `.42` unanswered, to try the flow.
+
+### Reconciliation, product drafts, initial capital and staff e-mails (1 December 2026)
+
+**Nothing is repaid on a loan while its payout is reconciled.** The borrower
+app hides *Repay* on that loan (the loan page says they can repay once the
+bank confirms), the server refuses a wallet payment for it, and staff cannot
+record a repayment on it until it is reconciled (the loan page hides the
+button; the request is refused with a pointer to Disbursements). No due
+reminder is sent for it either. Reconciling *received* lifts all of this;
+*not received* reverses the loan.
+
+**Reconciling asks for the core banking reference only when the money
+arrived**, and then requires it; a reversal has none. A payout whose
+reconciliation (or resolution) is already waiting for a checker shows
+*Awaiting approval* on Disbursements, linked to the request, instead of
+offering a second one.
+
+**A new product is saved as a draft at once.** Creating a product, and
+changing a draft's pricing, rules or tiers, no longer needs a checker: no
+borrower sees a draft. The one approval is activation, and the checker then
+sees the whole product (pricing, rules, tiers). While that request waits, the
+draft cannot be changed, so what is approved is what goes live. Every change
+to a live product (pricing, rules, tiers, deactivation) still needs approval.
+Requests made before this change (*Create product*) can still be approved.
+
+**A provider can be created with its initial capital.** *New provider* takes
+an optional initial capital and the bank's reference for the transfer; once
+the provider is approved, the capital is posted to its fund (Cash / Capital)
+in the same step, so it can lend as soon as it has an active product. Later
+capital still goes through Accounting › Capital.
+
+**Staff are e-mailed about work waiting for them** (SMS & email › *Email*,
+next to the SMS tabs; the page was *SMS notifications*). Three e-mails, each
+editable (subject and text) and switchable, each logged per recipient:
+
+- *Payout to reconcile*: a payout core banking did not confirm, loan booked.
+- *Payout to resolve*: a payout with an unknown outcome, loan not booked.
+- *Application to review*: an application waiting for a loan officer.
+
+Each goes to the active staff who hold the right to act on it
+(*Disbursements › update*, *Applications › approve*) and whose provider and
+branch the record belongs to — the same people the approval queue would
+show it to. Change requests are not repeated here: AppCore already e-mails
+checkers, by their own notification settings. When nobody could be sent an
+e-mail, the log says so.
+
+1. Back up the database, then `npm run db:setup`: the migration
+   `20261201200000_staff_email_alerts` adds two tables (`StaffEmailTemplate`,
+   `StaffEmailLog`) and changes no existing data.
+2. E-mail goes out through AppCore's mail settings in `.env`
+   (`MAIL_TRANSPORT=smtp`, `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, …). With
+   the development transport (`log`) the e-mails are written to the server
+   log only, and the Email tab says so.
+3. Staff need an e-mail address on their account (Users).
 
 ## Operations
 

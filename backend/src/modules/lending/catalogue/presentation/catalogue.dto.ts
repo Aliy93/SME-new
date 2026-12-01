@@ -10,11 +10,13 @@ import {
   PENALTY_TYPES,
   SERVICE_FEE_TYPES,
 } from '#modules/lending/domain/terms.js';
+import { parseUserAmount } from '#modules/lending/domain/money.js';
 import {
   amountText,
   decimalText,
   formBoolean,
   LendingId,
+  reference,
 } from '#modules/lending/kernel/presentation/lending-dto.js';
 
 /**
@@ -41,6 +43,32 @@ export const ProviderSchema = z.strictObject({
   collectionAccountNo: accountNumber,
   nplThresholdDays: int(1, 3650).default(90),
   status: z.enum(['ACTIVE', 'INACTIVE']).default('ACTIVE'),
+});
+/**
+ * A new provider, optionally with the capital it starts with: posted to its
+ * fund (Cash / Capital) when the provider is approved, under the bank's
+ * reference for the transfer.
+ */
+export const ProviderCreateSchema = ProviderSchema.extend({
+  initialCapital: z
+    .union([z.string(), z.number()])
+    .nullish()
+    .transform((v) => (v === null || v === undefined || String(v).trim() === '' ? null : String(v).trim()))
+    .refine((v) => v === null || parseUserAmount(v) !== null, 'Enter a positive amount with at most two decimals.'),
+  capitalReference: z
+    .string()
+    .trim()
+    .nullish()
+    .transform((v) => (v ? v : null))
+    .pipe(reference.nullable()),
+}).superRefine((value, ctx) => {
+  if (value.initialCapital && !value.capitalReference) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['capitalReference'],
+      message: 'Enter the bank reference of the capital transfer.',
+    });
+  }
 });
 export const ProviderUpdateSchema = ProviderSchema.extend({ version });
 export const TermsSchema = z.strictObject({ content: z.string().trim().min(20, 'Terms must be at least a sentence long.').max(50_000) });

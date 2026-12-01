@@ -6,6 +6,7 @@
  */
 export const consolePages = {
   applications: '/admin/applications',
+  application: (id: string) => `/admin/applications/${id}`,
   documents: '/admin/documents',
   /** The review queue, narrowed to documents past the review-time target. */
   documentsOverdue: '/admin/documents?only=overdue',

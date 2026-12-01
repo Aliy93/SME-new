@@ -15,7 +15,8 @@ import {
   compileTerms,
   type PenaltyRule,
 } from '#modules/lending/domain/terms.js';
-import type { LendingActor } from '#modules/lending/kernel/application/actor.js';
+import { staffActorOf, type LendingActor } from '#modules/lending/kernel/application/actor.js';
+import { LendingAuditTrail, staffActor } from '#modules/lending/kernel/application/lending-audit-trail.js';
 import { LendingSettings } from '#modules/lending/kernel/application/lending-settings.js';
 import {
   assertProviderAccess,
@@ -83,9 +84,11 @@ export function describeInterest(type: string, value: string, basis: string): st
 }
 
 /**
- * Products: price, limits, repayment rules and who may take one. Created as a
- * draft; activation, pricing, tiers are each maker–checker. Loans already
- * issued are never affected — each carries its own terms snapshot.
+ * Products: price, limits, repayment rules and who may take one. A product is
+ * created and shaped as a draft without a checker, since no borrower sees a
+ * draft; its activation is the maker–checker step, and so is every later
+ * change to pricing, rules or tiers. Loans already issued are never affected —
+ * each carries its own terms snapshot.
  */
 @Injectable()
 export class ProductsUseCases {
@@ -100,6 +103,7 @@ export class ProductsUseCases {
     @Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManager,
     private readonly settings: LendingSettings,
     private readonly access: StaffAccess,
+    private readonly audit: LendingAuditTrail,
   ) {}
 
   async list(principal: Principal): Promise<ProductListItem[]> {
@@ -186,6 +190,68 @@ export class ProductsUseCases {
       await this.assertUnique(product);
       return this.products.save(product);
     });
+  }
+
+  /** A new product, saved at once as a draft: no borrower sees it until its activation is approved. */
+  async createDraft(principal: Principal, definition: ProductDefinition): Promise<LoanProduct> {
+    await this.draft(principal, definition);
+    const product = await this.create(definition, staffActorOf(principal));
+    await this.audit.record({
+      ...staffActor(principal),
+      action: 'PRODUCT_DRAFT_CREATED',
+      entity: 'LoanProduct',
+      entityId: product.id,
+      details: { name: product.name, code: product.code, providerId: product.providerId },
+    });
+    return product;
+  }
+
+  /**
+   * A draft's pricing and rules, changed at once (the caller checks that no
+   * activation request is waiting on it). Refused once the product is live:
+   * from then on a change needs a checker.
+   */
+  reviseDraft(principal: Principal, id: string, version: number | undefined, definition: ProductDefinition) {
+    return this.tx.run(async () => {
+      const product = await this.ownDraft(principal, id);
+      await this.applyChanges(product, version, definition, principal.userId);
+      const saved = await this.products.update(product);
+      this.audit.recordOnCommit({
+        ...staffActor(principal),
+        action: 'PRODUCT_DRAFT_CHANGED',
+        entity: 'LoanProduct',
+        entityId: id,
+        details: { name: product.name, code: product.code },
+      });
+      return saved;
+    });
+  }
+
+  /** A draft's amount tiers, replaced at once (as for reviseDraft). */
+  replaceDraftTiers(principal: Principal, id: string, tiers: readonly AmountTier[]) {
+    return this.tx.run(async () => {
+      const product = await this.ownDraft(principal, id);
+      product.replaceTiers(tiers, principal.userId);
+      const saved = await this.products.update(product);
+      this.audit.recordOnCommit({
+        ...staffActor(principal),
+        action: 'PRODUCT_DRAFT_TIERS_CHANGED',
+        entity: 'LoanProduct',
+        entityId: id,
+        details: { tiers: tiers.length },
+      });
+      return saved;
+    });
+  }
+
+  /** The product, when the caller may shape it and it is still a draft. */
+  private async ownDraft(principal: Principal, id: string): Promise<LoanProduct> {
+    const product = await this.find(id);
+    assertWholeProvider(principal, product.providerId, 'Product');
+    if (product.status !== 'DRAFT') {
+      throw new ApiError(409, 'This product is no longer a draft: a change to it needs approval.');
+    }
+    return product;
   }
 
   async applyChanges(

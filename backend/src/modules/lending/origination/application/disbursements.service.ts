@@ -20,6 +20,11 @@ import {
 } from '#modules/lending/kernel/application/ports/lending-directory.port.js';
 import { StaffAccess } from '#modules/lending/kernel/application/staff-access.js';
 import { isConfined } from '#modules/lending/kernel/application/staff-scope.js';
+import { consolePages } from '#modules/lending/kernel/application/console-pages.js';
+import {
+  STAFF_ALERTS,
+  type StaffAlerts,
+} from '#modules/lending/kernel/application/ports/staff-alerts.port.js';
 import { LOANS, type LoanRepository } from '#modules/lending/servicing/application/ports/loan.repository.js';
 import {
   DISBURSEMENT_ATTEMPTS,
@@ -39,6 +44,11 @@ export interface QueueRunResult {
   results: Record<string, number>;
   paused: boolean;
 }
+
+/** What core banking answered, in a few words, for the staff e-mail. */
+const bankSaid = (outcome: AttemptOutcome): string =>
+  outcome.errorMessage?.trim() ||
+  (outcome.httpStatus ? `HTTP ${outcome.httpStatus}.` : 'No clear answer.');
 
 /** A request stuck in SENT this long was interrupted mid-call; its outcome is unknown. */
 const STALE_SENT_MS = 10 * 60_000;
@@ -66,6 +76,7 @@ export class Disbursements {
     @Inject(LENDING_CORE_BANKING) private readonly coreBanking: LendingCoreBanking,
     @Inject(BORROWER_NOTIFIER) private readonly notifier: BorrowerNotifier,
     @Inject(LENDING_DIRECTORY) private readonly directory: LendingDirectory,
+    @Inject(STAFF_ALERTS) private readonly staffAlerts: StaffAlerts,
     private readonly origination: LoanOrigination,
     private readonly settings: LendingSettings,
     private readonly audit: LendingAuditTrail,
@@ -133,12 +144,11 @@ export class Disbursements {
         // The money has left core banking but could not be booked: never retried
         // automatically, never forgotten — parked for an operator with the reference.
         this.logger.error({ err: error, loanId }, 'Confirmed by core banking but booking failed');
-        await this.attempts.markUnknown(attempt.id, {
-          ...outcome,
-          errorMessage: `Core banking confirmed the transfer but it could not be booked: ${
-            error instanceof Error ? error.message : 'unknown error'
-          }`,
-        });
+        const said = `Core banking confirmed the transfer but it could not be booked: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`;
+        await this.attempts.markUnknown(attempt.id, { ...outcome, errorMessage: said });
+        await this.alertStaff('PAYOUT_UNKNOWN', attempt, loanId, said);
         return 'UNKNOWN';
       }
     }
@@ -161,6 +171,7 @@ export class Disbursements {
       return 'FAILED';
     }
     await this.attempts.markUnknown(attempt.id, outcome);
+    await this.alertStaff('PAYOUT_UNKNOWN', attempt, loanId, bankSaid(outcome));
     return 'UNKNOWN';
   }
 
@@ -179,14 +190,14 @@ export class Disbursements {
       await this.origination.bookUnconfirmed(attempt.id, outcome, actor);
     } catch (error) {
       this.logger.error({ err: error, loanId: loan.id }, 'Payout not confirmed and the loan could not be booked');
-      await this.attempts.markUnknown(attempt.id, {
-        ...outcome,
-        errorMessage: `${outcome.errorMessage ?? 'Core banking did not confirm the payout'} — and the loan could not be booked: ${
-          error instanceof Error ? error.message : 'unknown error'
-        }`,
-      });
+      const said = `${outcome.errorMessage ?? 'Core banking did not confirm the payout'} — and the loan could not be booked: ${
+        error instanceof Error ? error.message : 'unknown error'
+      }`;
+      await this.attempts.markUnknown(attempt.id, { ...outcome, errorMessage: said });
+      await this.alertStaff('PAYOUT_UNKNOWN', attempt, loan.id, said);
       return 'UNKNOWN';
     }
+    await this.alertStaff('PAYOUT_UNCONFIRMED', attempt, loan.id, bankSaid(outcome));
     const phone = (await this.directory.loan(loan.id))?.borrowerPhone;
     if (phone) {
       void this.notifier.notify({
@@ -202,6 +213,36 @@ export class Disbursements {
       });
     }
     return 'UNCONFIRMED';
+  }
+
+  /**
+   * E-mails the staff who resolve disbursements that this payout waits for
+   * them. Sent in the background: never delays or fails the payout itself.
+   */
+  private async alertStaff(
+    template: 'PAYOUT_UNCONFIRMED' | 'PAYOUT_UNKNOWN',
+    attempt: DisbursementAttemptRecord,
+    loanId: string,
+    said: string,
+  ): Promise<void> {
+    try {
+      const subject = await this.directory.loan(loanId);
+      if (!subject) return;
+      void this.staffAlerts.send({
+        template,
+        vars: {
+          loanNumber: subject.loanNumber,
+          amount: formatAmount(centsToDecimal(attempt.amount), await this.settings.currency()),
+          account: attempt.creditAccount,
+          borrower: subject.borrowerName || subject.borrowerPhone,
+          bankSaid: said,
+        },
+        about: { entity: 'Loan', entityId: loanId, providerId: subject.providerId, borrowerId: subject.borrowerId },
+        link: consolePages.disbursements(template === 'PAYOUT_UNCONFIRMED' ? 'UNCONFIRMED' : 'UNKNOWN'),
+      });
+    } catch (error) {
+      this.logger.error({ err: error, loanId }, 'Staff could not be e-mailed about a payout');
+    }
   }
 
   async processQueue(limit = 50): Promise<QueueRunResult> {

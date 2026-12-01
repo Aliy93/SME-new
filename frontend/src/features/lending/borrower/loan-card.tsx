@@ -87,17 +87,28 @@ export function LoanCard({ loan, lender }: Readonly<{ loan: Loan; lender?: Lende
         </span>
       </Link>
       {open ? (
-        <div className="grid grid-cols-2 gap-2 border-t border-stone-100 px-4 py-3">
+        <div
+          className={cn(
+            'grid gap-2 border-t border-stone-100 px-4 py-3',
+            loan.payoutUnconfirmed ? 'grid-cols-1' : 'grid-cols-2',
+          )}
+        >
+          {loan.payoutUnconfirmed ? (
+            // No repaying while the bank checks the money arrived.
+            <p className="text-[13px] text-amber-800">{t('payoutChecking')}</p>
+          ) : null}
           <Link href={`/loans/${loan.id}`} className={cn(btn.outline, 'h-11')}>
             {t('viewDetails')}
           </Link>
-          <Link
-            href={`/loans/${loan.id}?pay=1`}
-            className={cn(btn.primary, 'h-11')}
-            style={fillOf(color)}
-          >
-            {t('repay')}
-          </Link>
+          {loan.payoutUnconfirmed ? null : (
+            <Link
+              href={`/loans/${loan.id}?pay=1`}
+              className={cn(btn.primary, 'h-11')}
+              style={fillOf(color)}
+            >
+              {t('repay')}
+            </Link>
+          )}
         </div>
       ) : null}
     </article>

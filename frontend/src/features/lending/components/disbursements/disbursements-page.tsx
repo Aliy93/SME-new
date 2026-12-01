@@ -1,6 +1,6 @@
 'use client';
 
-import { PlayCircle, Send } from 'lucide-react';
+import { Clock3, PlayCircle, Send } from 'lucide-react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
@@ -212,13 +212,26 @@ export function DisbursementsPage() {
         columns={columns}
         getRowId={(a) => a.id}
         emptyTitle={t('empty')}
-        rowActions={(a) =>
-          canUpdate && (a.status === 'UNKNOWN' || a.status === 'UNCONFIRMED') ? (
+        rowActions={(a) => {
+          if (a.status !== 'UNKNOWN' && a.status !== 'UNCONFIRMED') return null;
+          // One decision at a time: a second request would be refused.
+          if (a.pendingApprovalId) {
+            return (
+              <Link
+                href={`/approvals?id=${a.pendingApprovalId}`}
+                className="inline-flex items-center gap-1 text-xs font-semibold whitespace-nowrap text-warning hover:underline"
+              >
+                <Clock3 className="size-3.5" aria-hidden />
+                {t('awaitingApproval')}
+              </Link>
+            );
+          }
+          return canUpdate ? (
             <Button size="sm" variant="outline" onClick={() => setResolving(a)}>
               {a.status === 'UNCONFIRMED' ? t('reconcile.action') : t('resolve.action')}
             </Button>
-          ) : null
-        }
+          ) : null;
+        }}
       />
 
       <ActionDialog
@@ -245,10 +258,13 @@ export function DisbursementsPage() {
             ],
           },
           {
+            // Only the transfer that arrived has a reference to prove it.
             name: 'reference',
             label: t('resolve.reference'),
             help: t('resolve.referenceHelp'),
+            required: true,
             maxLength: 60,
+            showWhen: { field: 'resolution', equals: 'CONFIRM' },
           },
           {
             name: 'note',
@@ -262,7 +278,7 @@ export function DisbursementsPage() {
           resolve.mutateAsync({
             id: resolving!.id,
             resolution: v.resolution!,
-            reference: v.reference,
+            reference: v.resolution === 'CONFIRM' ? v.reference : undefined,
             note: v.note!,
           })
         }

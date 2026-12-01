@@ -32,6 +32,7 @@ function setup(result: Partial<DisbursementCallResult>, options: { bookUnconfirm
     reverseUnconfirmedPayout: vi.fn(() => Promise.resolve({ loan: { ...LOAN, status: 'REVERSED' } })),
   };
   const notifier = { notify: vi.fn(() => Promise.resolve()) };
+  const staffAlerts = { send: vi.fn(() => Promise.resolve(1)) };
   const answer: DisbursementCallResult = {
     outcome: 'UNKNOWN',
     reference: null,
@@ -45,7 +46,18 @@ function setup(result: Partial<DisbursementCallResult>, options: { bookUnconfirm
     { find: () => Promise.resolve(LOAN) } as never,
     { disburse: () => Promise.resolve(answer) } as never,
     notifier as never,
-    { loan: () => Promise.resolve({ borrowerPhone: '251911000000' }) } as never,
+    {
+      loan: () =>
+        Promise.resolve({
+          id: 'l-1',
+          loanNumber: 'LN-1',
+          providerId: 'p-1',
+          borrowerId: 'b-1',
+          borrowerName: 'Abebe Kebede',
+          borrowerPhone: '251911000000',
+        }),
+    } as never,
+    staffAlerts,
     origination as never,
     {
       disbursementsEnabled: () => Promise.resolve(true),
@@ -55,23 +67,34 @@ function setup(result: Partial<DisbursementCallResult>, options: { bookUnconfirm
     { record: vi.fn(() => Promise.resolve()) } as never,
     {} as never,
   );
-  return { service, attempts, origination, notifier };
+  return { service, attempts, origination, notifier, staffAlerts };
 }
 
 describe('a payout’s outcome', () => {
   it('books the loan and texts the borrower when the bank confirmed it', async () => {
-    const { service, origination, notifier } = setup({ outcome: 'SUCCEEDED', reference: 'FT26330ABCDE' });
+    const { service, origination, notifier, staffAlerts } = setup({ outcome: 'SUCCEEDED', reference: 'FT26330ABCDE' });
     await expect(service.execute('l-1')).resolves.toBe('SUCCEEDED');
     expect(origination.confirm).toHaveBeenCalledTimes(1);
     expect(notifier.notify).toHaveBeenCalledWith(expect.objectContaining({ template: 'LOAN_DISBURSED' }));
+    // Nothing waits for staff.
+    expect(staffAlerts.send).not.toHaveBeenCalled();
   });
 
   it.each([
     ['the bank refused it', { outcome: 'FAILED' as const, httpStatus: 422, errorMessage: 'Core banking refused the payout.' }],
     ['the bank gave no clear answer', { outcome: 'UNKNOWN' as const, httpStatus: 503, errorMessage: 'Core banking responded 503.' }],
   ])('books the loan until reconciliation when %s: the money may have arrived', async (_label, answer) => {
-    const { service, attempts, origination, notifier } = setup(answer);
+    const { service, attempts, origination, notifier, staffAlerts } = setup(answer);
     await expect(service.execute('l-1')).resolves.toBe('UNCONFIRMED');
+    // The staff who reconcile payouts are e-mailed, for the loan's provider and borrower.
+    expect(staffAlerts.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        template: 'PAYOUT_UNCONFIRMED',
+        vars: expect.objectContaining({ loanNumber: 'LN-1', bankSaid: answer.errorMessage, borrower: 'Abebe Kebede' }),
+        about: { entity: 'Loan', entityId: 'l-1', providerId: 'p-1', borrowerId: 'b-1' },
+        link: '/admin/disbursements?status=UNCONFIRMED',
+      }),
+    );
     expect(origination.bookUnconfirmed).toHaveBeenCalledWith(
       'a-1',
       expect.objectContaining({ errorMessage: answer.errorMessage }),
@@ -93,11 +116,15 @@ describe('a payout’s outcome', () => {
   });
 
   it('leaves the attempt for an operator when even booking fails', async () => {
-    const { service, attempts, origination, notifier } = setup({ outcome: 'UNKNOWN' });
+    const { service, attempts, origination, notifier, staffAlerts } = setup({ outcome: 'UNKNOWN' });
     origination.bookUnconfirmed.mockRejectedValueOnce(new Error('deadlock'));
     await expect(service.execute('l-1')).resolves.toBe('UNKNOWN');
     expect(attempts.markUnknown).toHaveBeenCalledWith('a-1', expect.objectContaining({ errorMessage: expect.stringContaining('could not be booked') }));
     expect(notifier.notify).not.toHaveBeenCalled();
+    expect(staffAlerts.send).toHaveBeenCalledTimes(1);
+    expect(staffAlerts.send).toHaveBeenCalledWith(
+      expect.objectContaining({ template: 'PAYOUT_UNKNOWN', link: '/admin/disbursements?status=UNKNOWN' }),
+    );
   });
 
   describe('with booking switched off (Settings)', () => {

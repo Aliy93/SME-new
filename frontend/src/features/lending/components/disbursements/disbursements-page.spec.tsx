@@ -21,6 +21,7 @@ const row = (over: Partial<Row> = {}): Row => ({
   errorMessage: 'Core banking refused the payout.',
   createdAt: '2026-12-01T08:00:00Z',
   completedAt: '2026-12-01T08:00:02Z',
+  pendingApprovalId: null,
   loan: {
     id: 'l1',
     loanNumber: 'LN-000201',
@@ -69,6 +70,8 @@ describe('payouts the bank did not confirm', () => {
         name: 'The money did not reach the borrower: reverse the loan',
       }),
     );
+    // A reversal proves no transfer: no reference is asked for.
+    expect(within(dialog).queryByLabelText(/Core banking reference/)).toBeNull();
     fireEvent.change(within(dialog).getByLabelText(/How you checked/), {
       target: { value: 'Not on the statement of 1 December' },
     });
@@ -82,6 +85,40 @@ describe('payouts the bank did not confirm', () => {
         note: 'Not on the statement of 1 December',
       },
     );
+  });
+
+  it('are confirmed only with the core banking reference', async () => {
+    const api = open([row()]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Reconcile' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByLabelText(/Core banking reference/)).toBeNull();
+    fireEvent.keyDown(within(dialog).getByRole('combobox'), { key: 'ArrowDown' });
+    fireEvent.click(
+      await screen.findByRole('option', { name: 'The money reached the borrower: keep the loan' }),
+    );
+    const reference = await within(dialog).findByLabelText(/Core banking reference/);
+    fireEvent.change(within(dialog).getByLabelText(/How you checked/), {
+      target: { value: 'On the statement of 1 December' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Send for approval/ }));
+    expect(await within(dialog).findByText('This is required.')).toBeTruthy();
+    expect(api.calls.some((c) => c.path === '/api/lending/disbursements/a1/resolve')).toBe(false);
+
+    fireEvent.change(reference, { target: { value: 'FT26335ABC12' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Send for approval/ }));
+    await waitFor(() =>
+      expect(api.calls.some((c) => c.path === '/api/lending/disbursements/a1/resolve')).toBe(true),
+    );
+    expect(api.calls.find((c) => c.path === '/api/lending/disbursements/a1/resolve')!.body).toEqual(
+      { resolution: 'CONFIRM', reference: 'FT26335ABC12', note: 'On the statement of 1 December' },
+    );
+  });
+
+  it('show a reconciliation already sent as awaiting approval, not as a second one to send', async () => {
+    open([row({ pendingApprovalId: 'apr-9' })]);
+    const waiting = await screen.findByRole('link', { name: /Awaiting approval/ });
+    expect(waiting.getAttribute('href')).toBe('/approvals?id=apr-9');
+    expect(screen.queryByRole('button', { name: 'Reconcile' })).toBeNull();
   });
 
   it('keep the older wording for a payout never answered and not booked', async () => {

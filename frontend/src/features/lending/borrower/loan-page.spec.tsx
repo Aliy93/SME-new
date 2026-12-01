@@ -129,6 +129,9 @@ describe('the borrower’s loan page', () => {
       ),
     ).toBeTruthy();
     expect(screen.getByText(/you will owe nothing/)).toBeTruthy();
+    // Nothing is repaid until the bank confirms the money arrived.
+    expect(screen.getByText(/You can repay once the bank confirms it/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Repay this loan' })).toBeNull();
   });
 
   it('says nothing of the kind once the payout is confirmed', async () => {
@@ -136,6 +139,7 @@ describe('the borrower’s loan page', () => {
     renderApp(<BorrowerLoanPage id="loan-1" />);
     await screen.findByText(/6,316\.25 if you pay today/);
     expect(screen.queryByText(/checking with the bank/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Repay this loan' })).toBeTruthy();
   });
 
   it('waits on a wallet payment still open on the loan instead of offering a new one', async () => {

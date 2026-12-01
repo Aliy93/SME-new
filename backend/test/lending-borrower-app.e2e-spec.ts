@@ -86,8 +86,8 @@ beforeAll(async () => {
     penaltyRules: [],
     requiresScoring: false,
   });
-  expect(product.status, JSON.stringify(product.body.error)).toBe(202);
-  await approve(product.body.data.approvalId);
+  // Saved as a draft at once; its activation is what a checker approves.
+  expect(product.status, JSON.stringify(product.body.error)).toBe(201);
   const products = await admin.get<Array<{ id: string; code: string }>>('/api/v1/lending/products');
   productId = products.body.data.find((p) => p.code === code)!.id;
   const activate = await admin.post<{ approvalId: string }>(`/api/v1/lending/products/${productId}/status`, {

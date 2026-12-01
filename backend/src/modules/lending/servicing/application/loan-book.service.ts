@@ -131,6 +131,24 @@ export class LoanBook {
     return loan;
   }
 
+  /** The loan's payout is not confirmed by core banking and is being reconciled. */
+  payoutUnconfirmed(loanId: string): Promise<boolean> {
+    return this.loans.payoutUnconfirmed(loanId);
+  }
+
+  /**
+   * Refuses a repayment staff record while the loan's payout is being
+   * reconciled: the reconciliation says first whether the money arrived.
+   */
+  async assertPayoutSettled(loanId: string): Promise<void> {
+    if (await this.payoutUnconfirmed(loanId)) {
+      throw new ApiError(
+        409,
+        'Core banking has not confirmed this loan’s payout. Reconcile it on the Disbursements page before recording a repayment.',
+      );
+    }
+  }
+
   /** Several loans in a few reads (any order); ids with no loan are left out. */
   findMany(loanIds: readonly string[]): Promise<LoanRecord[]> {
     return loanIds.length ? this.loans.findMany(loanIds) : Promise.resolve([]);

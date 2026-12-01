@@ -20,6 +20,8 @@ import { Disbursements } from './disbursements.service.js';
 
 export const RESOLVE_DISBURSEMENT_ACTION = 'lending.disbursements.resolve';
 export const REVERSE_PAYOUT_ACTION = 'lending.disbursements.reverse';
+/** What a resolution request is about: the attempt (one request per attempt at a time). */
+export const DISBURSEMENT_RESOURCE = 'DisbursementAttempt';
 
 interface ResolvePayload {
   attemptId: string;
@@ -55,7 +57,7 @@ export class OriginationApprovalHandlers implements OnModuleInit {
   onModuleInit(): void {
     const handler: ApprovalHandler<ResolvePayload> = {
       action: RESOLVE_DISBURSEMENT_ACTION,
-      resourceType: 'DisbursementAttempt',
+      resourceType: DISBURSEMENT_RESOURCE,
       checkerPermissions: lendingCheckers('disbursements'),
       mandatory: true,
       scope: async (p) => {
@@ -124,7 +126,10 @@ export class OriginationApprovalHandlers implements OnModuleInit {
               'Decision',
               text(confirm ? 'The money reached the borrower' : 'The money did not reach the borrower'),
             ),
-            oneOff('Core banking reference', text(p.reference ?? attempt?.cbsReference, { mono: true })),
+            // A reversal has no transfer to prove, so no reference.
+            ...(confirm
+              ? [oneOff('Core banking reference', text(p.reference ?? attempt?.cbsReference, { mono: true }))]
+              : []),
             ...(attempt
               ? [
                   oneOff('Amount', text(formatMoney(attempt.amount, currency))),

@@ -79,7 +79,11 @@ export function ProductDetailPage({ id }: Readonly<{ id: string }>) {
                 }}
                 title={next === 'ACTIVE' ? t('status.activateTitle') : t('status.deactivateTitle')}
                 description={
-                  next === 'ACTIVE' ? t('status.activateHelp') : t('status.deactivateHelp')
+                  next === 'INACTIVE'
+                    ? t('status.deactivateHelp')
+                    : p.status === 'DRAFT'
+                      ? t('status.launchHelp')
+                      : t('status.activateHelp')
                 }
                 needsApproval
                 successMessage={t('status.done')}
@@ -151,6 +155,8 @@ function Tiers({ product, editable }: Readonly<{ product: Product; editable: boo
   const replace = useReplaceProductTiers();
   const [draft, setDraft] = useState<Tier[] | null>(null);
   const [reason, setReason] = useState('');
+  // A draft product's tiers are saved at once; a live product's wait for a checker.
+  const isDraft = product.status === 'DRAFT';
   const rows = draft ?? product.tiers;
   const set = (i: number, patch: Partial<Tier>) =>
     setDraft(rows.map((row, j) => (j === i ? { ...row, ...patch } : row)));
@@ -223,17 +229,19 @@ function Tiers({ product, editable }: Readonly<{ product: Product; editable: boo
             <Plus aria-hidden />
             {t('tiers.add')}
           </Button>
-          <div className="space-y-1">
-            <Label htmlFor="tiers-reason" className="text-xs">
-              {ta('reasonLabel')}
-            </Label>
-            <Input
-              id="tiers-reason"
-              value={reason}
-              maxLength={1000}
-              onChange={(e) => setReason(e.target.value)}
-            />
-          </div>
+          {isDraft ? null : (
+            <div className="space-y-1">
+              <Label htmlFor="tiers-reason" className="text-xs">
+                {ta('reasonLabel')}
+              </Label>
+              <Input
+                id="tiers-reason"
+                value={reason}
+                maxLength={1000}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </div>
+          )}
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setDraft(null)}>
               {t('tiers.cancel')}
@@ -242,7 +250,11 @@ function Tiers({ product, editable }: Readonly<{ product: Product; editable: boo
               loading={replace.isPending}
               onClick={async () => {
                 try {
-                  const result = await replace.mutateAsync({ id: product.id, tiers: rows, reason });
+                  const result = await replace.mutateAsync({
+                    id: product.id,
+                    tiers: rows,
+                    reason: isDraft ? undefined : reason,
+                  });
                   feedback(result.data, t('tiers.saved'));
                   setDraft(null);
                 } catch (error) {
@@ -250,7 +262,7 @@ function Tiers({ product, editable }: Readonly<{ product: Product; editable: boo
                 }
               }}
             >
-              {t('tiers.save')}
+              {isDraft ? t('tiers.saveDraft') : t('tiers.save')}
             </Button>
           </div>
         </div>

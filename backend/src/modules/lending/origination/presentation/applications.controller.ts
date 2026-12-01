@@ -16,6 +16,7 @@ import type { ApiResult } from '#core/presentation/http/api-response.js';
 import type { ApiDto } from '#core/presentation/openapi/api-schema.js';
 import { ApiZodBody, zod } from '#core/presentation/pipes/zod-validation.pipe.js';
 import { RequirePermissions } from '#modules/authorization/presentation/authorization.decorators.js';
+import { ApprovalUseCases } from '#modules/approvals/application/approval.use-cases.js';
 import { ApprovalTicketDto } from '#modules/approvals/presentation/approvals.controller.js';
 import { lp } from '#modules/lending/domain/access/lending-permissions.js';
 import { parseDocumentSnapshot } from '#modules/lending/domain/document-requirements.js';
@@ -33,7 +34,11 @@ import { binaryFile, LendingFileDto, type LendingFile } from '#modules/lending/k
 import { LendingId, reason, reference } from '#modules/lending/kernel/presentation/lending-dto.js';
 import { ApplicationsUseCases } from '../application/applications.use-cases.js';
 import { Disbursements } from '../application/disbursements.service.js';
-import { RESOLVE_DISBURSEMENT_ACTION, REVERSE_PAYOUT_ACTION } from '../application/origination-approval.handlers.js';
+import {
+  DISBURSEMENT_RESOURCE,
+  RESOLVE_DISBURSEMENT_ACTION,
+  REVERSE_PAYOUT_ACTION,
+} from '../application/origination-approval.handlers.js';
 import {
   ApplicationDetailDto,
   ApplicationListItemDto,
@@ -111,6 +116,7 @@ export class ApplicationsController extends BaseController {
     private readonly settings: LendingSettings,
     @Inject(BORROWER_FILES) private readonly files: BorrowerFiles,
     @Inject(APPROVAL_GATE) private readonly approvals: ApprovalGate,
+    private readonly approvalRequests: ApprovalUseCases,
   ) {
     super();
   }
@@ -261,6 +267,11 @@ export class ApplicationsController extends BaseController {
     @Query(zod(DisbursementQuery)) query: z.infer<typeof DisbursementQuery>,
   ): Promise<ApiResult<Array<ApiDto<typeof DisbursementRowDto>>>> {
     const { rows, total } = await this.disbursements.list(principal, query.status, query.page, query.pageSize);
+    // A decision already waiting for a checker: the row says so instead of offering a second one.
+    const pending = await this.approvalRequests.pendingOf(
+      DISBURSEMENT_RESOURCE,
+      rows.filter((r) => ['UNKNOWN', 'SENT', 'UNCONFIRMED'].includes(r.status)).map((r) => r.id),
+    );
     return this.paginated(createPage(rows, total, query), (r) => ({
       id: r.id,
       attemptNo: r.attemptNo,
@@ -272,6 +283,7 @@ export class ApplicationsController extends BaseController {
       errorMessage: r.errorMessage,
       createdAt: r.createdAt.toISOString(),
       completedAt: r.completedAt?.toISOString() ?? null,
+      pendingApprovalId: pending.get(r.id) ?? null,
       loan: {
         id: r.loan.id,
         loanNumber: r.loan.loanNumber,
@@ -327,7 +339,14 @@ export class ApplicationsController extends BaseController {
     const outcome = await this.approvals.submit({
       action: RESOLVE_DISBURSEMENT_ACTION,
       principal,
-      payload: { attemptId: id, ...body, booked },
+      // Only money that arrived has a reference to prove it; a reversal carries none.
+      payload: {
+        attemptId: id,
+        resolution: body.resolution,
+        ...(body.resolution === 'CONFIRM' && body.reference ? { reference: body.reference } : {}),
+        note: body.note,
+        booked,
+      },
       comment,
       execute: () => Promise.reject(new Error('Resolutions always need approval.')),
     });

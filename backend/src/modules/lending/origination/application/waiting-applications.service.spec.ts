@@ -107,6 +107,7 @@ function setup(options: {
   };
   const product = { id: 'prod-1', providerId: 'prov-1', definition: () => def };
   const notifier = { notify: vi.fn(() => Promise.resolve('SENT')) };
+  const staffAlerts = { send: vi.fn(() => Promise.resolve(1)) };
   const origination = {
     termsFor: vi.fn((_p: unknown, principal: number) => Promise.resolve(termsFor(def, principal))),
     createFromApplication: vi.fn(options.createLoan ?? (() => Promise.resolve({ loan: { id: 'loan-1' } }))),
@@ -136,6 +137,7 @@ function setup(options: {
     { active: () => Promise.resolve(options.activeTerms ?? null) } as never,
     { acquire: () => Promise.resolve() },
     notifier as never,
+    staffAlerts,
     { run: (fn: () => Promise<unknown>) => fn() } as never,
     { subscribe: () => () => undefined } as never,
     eligibility as never,
@@ -150,7 +152,7 @@ function setup(options: {
     } as never,
     audit as never,
   );
-  return { service, application, applications, notifier, origination, disbursements, banking, eligibility, audit };
+  return { service, application, applications, notifier, staffAlerts, origination, disbursements, banking, eligibility, audit };
 }
 
 describe('an application waiting for documents', () => {
@@ -177,11 +179,20 @@ describe('an application waiting for documents', () => {
   });
 
   it('goes to a loan officer, and says so, when the product is reviewed', async () => {
-    const { service, application, origination, notifier } = setup({ requiresReview: true });
+    const { service, application, origination, notifier, staffAlerts } = setup({ requiresReview: true });
     expect(await service.moveOn(application, NOW)).toBe('SUBMITTED');
     expect(origination.createFromApplication).not.toHaveBeenCalled();
     expect(notifier.notify).toHaveBeenCalledWith(
       expect.objectContaining({ template: 'APPLICATION_IN_REVIEW', vars: { applicationNo: 'AP-000001' } }),
+    );
+    // The loan officers are e-mailed that it waits for them.
+    expect(staffAlerts.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        template: 'APPLICATION_TO_REVIEW',
+        vars: expect.objectContaining({ applicationNo: 'AP-000001' }),
+        about: expect.objectContaining({ entity: 'LoanApplication', entityId: 'app-1' }),
+        link: '/admin/applications/app-1',
+      }),
     );
   });
 

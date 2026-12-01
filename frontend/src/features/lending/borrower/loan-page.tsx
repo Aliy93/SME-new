@@ -116,8 +116,10 @@ function LoanView({ detail, updatedAt }: Readonly<{ detail: Detail; updatedAt: n
   // Every figure below is worked out by the server (overdue principal, charges and credit included).
   const next = loan.nextInstallment;
   const active = loan.status === 'ACTIVE';
+  // Nothing is repaid while the bank checks the money arrived (the server refuses it too).
   const canPay =
     active &&
+    !loan.payoutUnconfirmed &&
     loan.outstanding.total > 0 &&
     (wallet.phase === 'idle' || wallet.phase === 'completed');
 

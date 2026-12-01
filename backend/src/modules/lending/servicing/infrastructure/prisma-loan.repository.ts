@@ -223,6 +223,14 @@ export class PrismaLoanRepository implements LoanRepository {
     return rows.map((r) => r.id);
   }
 
+  async payoutUnconfirmed(loanId: string): Promise<boolean> {
+    const attempt = await this.db.disbursementAttempt.findFirst({
+      where: { loanId, status: 'UNCONFIRMED' },
+      select: { id: true },
+    });
+    return attempt !== null;
+  }
+
   refreshNplFlags(borrowerId?: string): Promise<number> {
     const filter = borrowerId ? 'WHERE b.[id] = @P1 AND' : 'WHERE';
     const sql = `

@@ -35,6 +35,34 @@ async function approve(approvalId: string) {
 }
 
 const code = unique('P').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
+
+/** What the product designer sends (a product read also carries figures and bookkeeping). */
+const PRODUCT_FIELDS = [
+  'providerId',
+  'code',
+  'name',
+  'description',
+  'minAmount',
+  'maxAmount',
+  'durationDays',
+  'installmentCount',
+  'serviceFeeType',
+  'serviceFeeValue',
+  'interestType',
+  'interestValue',
+  'interestBasis',
+  'accrueInterestAfterMaturity',
+  'penaltyRules',
+  'allowConcurrentLoans',
+  'requiresReview',
+  'requiresScoring',
+  'documentTypeIds',
+  'eligibilityFilter',
+  'eligibilityListId',
+  'cycleConfig',
+] as const;
+const pick = (from: Record<string, unknown>, keys: readonly string[]) =>
+  Object.fromEntries(keys.filter((k) => k in from).map((k) => [k, from[k]]));
 let providerId = '';
 
 describe('lending permissions', () => {
@@ -102,6 +130,50 @@ describe('a provider, under maker–checker', () => {
   });
 });
 
+describe('a provider created with its initial capital', () => {
+  const fundedCode = unique('F').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
+  const reference = unique('INIT').replace(/[^\w.-]/g, '');
+
+  it('asks for the bank reference with an initial capital', async () => {
+    const reply = await admin.post('/api/v1/lending/providers', {
+      code: fundedCode,
+      name: `E2E Funded ${fundedCode}`,
+      initialCapital: '120000.00',
+    });
+    expect(reply.status).toBe(400);
+    expect(JSON.stringify(reply.body.error)).toContain('capitalReference');
+  });
+
+  it('shows the checker the capital, and posts it with the provider once approved', async () => {
+    const reply = await admin.post<Ticket>('/api/v1/lending/providers', {
+      code: fundedCode,
+      name: `E2E Funded ${fundedCode}`,
+      initialCapital: '120000.00',
+      capitalReference: reference,
+    });
+    expect(reply.status, JSON.stringify(reply.body.error)).toBe(202);
+    const detail = await approver.get<{
+      presentation: { sentence: string; rows: Array<{ label: string }> } | null;
+    }>(`/api/v1/approvals/${reply.body.data.approvalId}`);
+    expect(detail.body.data.presentation?.sentence).toMatch(/initial capital/);
+    expect(detail.body.data.presentation?.rows.map((r) => r.label)).toEqual(
+      expect.arrayContaining(['Initial capital', 'Capital transfer reference']),
+    );
+
+    await approve(reply.body.data.approvalId);
+    const list = await admin.get<Array<{ id: string; code: string }>>('/api/v1/lending/providers');
+    const funded = list.body.data.find((p) => p.code === fundedCode)!;
+    const overview = await admin.get<{ funds: { cash: number; available: number } }>(
+      `/api/v1/lending/accounting/overview?providerId=${funded.id}`,
+    );
+    expect(overview.body.data.funds).toMatchObject({ cash: 12_000_000, available: 12_000_000 });
+    const journals = await admin.get<Array<{ type: string; total: number }>>(
+      `/api/v1/lending/accounting/journals?providerId=${funded.id}`,
+    );
+    expect(journals.body.data).toEqual([expect.objectContaining({ type: 'CAPITAL', total: 12_000_000 })]);
+  });
+});
+
 describe('capital and the books', () => {
   it('posts an approved capital injection and keeps the ledger balanced', async () => {
     const reference = unique('CAP').replace(/[^\w.-]/g, '');
@@ -155,8 +227,8 @@ describe('products', () => {
   let productId = '';
   const productCode = unique('PR').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
 
-  it('creates an approved product as a draft', async () => {
-    const reply = await admin.post<Ticket>('/api/v1/lending/products', {
+  it('saves a new product as a draft at once, without a checker', async () => {
+    const reply = await admin.post<string>('/api/v1/lending/products', {
       providerId,
       code: productCode,
       name: `Working capital ${productCode}`,
@@ -174,15 +246,35 @@ describe('products', () => {
       penaltyRules: [{ fromDay: 1, toDay: null, type: 'FIXED', value: '5', frequency: 'DAILY' }],
       requiresScoring: false,
     });
-    expect(reply.status, JSON.stringify(reply.body.error)).toBe(202);
-    await approve(reply.body.data.approvalId);
+    expect(reply.status, JSON.stringify(reply.body.error)).toBe(201);
 
     const list = await admin.get<Array<{ id: string; code: string; status: string }>>(
       '/api/v1/lending/products',
     );
     const product = list.body.data.find((p) => p.code === productCode);
     expect(product?.status).toBe('DRAFT');
+    expect(product?.id).toBe(reply.body.data);
     productId = product!.id;
+  });
+
+  it('changes a draft and its tiers at once', async () => {
+    const current = await admin.get<Record<string, unknown>>(`/api/v1/lending/products/${productId}`);
+    const reply = await admin.patch<string>(`/api/v1/lending/products/${productId}`, {
+      ...pick(current.body.data, PRODUCT_FIELDS),
+      description: 'Short-term working capital, revised.',
+      version: current.body.data.version,
+    });
+    expect(reply.status, JSON.stringify(reply.body.error)).toBe(200);
+    expect(reply.body.data).toBe(productId);
+    const tiers = await admin.put<string>(`/api/v1/lending/products/${productId}/tiers`, {
+      tiers: [{ minScore: 0, maxScore: 100, maxAmount: '50000' }],
+    });
+    expect(tiers.status, JSON.stringify(tiers.body.error)).toBe(200);
+    const after = await admin.get<{ description: string; tiers: unknown[]; status: string }>(
+      `/api/v1/lending/products/${productId}`,
+    );
+    expect(after.body.data).toMatchObject({ description: 'Short-term working capital, revised.', status: 'DRAFT' });
+    expect(after.body.data.tiers).toHaveLength(1);
   });
 
   it('refuses tiers above the product maximum when requested', async () => {
@@ -192,11 +284,23 @@ describe('products', () => {
     expect(reply.status).toBe(400);
   });
 
-  it('activates an approved product and quotes it with the loan engine', async () => {
+  it('activates a draft only once a checker has reviewed the whole product, and quotes it', async () => {
     const reply = await admin.post<Ticket>(`/api/v1/lending/products/${productId}/status`, {
       status: 'ACTIVE',
     });
     expect(reply.status).toBe(202);
+    const detail = await approver.get<{
+      presentation: { impact: string[]; rows: Array<{ label: string }> } | null;
+    }>(`/api/v1/approvals/${reply.body.data.approvalId}`);
+    expect(detail.body.data.presentation?.rows.length).toBeGreaterThan(5);
+    expect(detail.body.data.presentation?.impact.join(' ')).toMatch(/set up as a draft without a checker/);
+
+    // What the checker sees is what goes live: the draft is frozen while it waits.
+    const frozen = await admin.put(`/api/v1/lending/products/${productId}/tiers`, {
+      tiers: [{ minScore: 0, maxScore: 100, maxAmount: '40000' }],
+    });
+    expect(frozen.status).toBe(409);
+
     await approve(reply.body.data.approvalId);
     const product = await admin.get<{ status: string; version: number }>(
       `/api/v1/lending/products/${productId}`,
@@ -210,6 +314,14 @@ describe('products', () => {
     expect(quote.status).toBe(200);
     // Money in minor units, like every other response: ETB 10,000 is 1,000,000.
     expect(quote.body.data).toMatchObject({ principal: 1_000_000, fee: 20_000, interest: 30_000 });
+  });
+
+  it('sends a change to a live product to a checker again', async () => {
+    const reply = await admin.put<Ticket>(`/api/v1/lending/products/${productId}/tiers`, {
+      tiers: [{ minScore: 0, maxScore: 100, maxAmount: '45000' }],
+    });
+    expect(reply.status).toBe(202);
+    expect(reply.body.data.approvalId).toBeTruthy();
   });
 });
 

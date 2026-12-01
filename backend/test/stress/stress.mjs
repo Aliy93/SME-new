@@ -388,7 +388,8 @@ async function main() {
     return id;
   }
   async function newProduct(providerId, code, allowConcurrentLoans) {
-    await makeAndCheck(
+    // Saved as a draft at once; its activation (below) is what a checker approves.
+    const draft = await admin.post(
       'staff.product',
       '/api/v1/lending/products',
       {
@@ -412,8 +413,9 @@ async function main() {
         allowConcurrentLoans,
         documentTypeIds: [],
       },
-      `product ${code}`,
     );
+    if (draft.status !== 201)
+      throw new Error(`product ${code}: ${draft.status} ${JSON.stringify(draft.error ?? draft.failure)}`);
     const list = await admin.get('staff.products', '/api/v1/lending/products');
     const id = list.data?.find?.((p) => p.code === code)?.id;
     if (!id) throw new Error(`Product ${code} is not listed after approval.`);

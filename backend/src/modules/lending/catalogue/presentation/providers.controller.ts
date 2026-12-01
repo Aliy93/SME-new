@@ -22,8 +22,8 @@ import { CATALOGUE_ACTIONS } from '../application/catalogue-approval.handlers.js
 import { ProvidersUseCases } from '../application/providers.use-cases.js';
 import {
   ProviderDetailDto,
+  ProviderCreateSchema,
   ProviderListItemDto,
-  ProviderSchema,
   ProviderUpdateSchema,
   TermsSchema,
 } from './catalogue.dto.js';
@@ -81,13 +81,13 @@ export class ProvidersController extends BaseController {
   @Post()
   @HttpCode(202)
   @RequirePermissions(lp('providers', 'create'))
-  @ApiOperation({ summary: 'Request a new provider (created once approved)' })
-  @ApiZodBody(ProviderSchema)
+  @ApiOperation({ summary: 'Request a new provider, with its initial capital if given (created once approved)' })
+  @ApiZodBody(ProviderCreateSchema)
   @ApiChangeReason()
   @ApiEnvelope(202, 'Submitted for approval', ApprovalTicketDto)
   async create(
     @CurrentPrincipal() principal: Principal,
-    @Body(zod(ProviderSchema)) body: z.infer<typeof ProviderSchema>,
+    @Body(zod(ProviderCreateSchema)) body: z.infer<typeof ProviderCreateSchema>,
     @ChangeReason() comment: string | null,
   ): Promise<ApiResult<string | ApprovalTicket>> {
     const outcome = await this.approvals.submit({

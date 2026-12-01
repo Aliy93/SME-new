@@ -27,6 +27,28 @@ export const useUpdateSmsTemplate = () =>
     body,
   }));
 
+/** E-mails to lending staff about work waiting for them: templates and the delivery log. */
+export const useStaffEmailSummary = (enabled = true) =>
+  useLendingData<'GET /lending/notifications/email/summary'>(
+    '/notifications/email/summary',
+    undefined,
+    { enabled },
+  );
+export const useStaffEmailTemplates = () =>
+  useLendingData<'GET /lending/notifications/email/templates'>('/notifications/email/templates');
+export const useStaffEmailLogs = (query: LendingQuery) =>
+  useLendingPage<'GET /lending/notifications/email/logs'>('/notifications/email/logs', query);
+
+export const useUpdateStaffEmailTemplate = () =>
+  useLendingAction<
+    'PATCH /lending/notifications/email/templates/{code}',
+    { code: string; subject?: string; body?: string; active?: boolean }
+  >(({ code, ...body }) => ({
+    path: `/notifications/email/templates/${encodeURIComponent(code)}`,
+    method: 'PATCH',
+    body,
+  }));
+
 export interface CampaignDraft {
   name: string;
   purpose: 'NOTICE' | 'OFFER';

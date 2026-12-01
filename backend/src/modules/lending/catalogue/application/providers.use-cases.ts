@@ -6,6 +6,7 @@ import {
 import type { Principal } from '#core/application/security/principal.js';
 import { ConcurrencyError } from '#core/domain/errors/app-error.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
+import type { Cents } from '#modules/lending/domain/money.js';
 import type { LendingActor } from '#modules/lending/kernel/application/actor.js';
 import { LendingAuditTrail } from '#modules/lending/kernel/application/lending-audit-trail.js';
 import {
@@ -14,6 +15,7 @@ import {
   providerScopeOf,
   unitsOf,
 } from '#modules/lending/kernel/application/staff-scope.js';
+import { AccountingUseCases } from '#modules/lending/ledger/application/accounting.use-cases.js';
 import { LedgerPosting } from '#modules/lending/ledger/application/ledger-posting.service.js';
 import type { FundPosition } from '#modules/lending/ledger/domain/journal.js';
 import {
@@ -57,6 +59,7 @@ export class ProvidersUseCases {
     @Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManager,
     private readonly ledger: LedgerPosting,
     private readonly audit: LendingAuditTrail,
+    private readonly accounting: AccountingUseCases,
   ) {}
 
   async list(principal: Principal): Promise<ProviderListItem[]> {
@@ -106,6 +109,34 @@ export class ProvidersUseCases {
       }
       const saved = await this.providers.save(provider);
       await this.ledger.provisionChart(saved.id);
+      return saved;
+    });
+  }
+
+  /**
+   * A new provider with its chart of accounts and, when given, the capital it
+   * starts with: one transaction, so the provider never exists without the
+   * capital that was approved with it.
+   */
+  createFunded(
+    input: ProviderDetails,
+    capital: { amount: Cents; reference: string } | null,
+    actor: LendingActor,
+  ): Promise<LoanProvider> {
+    return this.tx.run(async () => {
+      const saved = await this.create(input, actor);
+      if (capital) {
+        await this.accounting.postCapital(
+          {
+            providerId: saved.id,
+            amount: capital.amount,
+            direction: 'INJECT',
+            reference: capital.reference,
+            note: 'Initial capital',
+          },
+          actor,
+        );
+      }
       return saved;
     });
   }

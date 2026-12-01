@@ -27,9 +27,17 @@ export interface ActionField {
   /** Shortest accepted text (a reason of five characters, a reference of three). */
   minLength?: number;
   maxLength?: number;
+  /**
+   * Shown (and checked, and sent) only while another field has this value;
+   * otherwise it is hidden and sent empty.
+   */
+  showWhen?: { field: string; equals: string };
 }
 
 type Values = Record<string, string>;
+
+const isShown = (field: ActionField, values: Values) =>
+  !field.showWhen || values[field.showWhen.field] === field.showWhen.equals;
 
 /**
  * A small form in a dialog for one action on a record — record a repayment,
@@ -97,11 +105,18 @@ export function ActionDialog({
 
   const schema = useMemo(() => {
     const shape: Record<string, z.ZodType<string>> = {};
+    const conditional: ActionField[] = [];
     for (const field of fields) {
       let rule = z
         .string()
         .trim()
         .max(field.maxLength ?? 1000, t('tooLong'));
+      if (field.showWhen) {
+        // Checked below, only while it is shown.
+        conditional.push(field);
+        shape[field.name] = rule;
+        continue;
+      }
       if (field.required)
         rule = rule.min(
           field.minLength ?? 1,
@@ -115,7 +130,19 @@ export function ActionDialog({
             )
           : rule;
     }
-    return z.object(shape);
+    return z.object(shape).superRefine((values: Values, ctx) => {
+      for (const field of conditional) {
+        if (!field.required || !isShown(field, values)) continue;
+        const min = field.minLength ?? 1;
+        if ((values[field.name] ?? '').trim().length < min) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [field.name],
+            message: field.minLength ? t('tooShort', { min }) : t('required'),
+          });
+        }
+      }
+    });
   }, [fields, t]);
 
   const defaults = useMemo(
@@ -126,6 +153,15 @@ export function ActionDialog({
     resolver: zodResolver(schema) as unknown as Resolver<Values>,
     defaultValues: defaults,
   });
+  // Only the fields others depend on are watched, so typing elsewhere does not re-render.
+  const controlling = useMemo(
+    () => [...new Set(fields.flatMap((f) => (f.showWhen ? [f.showWhen.field] : [])))],
+    [fields],
+  );
+  const watchedValues = form.watch(controlling);
+  const watched: Values = Object.fromEntries(
+    controlling.map((name, i) => [name, watchedValues[i] ?? '']),
+  );
 
   const setOpen = (next: boolean) => {
     if (next) form.reset(defaults);
@@ -153,7 +189,11 @@ export function ActionDialog({
             form={form}
             errorMessage={t('failed')}
             onSubmit={async (values) => {
-              const result = await onSubmit(values);
+              // A hidden field is sent empty, whatever was typed before it was hidden.
+              const sent = Object.fromEntries(
+                fields.map((f) => [f.name, isShown(f, values) ? (values[f.name] ?? '') : '']),
+              );
+              const result = await onSubmit({ ...values, ...sent });
               const outcome = feedback(
                 result.data,
                 result.status === 202 ? successMessage : (result.message ?? successMessage),
@@ -165,6 +205,7 @@ export function ActionDialog({
             {warning ? <Alert tone="warning">{warning}</Alert> : null}
             {needsApproval ? <Alert tone="info">{ta('requiresApproval')}</Alert> : null}
             {fields.map((field) => {
+              if (!isShown(field, watched)) return null;
               const common = {
                 name: field.name,
                 label: field.label,
