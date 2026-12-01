@@ -494,9 +494,11 @@
       "previewLoading": "ፋይሉ እየተጫነ ነው…",
       "previewFailed": "ፋይሉን ማሳየት አልተቻለም።",
       "previewRetry": "እንደገና ይሞክሩ",
-      "previewPdf": "ፒዲኤፍ እዚህ አይታይም፤ ለመክፈት ያውርዱት።",
       "previewActualSize": "በትክክለኛ መጠን አሳይ",
-      "previewFit": "ከገጹ ጋር አስማማ"
+      "previewFit": "ከገጹ ጋር አስማማ",
+      "pdfPage": "{name}፣ ገጽ {page} ከ{total}",
+      "pdfMorePages": "ከ{total} ገጾች የመጀመሪያዎቹ {shown} ይታያሉ፤ ቀሪዎቹን ለማየት ፋይሉን ያውርዱ።",
+      "pdfFailed": "ይህን ፒዲኤፍ ማሳየት አልተቻለም (የተበላሸ ወይም በይለፍ ቃል የተጠበቀ ሊሆን ይችላል)፤ ለመክፈት ያውርዱት።"
     },
     "providers": {
       "title": "አበዳሪዎች",

@@ -1,24 +1,26 @@
 'use client';
 
-import { FileText, ImageOff, RefreshCw } from 'lucide-react';
+import { ImageOff, RefreshCw } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
-import { fileObjectUrl } from '@/infrastructure/api/download';
+import { fileBytes, fileObjectUrl } from '@/infrastructure/api/download';
 import { describeError } from '@/shared/errors/error-messages';
 import { cn } from '@/shared/lib/cn';
 import { Button } from '@/shared/ui/button';
 import { Skeleton } from '@/shared/ui/feedback';
 import { lendingDownloadPath } from '../../hooks/lending-api';
+import { PdfPages } from './pdf-pages';
 
 /**
- * What the page may show of an uploaded file: photos only. Uploads are PNG,
- * JPEG or PDF, their type read from the file's own bytes when stored; a PDF
- * downloads instead (showing one in the page would need the browser's PDF
- * viewer, which the console's security policy keeps out).
+ * What the page shows of an uploaded file. Uploads are PNG, JPEG or PDF, their
+ * type read from the file's own bytes when stored: a photo is shown as an
+ * image, a PDF's pages are drawn by pdf.js (the browser's own PDF viewer is
+ * kept out by the console's security policy).
  */
-const SHOWN = new Set(['image/png', 'image/jpeg']);
+const PHOTOS = new Set(['image/png', 'image/jpeg']);
+const PDF = 'application/pdf';
 
-type Loaded = { url: string } | { error: string } | null;
+type Loaded = { url: string } | { pdf: Uint8Array } | { error: string } | null;
 
 /**
  * The document as the borrower sent it, so a reviewer can read it without
@@ -32,7 +34,8 @@ export function DocumentPreview({
 }: Readonly<{ documentId: string; mimeType: string | null; fileName: string }>) {
   const t = useTranslations('lending.documents');
   const te = useTranslations('errors');
-  const shown = mimeType !== null && SHOWN.has(mimeType);
+  const photo = mimeType !== null && PHOTOS.has(mimeType);
+  const shown = photo || mimeType === PDF;
   const [loaded, setLoaded] = useState<Loaded>(null);
   const [attempt, setAttempt] = useState(0);
   const [actualSize, setActualSize] = useState(false);
@@ -42,14 +45,16 @@ export function DocumentPreview({
     const controller = new AbortController();
     let url: string | null = null;
     setLoaded(null);
-    fileObjectUrl(
-      lendingDownloadPath(`/documents/${encodeURIComponent(documentId)}/file`),
-      mimeType,
-      controller.signal,
-    )
-      .then((objectUrl) => {
-        url = objectUrl;
-        setLoaded({ url: objectUrl });
+    const path = lendingDownloadPath(`/documents/${encodeURIComponent(documentId)}/file`);
+    const load: Promise<Exclude<Loaded, null>> = photo
+      ? fileObjectUrl(path, mimeType, controller.signal).then((objectUrl) => {
+          url = objectUrl;
+          return { url: objectUrl };
+        })
+      : fileBytes(path, controller.signal).then((pdf) => ({ pdf }));
+    load
+      .then((result) => {
+        if (!controller.signal.aborted) setLoaded(result);
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setLoaded({ error: describeError(error, te).message });
@@ -58,16 +63,9 @@ export function DocumentPreview({
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [documentId, mimeType, shown, attempt, te]);
+  }, [documentId, mimeType, photo, shown, attempt, te]);
 
-  if (!shown) {
-    return (
-      <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <FileText className="size-4 shrink-0" aria-hidden />
-        {t('previewPdf')}
-      </p>
-    );
-  }
+  if (!shown) return null;
   if (loaded === null) {
     return <Skeleton className="h-72 w-full" aria-label={t('previewLoading')} />;
   }
@@ -85,6 +83,7 @@ export function DocumentPreview({
       </div>
     );
   }
+  if ('pdf' in loaded) return <PdfPages data={loaded.pdf} fileName={fileName} />;
   return (
     <div
       className={cn(

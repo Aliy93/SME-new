@@ -494,9 +494,11 @@
       "previewLoading": "Loading the file…",
       "previewFailed": "The file could not be shown.",
       "previewRetry": "Try again",
-      "previewPdf": "A PDF is not shown here: download it to open it.",
       "previewActualSize": "Show at actual size",
-      "previewFit": "Fit to the page"
+      "previewFit": "Fit to the page",
+      "pdfPage": "{name}, page {page} of {total}",
+      "pdfMorePages": "Showing the first {shown} of {total} pages: download the file for the rest.",
+      "pdfFailed": "This PDF could not be shown (it may be damaged or password-protected): download it to open it."
     },
     "providers": {
       "title": "Providers",

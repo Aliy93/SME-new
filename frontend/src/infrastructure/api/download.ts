@@ -66,7 +66,15 @@ export async function fileObjectUrl(
   type: string,
   signal?: AbortSignal,
 ): Promise<string> {
+  return URL.createObjectURL(new Blob([await fileBytes(path, signal)], { type }));
+}
+
+/** A file from a BFF endpoint as bytes, for a viewer that draws it itself (a PDF). */
+export async function fileBytes(
+  path: string,
+  signal?: AbortSignal,
+): Promise<Uint8Array<ArrayBuffer>> {
   const res = await fetch(path, fileRequest(signal));
   if (!res.ok) throw await failure(res, 'The file could not be loaded.');
-  return URL.createObjectURL(new Blob([await res.arrayBuffer()], { type }));
+  return new Uint8Array(await res.arrayBuffer());
 }
