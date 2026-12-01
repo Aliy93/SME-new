@@ -25,6 +25,52 @@ export type UploadKind = keyof typeof UPLOAD_KINDS;
 const startsWith = (bytes: Uint8Array, prefix: readonly number[], offset = 0): boolean =>
   bytes.length >= offset + prefix.length && prefix.every((b, i) => bytes[offset + i] === b);
 
+/**
+ * A picture's width and height as its header states them, read without
+ * decoding it: a few bytes are enough to refuse a "picture bomb" (a small file
+ * that unpacks into billions of pixels) before anyone's browser opens it.
+ * PNG and JPEG; null when the header cannot be read (the file is damaged, or
+ * is not one of the two).
+ */
+export function imageSize(bytes: Uint8Array): { width: number; height: number } | null {
+  const u16 = (at: number) => (bytes[at]! << 8) | bytes[at + 1]!;
+  const u32 = (at: number) => ((bytes[at]! << 24) | (bytes[at + 1]! << 16) | (bytes[at + 2]! << 8) | bytes[at + 3]!) >>> 0;
+  if (sniffUpload(bytes) === 'png') {
+    // The signature, then the IHDR chunk, always first: length, "IHDR", width, height.
+    if (bytes.length < 24 || !startsWith(bytes, [0x49, 0x48, 0x44, 0x52], 12)) return null;
+    return { width: u32(16), height: u32(20) };
+  }
+  if (sniffUpload(bytes) === 'jpeg') {
+    // Walk the segments after SOI to the frame header (SOF), which holds the size.
+    let at = 2;
+    while (at + 4 <= bytes.length) {
+      if (bytes[at] !== 0xff) {
+        at += 1; // stray bytes between segments, which decoders skip too
+        continue;
+      }
+      const marker = bytes[at + 1]!;
+      if (marker === 0xff || marker === 0x00) {
+        at += 1;
+        continue;
+      }
+      at += 2;
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue; // markers without a length
+      if (marker === 0xd9 || marker === 0xda) return null; // end, or image data, before any frame header
+      if (at + 2 > bytes.length) return null;
+      const length = u16(at);
+      if (length < 2) return null;
+      const frame = marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+      if (frame) {
+        // Length, precision, then height and width.
+        return at + 7 <= bytes.length ? { width: u16(at + 5), height: u16(at + 3) } : null;
+      }
+      at += length;
+    }
+    return null;
+  }
+  return null;
+}
+
 /** What a file is, read from its first bytes; null when it is none of UPLOAD_KINDS. */
 export function sniffUpload(bytes: Uint8Array): UploadKind | null {
   if (startsWith(bytes, [0x25, 0x50, 0x44, 0x46, 0x2d])) return 'pdf'; // %PDF-

@@ -5,6 +5,7 @@ import { MAX_DOCUMENT_BYTES } from '#modules/lending/domain/document-files.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
 import {
   isBase64,
+  MAX_OPEN_UPLOADS,
   partSize,
   SHA256_HEX,
   UPLOAD_PART_BYTES,
@@ -21,7 +22,10 @@ const EXPIRED = 'This upload has expired. Please send the file again.';
  * name, size and fingerprint, filled piece by piece, then put together and
  * checked when the document is submitted. Only the borrower who started an
  * upload can add to it or use it. The file is checked as a document (type,
- * size, name) when it is stored, exactly as one sent whole.
+ * size, name, picture size) when it is stored, exactly as one sent whole.
+ *
+ * A borrower has at most MAX_OPEN_UPLOADS unfinished: starting another drops
+ * the oldest, so what one borrower can keep in the store stays small.
  */
 @Injectable()
 export class BorrowerUploads {
@@ -39,6 +43,7 @@ export class BorrowerUploads {
     if (input.sha256 !== null && !SHA256_HEX.test(input.sha256)) {
       throw new ApiError(400, 'The file fingerprint is not a SHA-256.', 'sha256');
     }
+    await this.makeRoom(borrowerId);
     const uploadId = globalThis.crypto.randomUUID();
     const manifest: UploadManifest = {
       borrowerId,
@@ -46,6 +51,7 @@ export class BorrowerUploads {
       size: input.size,
       sha256: input.sha256?.toLowerCase() ?? null,
       parts: uploadParts(input.size),
+      startedAt: Date.now(),
     };
     await this.store.open(uploadId, manifest, UPLOAD_TTL_SECONDS);
     return {
@@ -67,7 +73,7 @@ export class BorrowerUploads {
     if (Buffer.byteLength(content, 'base64') !== expected) {
       throw new ApiError(400, `This piece should hold ${expected} bytes.`, 'content');
     }
-    await this.store.putPart(uploadId, index, content, UPLOAD_TTL_SECONDS);
+    await this.store.putPart(uploadId, manifest, index, content, UPLOAD_TTL_SECONDS);
     return { parts: manifest.parts };
   }
 
@@ -94,7 +100,22 @@ export class BorrowerUploads {
 
   async discard(borrowerId: string, uploadId: string): Promise<void> {
     const manifest = await this.store.manifest(uploadId);
-    if (manifest?.borrowerId === borrowerId) await this.store.discard(uploadId, manifest.parts);
+    if (manifest?.borrowerId === borrowerId) await this.store.discard(uploadId, manifest);
+  }
+
+  /** Leaves room for one more upload: lapsed ones are forgotten, the oldest beyond the limit dropped. */
+  private async makeRoom(borrowerId: string): Promise<void> {
+    const open: Array<{ id: string; manifest: UploadManifest }> = [];
+    for (const id of await this.store.openOf(borrowerId)) {
+      const manifest = await this.store.manifest(id);
+      if (manifest?.borrowerId === borrowerId) open.push({ id, manifest });
+      else await this.store.forget(borrowerId, id);
+    }
+    open.sort((a, b) => (a.manifest.startedAt ?? 0) - (b.manifest.startedAt ?? 0));
+    while (open.length >= MAX_OPEN_UPLOADS) {
+      const oldest = open.shift()!;
+      await this.store.discard(oldest.id, oldest.manifest);
+    }
   }
 
   /** The upload, when it exists and is this borrower's (another's is "not there" too). */

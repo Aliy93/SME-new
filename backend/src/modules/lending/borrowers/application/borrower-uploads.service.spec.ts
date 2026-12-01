@@ -4,20 +4,35 @@ import type { UploadStore } from './ports/upload-store.port.js';
 import { BorrowerUploads } from './borrower-uploads.service.js';
 
 /** The key/value store's behaviour, in memory. */
-function memoryStore(): UploadStore & { pieces: Map<string, string> } {
+function memoryStore(): UploadStore & {
+  pieces: Map<string, string>;
+  manifests: Map<string, UploadManifest>;
+  owners: Map<string, Set<string>>;
+} {
   const manifests = new Map<string, UploadManifest>();
   const pieces = new Map<string, string>();
+  const owners = new Map<string, Set<string>>();
+  const of = (borrowerId: string) => owners.get(borrowerId) ?? owners.set(borrowerId, new Set()).get(borrowerId)!;
   return {
     pieces,
-    open: (id, manifest) => Promise.resolve(void manifests.set(id, manifest)),
-    manifest: (id) => Promise.resolve(manifests.get(id) ?? null),
-    putPart: (id, index, content) => Promise.resolve(void pieces.set(`${id}:${index}`, content)),
-    parts: (id, count) => Promise.resolve(Array.from({ length: count }, (_, i) => pieces.get(`${id}:${i}`) ?? null)),
-    discard: (id, count) => {
-      manifests.delete(id);
-      for (let i = 0; i < count; i++) pieces.delete(`${id}:${i}`);
+    manifests,
+    owners,
+    open: (id, manifest) => {
+      manifests.set(id, manifest);
+      of(manifest.borrowerId).add(id);
       return Promise.resolve();
     },
+    manifest: (id) => Promise.resolve(manifests.get(id) ?? null),
+    putPart: (id, _manifest, index, content) => Promise.resolve(void pieces.set(`${id}:${index}`, content)),
+    parts: (id, count) => Promise.resolve(Array.from({ length: count }, (_, i) => pieces.get(`${id}:${i}`) ?? null)),
+    openOf: (borrowerId) => Promise.resolve([...of(borrowerId)]),
+    discard: (id, manifest) => {
+      manifests.delete(id);
+      for (let i = 0; i < manifest.parts; i++) pieces.delete(`${id}:${i}`);
+      of(manifest.borrowerId).delete(id);
+      return Promise.resolve();
+    },
+    forget: (borrowerId, id) => Promise.resolve(void of(borrowerId).delete(id)),
   };
 }
 
@@ -77,6 +92,34 @@ describe('a file sent in pieces', () => {
     await expect(uploads.putPart('b-2', uploadId, 0, sent.pieces[0]!)).rejects.toMatchObject({ status: 404 });
     await uploads.putPart('b-1', uploadId, 0, sent.pieces[0]!);
     await expect(uploads.assemble('b-2', uploadId)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('keeps at most three unfinished per borrower, dropping the oldest', async () => {
+    const store = memoryStore();
+    const uploads = new BorrowerUploads(store);
+    const sent = file(100);
+    const ids: string[] = [];
+    for (let n = 0; n < 4; n++) {
+      vi.setSystemTime(new Date(Date.UTC(2026, 11, 1, 10, n)));
+      ids.push((await uploads.start('b-1', { fileName: 'a.pdf', size: 100, sha256: null })).uploadId);
+    }
+    vi.useRealTimers();
+    expect([...store.manifests.keys()].sort()).toEqual(ids.slice(1).sort());
+    await expect(uploads.putPart('b-1', ids[0]!, 0, sent.pieces[0]!)).rejects.toMatchObject({ status: 404 });
+    await expect(uploads.putPart('b-1', ids[3]!, 0, sent.pieces[0]!)).resolves.toEqual({ parts: 1 });
+
+    // Another borrower's uploads are theirs to count.
+    await uploads.start('b-2', { fileName: 'a.pdf', size: 100, sha256: null });
+    expect(store.manifests.size).toBe(4);
+  });
+
+  it('forgets uploads that lapsed on their own', async () => {
+    const store = memoryStore();
+    const uploads = new BorrowerUploads(store);
+    const { uploadId } = await uploads.start('b-1', { fileName: 'a.pdf', size: 100, sha256: null });
+    store.manifests.delete(uploadId); // what the store's time to live does
+    await uploads.start('b-1', { fileName: 'b.pdf', size: 100, sha256: null });
+    expect(store.owners.get('b-1')!.has(uploadId)).toBe(false);
   });
 
   it('says so when a piece is missing or the whole does not match its fingerprint', async () => {

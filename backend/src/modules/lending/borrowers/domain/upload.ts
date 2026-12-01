@@ -15,6 +15,13 @@ export const UPLOAD_PART_BYTES = 192 * 1024;
 /** An unfinished upload is forgotten this long after it was started or last added to. */
 export const UPLOAD_TTL_SECONDS = 30 * 60;
 
+/**
+ * Unfinished uploads a borrower may have at once. Starting another drops the
+ * oldest, so nobody is ever blocked by uploads they abandoned, and nobody can
+ * hold more than three files' worth (15 MB) in the store.
+ */
+export const MAX_OPEN_UPLOADS = 3;
+
 /** What was announced when the upload was started. */
 export interface UploadManifest {
   borrowerId: string;
@@ -23,6 +30,8 @@ export interface UploadManifest {
   /** Hex SHA-256 of the whole file, when the app gave one; checked once it is put together. */
   sha256: string | null;
   parts: number;
+  /** Epoch milliseconds: which upload is the oldest. */
+  startedAt: number;
 }
 
 /** How many pieces a file of `size` bytes is sent in. */

@@ -2,6 +2,7 @@ import {
   ACTIVE_NAME_MESSAGE,
   cleanBaseName,
   hasActiveExtension,
+  imageSize,
   safeUploadName,
   sniffUpload,
   UPLOAD_KINDS,
@@ -16,6 +17,15 @@ import { DOCUMENT_KINDS, type DocumentKind } from './document-kinds.js';
  */
 
 export const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
+
+/**
+ * The largest picture taken: 50 megapixels (a phone's high-resolution mode,
+ * 8160 × 6120, fits), no side over 20,000 pixels. Above that a picture is a
+ * "bomb" — a few megabytes that unpack into gigabytes in the reviewer's
+ * browser — not a photo of a document.
+ */
+export const MAX_IMAGE_PIXELS = 50_000_000;
+export const MAX_IMAGE_SIDE = 20_000;
 
 export const DOCUMENT_FILE_TYPES: Record<string, { extension: string; label: string }> = {
   'application/pdf': { extension: 'pdf', label: 'PDF' },
@@ -46,6 +56,16 @@ export function documentFileProblem(
       : kind === 'PDF'
         ? 'This document must be a PDF file.'
         : 'Only PDF, PNG and JPEG files are accepted.';
+  }
+  if (mimeType !== 'application/pdf') {
+    // A picture is checked by its stated size, read from its header without opening it.
+    const size = imageSize(bytes);
+    if (!size || size.width < 1 || size.height < 1) {
+      return 'This picture could not be read. Please send it again, or as a PDF.';
+    }
+    if (size.width > MAX_IMAGE_SIDE || size.height > MAX_IMAGE_SIDE || size.width * size.height > MAX_IMAGE_PIXELS) {
+      return `This picture is too large (${size.width} × ${size.height} pixels). Please send a smaller photo, of at most 50 megapixels.`;
+    }
   }
   return null;
 }

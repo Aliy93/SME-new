@@ -3,9 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import { Skeleton } from '@/shared/ui/feedback';
-
-/** Pages drawn at most: a longer file is downloaded for the rest. */
-export const MAX_PDF_PAGES = 20;
+import { MAX_PDF_IMAGE_PIXELS, MAX_PDF_PAGES, pageScale } from './pdf-limits';
 
 type Drawn = { total: number; shown: number } | { failed: true } | null;
 
@@ -16,7 +14,9 @@ type Drawn = { total: number; shown: number } | { failed: true } | null;
  *    a module), so no separate worker script is started;
  *  - no WebAssembly, no eval, no forms (XFA), no scripts in the PDF: pdf.js
  *    only draws, and nothing in the file runs;
- *  - nothing else is fetched: the bytes are the ones the console already loaded.
+ *  - nothing else is fetched: the bytes are the ones the console already loaded;
+ *  - nothing drawn is larger than pdf-limits.ts allows, whatever sizes the
+ *    file claims, so a crafted PDF cannot freeze the reviewer's browser.
  */
 export function PdfPages({ data, fileName }: Readonly<{ data: Uint8Array; fileName: string }>) {
   const t = useTranslations('lending.documents');
@@ -43,6 +43,8 @@ export function PdfPages({ data, fileName }: Readonly<{ data: Uint8Array; fileNa
         useWasm: false,
         enableXfa: false,
         disableWorkerRendering: true,
+        // An image claiming more pixels than this is left out, not unpacked.
+        maxImageSize: MAX_PDF_IMAGE_PIXELS,
         // Errors only: running on this thread is intended, not worth a warning.
         verbosity: pdfjs.VerbosityLevel.ERRORS,
       });
@@ -54,9 +56,9 @@ export function PdfPages({ data, fileName }: Readonly<{ data: Uint8Array; fileNa
       target.replaceChildren();
       for (let number = 1; number <= shown && !cancelled; number++) {
         const page = await pdf.getPage(number);
-        const viewport = page.getViewport({
-          scale: (width / page.getViewport({ scale: 1 }).width) * ratio,
-        });
+        const scale = pageScale(page.getViewport({ scale: 1 }), width, ratio);
+        if (scale === null) throw new Error(`Page ${number} has no usable size.`);
+        const viewport = page.getViewport({ scale });
         const canvas = document.createElement('canvas');
         canvas.width = Math.floor(viewport.width);
         canvas.height = Math.floor(viewport.height);
