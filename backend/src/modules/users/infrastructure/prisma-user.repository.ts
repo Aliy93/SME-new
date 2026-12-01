@@ -134,6 +134,14 @@ export class PrismaUserRepository
     return rows.map((r) => r.id);
   }
 
+  async signInNameHolder(username: string): Promise<{ id: string; deleted: boolean } | null> {
+    const row = await this.db.user.findFirst({
+      where: { username: username.trim().toLowerCase() },
+      select: { id: true, deletedAt: true },
+    });
+    return row ? { id: row.id, deleted: row.deletedAt !== null } : null;
+  }
+
   async findContacts(ids: readonly string[]): Promise<UserContact[]> {
     if (ids.length === 0) return [];
     return this.db.user.findMany({

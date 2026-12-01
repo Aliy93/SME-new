@@ -77,6 +77,15 @@ export class PrismaBorrowerAppQueries implements BorrowerAppQueries {
     return rows.map((r) => ({ loan: toLoanRecord(r), productName: r.product.name, providerName: r.provider.name }));
   }
 
+  async unconfirmedPayouts(loanIds: readonly string[]): Promise<Set<string>> {
+    if (loanIds.length === 0) return new Set();
+    const rows = await this.db.disbursementAttempt.findMany({
+      where: { loanId: { in: [...loanIds] }, status: 'UNCONFIRMED' },
+      select: { loanId: true },
+    });
+    return new Set(rows.map((r) => r.loanId));
+  }
+
   async loan(borrowerId: string, loanId: string): Promise<BorrowerLoanRow | null> {
     const r = await this.db.loan.findFirst({ where: { id: loanId, borrowerId }, include: LOAN_INCLUDE });
     return r ? { loan: toLoanRecord(r), productName: r.product.name, providerName: r.provider.name } : null;

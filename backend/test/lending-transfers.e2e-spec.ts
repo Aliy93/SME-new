@@ -1,5 +1,6 @@
 import { dayFromInstant, dayToIso } from '#modules/lending/domain/business-date.js';
 import { readXlsxRows } from '#modules/lending/kernel/infrastructure/xlsx-reader.js';
+import { DEMO_PHONES } from '../prisma/demo-accounts.js';
 import { freshIp, unique, useApi, type ApiClient, type ApiReply } from './support/api.js';
 import { satisfyBankDocuments } from './support/lending.js';
 
@@ -207,7 +208,8 @@ describe('a transfer', () => {
       component: 'FEE',
       amount: 40_000,
       status: 'POSTED',
-      requestedBy: 'admin',
+      // Staff sign in with their mobile number: it names them on the records they make.
+      requestedBy: DEMO_PHONES.admin,
     });
     await booksBalance();
   });

@@ -12,6 +12,7 @@ import { Form, FormRootError, SubmitButton, TextField } from '@/shared/ui/form';
 import { Dialog, DialogContent } from '@/shared/ui/overlay';
 import { PasswordChecklist, usePasswordIssueTranslator } from '@/shared/ui/password-checklist';
 import { toast } from '@/shared/ui/toaster';
+import { signInLabel } from '@/shared/lib/phone';
 import { useResetUserPassword } from '../hooks/use-users';
 import { passwordPolicy } from '../schemas';
 import type { User } from '../types';
@@ -58,7 +59,7 @@ export function ResetPasswordDialog({
       <DialogContent
         size="sm"
         title={t('reset.title')}
-        description={user ? `${user.fullName} · @${user.username}` : undefined}
+        description={user ? `${user.fullName} · ${signInLabel(user.username)}` : undefined}
       >
         {user ? (
           <Form

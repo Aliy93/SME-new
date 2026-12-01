@@ -2,7 +2,14 @@ import { readFileSync } from 'node:fs';
 import { LENDING_PERMISSION_CATALOGUE } from '#modules/lending/domain/access/permission-codes.js';
 import { dayFromInstant, dayToIso } from '#modules/lending/domain/business-date.js';
 import { readXlsxRows } from '#modules/lending/kernel/infrastructure/xlsx-reader.js';
-import { freshIp, unique, useApi, type ApiClient, type ApiReply } from './support/api.js';
+import {
+  freshIp,
+  unique,
+  uniquePhone,
+  useApi,
+  type ApiClient,
+  type ApiReply,
+} from './support/api.js';
 import { satisfyBankDocuments } from './support/lending.js';
 
 // Staff confined to a branch or a district. Three borrowers with loans, in two
@@ -162,10 +169,16 @@ async function newParty(branch: string): Promise<Party> {
 
 /** A new staff account with every lending permission, confined to some units (none: every branch). */
 async function newStaff(units: Array<{ kind: string; code: string }>, provider?: string) {
-  const username = unique('branch.');
+  const username = uniquePhone(); // staff sign in with their mobile number
   const created = await admin.post<{ id: string }>(
     `${V1}/users`,
-    { username, email: `${username}@example.com`, fullName: 'Branch Staff', password: FIRST_PASSWORD, roles: [roleCode] },
+    {
+      phoneNumber: username,
+      email: `${unique('branch.')}@example.com`,
+      fullName: 'Branch Staff',
+      password: FIRST_PASSWORD,
+      roles: [roleCode],
+    },
     { 'idempotency-key': crypto.randomUUID() },
   );
   expect(created.status, JSON.stringify(created.body.error)).toBe(201);
@@ -549,11 +562,30 @@ describe('every other staff screen', () => {
   it('that covers the whole bank is refused, whatever their role grants', async () => {
     expect((await officer.get(`${V1}/audit-logs`)).status).toBe(403);
     expect((await officer.get(`${V1}/users`)).status).toBe(200);
-    const user = { username: unique('x.'), email: `${unique('x')}@example.com`, fullName: 'No One', password: FIRST_PASSWORD, roles: [roleCode] };
-    expect((await officer.post(`${V1}/users`, user, { 'idempotency-key': crypto.randomUUID() })).status).toBe(403);
-    expect((await officer.put(`${L}/staff-scopes/${officerId}/units`, { units: [] })).status).toBe(403);
-    expect((await officer.put(`${L}/staff-scopes/${officerId}`, { providerId: null })).status).toBe(403);
-    expect((await officer.post(`${V1}/reference-data/types/branches/items`, { code: 'NEW01', label: 'New' })).status).toBe(403);
+    const user = {
+      phoneNumber: uniquePhone(),
+      email: `${unique('x')}@example.com`,
+      fullName: 'No One',
+      password: FIRST_PASSWORD,
+      roles: [roleCode],
+    };
+    expect(
+      (await officer.post(`${V1}/users`, user, { 'idempotency-key': crypto.randomUUID() })).status,
+    ).toBe(403);
+    expect((await officer.put(`${L}/staff-scopes/${officerId}/units`, { units: [] })).status).toBe(
+      403,
+    );
+    expect((await officer.put(`${L}/staff-scopes/${officerId}`, { providerId: null })).status).toBe(
+      403,
+    );
+    expect(
+      (
+        await officer.post(`${V1}/reference-data/types/branches/items`, {
+          code: 'NEW01',
+          label: 'New',
+        })
+      ).status,
+    ).toBe(403);
   });
 
   it('cannot set up what applies to every branch', async () => {

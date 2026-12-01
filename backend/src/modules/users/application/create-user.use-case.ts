@@ -12,17 +12,28 @@ import type { UseCase } from '#core/application/use-case.js';
 import { ConflictError, ForbiddenError, ValidationError } from '#core/domain/errors/app-error.js';
 import { AuthorizationService } from '#modules/authorization/application/authorization.service.js';
 import { grantsUnscoped } from '#modules/authorization/domain/permission.js';
+import { SIGN_IN_PHONE_MESSAGE, signInPhone } from '../domain/sign-in.js';
 import { User } from '../domain/user.entity.js';
 import { USER_REPOSITORY, type UserRepository } from '../domain/user.repository.js';
 import { PasswordPolicyService } from './password-policy.service.js';
+
+/** A mobile number signs in to one account only, a deleted one included (it can be restored). */
+export function phoneTaken(deleted: boolean): ConflictError {
+  return new ConflictError(
+    deleted
+      ? 'This mobile number belongs to a deleted account: restore that account instead.'
+      : 'This mobile number already signs in to another account.',
+    { field: 'phoneNumber' },
+  );
+}
 import { UserPermissions, userResource } from './user-resource.js';
 
 export interface CreateUserInput {
   principal: Principal;
-  username: string;
+  /** The mobile number: the account signs in with it. */
+  phoneNumber: string;
   email: string;
   fullName: string;
-  phoneNumber?: string | null;
   password: string;
   branchCode?: string | null;
   roles: string[];
@@ -31,7 +42,8 @@ export interface CreateUserInput {
 /**
  * Creates a user with roles in ONE transaction (user row + role links).
  * Guards against privilege escalation: a caller can only assign roles whose
- * permissions they themselves hold.
+ * permissions they themselves hold. Staff sign in with their mobile number,
+ * so it is required and becomes the username.
  */
 @Injectable()
 export class CreateUserUseCase implements UseCase<CreateUserInput, User> {
@@ -45,20 +57,22 @@ export class CreateUserUseCase implements UseCase<CreateUserInput, User> {
 
   async execute(input: CreateUserInput): Promise<User> {
     const { principal } = input;
+    const phone = signInPhone(input.phoneNumber);
+    if (!phone)
+      throw new ValidationError([{ field: 'phoneNumber', message: SIGN_IN_PHONE_MESSAGE }]);
     await this.passwords.assertAcceptable(input.password, 'password', {
-      username: input.username,
+      username: phone,
       email: input.email,
       fullName: input.fullName,
     });
     const passwordHash = await this.hasher.hash(input.password);
 
     return this.tx.run(async () => {
-      const [byUsername, byEmail] = await Promise.all([
-        this.users.findByUsername(input.username),
+      const [byPhone, byEmail] = await Promise.all([
+        this.users.signInNameHolder(phone),
         this.users.findByEmail(input.email),
       ]);
-      if (byUsername)
-        throw new ConflictError('The username is already taken.', { field: 'username' });
+      if (byPhone) throw phoneTaken(byPhone.deleted);
       if (byEmail) throw new ConflictError('The email is already registered.', { field: 'email' });
 
       const roles = await this.users.findRoles(input.roles);
@@ -81,10 +95,10 @@ export class CreateUserUseCase implements UseCase<CreateUserInput, User> {
 
       const user = User.create(
         {
-          username: input.username,
+          username: phone,
           email: input.email,
           fullName: input.fullName,
-          phoneNumber: input.phoneNumber,
+          phoneNumber: phone,
           passwordHash,
           branchCode: input.branchCode,
           roleCodes: input.roles,

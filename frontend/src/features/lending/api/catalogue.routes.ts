@@ -91,6 +91,20 @@ export const createDataSet = staffRoute(
   'POST /lending/credit-scoring/{providerId}/data-sets',
   lp('credit-scoring', 'create'),
 );
+/** Reads a sample file's columns to start a data set from; nothing is stored. */
+export const sampleDataSetColumns = staffRoute(
+  'POST /lending/credit-scoring/{providerId}/data-sets/sample',
+  lp('credit-scoring', 'create'),
+  { timeoutMs: 60_000 },
+);
+export const updateDataSet = staffRoute(
+  'PATCH /lending/credit-scoring/data-sets/{id}',
+  lp('credit-scoring', 'update'),
+);
+export const deleteDataSet = staffRoute(
+  'DELETE /lending/credit-scoring/data-sets/{id}',
+  lp('credit-scoring', 'delete'),
+);
 export const uploadDataSet = staffRoute(
   'POST /lending/credit-scoring/data-sets/{id}/uploads',
   lp('credit-scoring', 'create'),

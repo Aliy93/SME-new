@@ -1,4 +1,15 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import {
@@ -36,9 +47,11 @@ import {
   CreditScoringDto,
   DataSetDto,
   DataSetSchema,
+  DataSetUpdateSchema,
   EligibilityListDto,
   ImportListSchema,
   ListImportDto,
+  SampleColumnsDto,
   ScoringModelSchema,
   UploadResultDto,
   UploadSchema,
@@ -233,6 +246,55 @@ export class CreditScoringController extends BaseController {
     @Body(zod(DataSetSchema)) body: z.infer<typeof DataSetSchema>,
   ): Promise<ApiResult<ApiDto<typeof DataSetDto>>> {
     return this.ok(dataSetDto(await this.scoring.createDataSet(principal, providerId, body)), 'Data set created.');
+  }
+
+  @Post(':providerId/data-sets/sample')
+  @HttpCode(200)
+  @RequirePermissions(lp('credit-scoring', 'create'))
+  @ApiOperation({
+    summary: "Read a sample file's columns to start a data set from (nothing is stored)",
+  })
+  @ApiZodBody(UploadSchema)
+  @ApiEnvelope(200, 'Columns', SampleColumnsDto)
+  async sampleColumns(
+    @CurrentPrincipal() principal: Principal,
+    @Param('providerId', zod(LendingId)) providerId: string,
+    @Body(zod(UploadSchema)) body: z.infer<typeof UploadSchema>,
+  ): Promise<ApiResult<ApiDto<typeof SampleColumnsDto>>> {
+    return this.ok(await this.scoring.sampleColumns(principal, providerId, body.file));
+  }
+
+  @Patch('data-sets/:id')
+  @RequirePermissions(lp('credit-scoring', 'update'))
+  @ApiOperation({
+    summary:
+      "Change a data set's name and columns (refused while the model reads what would change)",
+  })
+  @ApiZodBody(DataSetUpdateSchema)
+  @ApiEnvelope(200, 'Updated', DataSetDto)
+  async updateDataSet(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', zod(LendingId)) id: string,
+    @Body(zod(DataSetUpdateSchema)) body: z.infer<typeof DataSetUpdateSchema>,
+  ): Promise<ApiResult<ApiDto<typeof DataSetDto>>> {
+    return this.ok(
+      dataSetDto(await this.scoring.updateDataSet(principal, id, body)),
+      'Data set saved.',
+    );
+  }
+
+  @Delete('data-sets/:id')
+  @RequirePermissions(lp('credit-scoring', 'delete'))
+  @ApiOperation({
+    summary: 'Delete a data set and its rows (refused while the model reads its columns)',
+  })
+  @ApiEnvelope(200, 'Deleted', DataSetDto)
+  async deleteDataSet(
+    @CurrentPrincipal() principal: Principal,
+    @Param('id', zod(LendingId)) id: string,
+  ): Promise<ApiResult<ApiDto<typeof DataSetDto>>> {
+    const deleted = await this.scoring.deleteDataSet(principal, id);
+    return this.ok(dataSetDto(deleted), `${deleted.name} deleted.`);
   }
 
   @Post('data-sets/:id/uploads')

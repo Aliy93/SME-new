@@ -11,7 +11,7 @@ import { formatDate, formatDateTime } from '@/shared/lib/format';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import { SubTable } from '@/shared/ui/data-table-detail';
-import { PageSkeleton } from '@/shared/ui/feedback';
+import { Alert, PageSkeleton } from '@/shared/ui/feedback';
 import { PageHeader } from '@/shared/ui/page-header';
 import { minorToInput, useMoney } from '../../hooks/use-money';
 import { useRequestPayoutReversal } from '../../hooks/use-origination';
@@ -101,9 +101,14 @@ export function LoanDetailPage({ id }: Readonly<{ id: string }>) {
   const c = view.currency;
   const active = view.status === 'ACTIVE';
   const owed = view.outstanding;
-  // A returned payout is taken back only while nothing is repaid on the loan.
+  // Booked although core banking did not confirm the payout: reconciled on the Disbursements page.
+  const unconfirmed = disbursements.find((d) => d.status === 'UNCONFIRMED');
+  // A returned payout is taken back only while nothing is repaid on the loan, and only one the bank confirmed.
   const payoutReversible =
-    active && view.credit === 0 && !repayments.some((r) => r.status === 'POSTED');
+    active &&
+    view.credit === 0 &&
+    !repayments.some((r) => r.status === 'POSTED') &&
+    disbursements.some((d) => d.status === 'SUCCEEDED');
 
   return (
     <>
@@ -216,6 +221,17 @@ export function LoanDetailPage({ id }: Readonly<{ id: string }>) {
       />
 
       <div className="space-y-4">
+        {unconfirmed ? (
+          <Alert tone="warning" title={t('payoutUnconfirmed.title')}>
+            {t('payoutUnconfirmed.help')}{' '}
+            <Link
+              href="/admin/disbursements?status=UNCONFIRMED"
+              className="font-semibold text-primary-text underline-offset-2 hover:underline"
+            >
+              {t('payoutUnconfirmed.link')}
+            </Link>
+          </Alert>
+        ) : null}
         <FigureTiles
           items={[
             { label: t('owed.total'), value: money(owed.total, c), strong: true },

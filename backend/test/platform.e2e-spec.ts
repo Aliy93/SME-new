@@ -1,5 +1,6 @@
 import { PrismaService } from '#core/infrastructure/prisma/prisma.service.js';
 import { AuditService } from '#modules/audit/application/audit.service.js';
+import { DEMO_PHONES } from '../prisma/demo-accounts.js';
 import { freshIp, unique, useApi, type ApiClient } from './support/api.js';
 
 // Reference data, the audit trail, compliance, notifications, settings, picker
@@ -150,14 +151,19 @@ describe('audit trail', () => {
 
   it('loses nothing while its table is gone, and still verifies afterwards', async () => {
     const prisma = api.app.get(PrismaService);
-    const me = await admin.get<{ id: string; version: number; phoneNumber: string | null }>('/api/v1/users/me');
-    const phoneNumber = me.body.data.phoneNumber === '+251911000111' ? '+251911000222' : '+251911000111';
+    const me = await admin.get<{ id: string; version: number; fullName: string }>('/api/v1/users/me');
+    const fullName = `${me.body.data.fullName} (audit)`;
     const before = new Date();
+    let restoreVersion: number | undefined;
     await prisma.client.$executeRawUnsafe("EXEC sp_rename 'dbo.audit_logs', 'audit_logs_stopped'");
     try {
       // The change itself goes through: auditing never breaks a business flow.
-      const changed = await admin.patch('/api/v1/users/me', { version: me.body.data.version, phoneNumber });
+      const changed = await admin.patch<{ version: number }>('/api/v1/users/me', {
+        version: me.body.data.version,
+        fullName,
+      });
       expect(changed.status, JSON.stringify(changed.body.error)).toBe(200);
+      restoreVersion = changed.body.data.version;
       // The record is written after the answer.
       await new Promise((resolve) => setTimeout(resolve, 1_000));
     } finally {
@@ -174,6 +180,8 @@ describe('audit trail', () => {
     expect(await found()).toHaveLength(1);
     const verified = await admin.post<{ status: string }>('/api/v1/compliance/audit/verify');
     expect(verified.body.data.status).toBe('INTACT');
+    // The administrator's name as it was.
+    if (restoreVersion) await admin.patch('/api/v1/users/me', { version: restoreVersion, fullName: me.body.data.fullName });
   });
 });
 
@@ -182,7 +190,7 @@ describe('compliance', () => {
     expect((await admin.get('/api/v1/compliance/overview')).status).toBe(200);
     // A failed sign-in is audited without a result; the chain must still verify.
     const failed = await api.call('POST', '/api/v1/auth/login', {
-      body: { username: 'jdoe', password: 'Wrong#Pass1' },
+      body: { username: DEMO_PHONES.jdoe, password: 'Wrong#Pass1' },
       clientIp: freshIp(),
     });
     expect(failed.status).toBe(401);

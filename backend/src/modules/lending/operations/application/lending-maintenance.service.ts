@@ -131,6 +131,7 @@ export class LendingMaintenance {
         (summary.waitingApplications?.lapsed ?? 0) > 0 ||
         (summary.disbursements?.attempted ?? 0) > 0 ||
         (summary.disbursements?.markedUnknown ?? 0) > 0 ||
+        (summary.disbursements?.bookedUnconfirmed ?? 0) > 0 ||
         (summary.accrual?.processed ?? 0) > 0 ||
         (summary.reminders ?? 0) > 0 ||
         (summary.documentReminders ?? 0) > 0 ||

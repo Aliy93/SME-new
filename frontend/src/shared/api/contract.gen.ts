@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Hash of the contract this file was generated from. */
-export const CONTRACT_HASH = '55d672a19cc47394';
+export const CONTRACT_HASH = '56497cd4c447482b';
 
 export interface ApprovalPolicyEntry {
   action: string;
@@ -897,6 +897,7 @@ export interface LendingBorrowerHome {
       total: number;
     };
     overduePrincipal: number;
+    payoutUnconfirmed: boolean;
     principal: number;
     productName: string;
     providerId: string;
@@ -987,6 +988,7 @@ export interface LendingBorrowerLoan {
     total: number;
   };
   overduePrincipal: number;
+  payoutUnconfirmed: boolean;
   principal: number;
   productName: string;
   providerName: string;
@@ -1049,6 +1051,7 @@ export interface LendingBorrowerLoanDetail {
       total: number;
     };
     overduePrincipal: number;
+    payoutUnconfirmed: boolean;
     principal: number;
     productName: string;
     providerName: string;
@@ -1204,6 +1207,7 @@ export interface LendingCreditScoring {
     label: string;
     options?: string[];
     source: string;
+    strict?: boolean;
     type: string;
     unit?: string;
   }[];
@@ -1211,6 +1215,7 @@ export interface LendingCreditScoring {
     columns: {
       isIdentifier: boolean;
       name: string;
+      options?: string[];
       type: string;
     }[];
     id: string;
@@ -1225,6 +1230,7 @@ export interface LendingCreditScoring {
       uploadedBy: string | null;
     }>;
     rowCount: number;
+    version: number;
   }>;
   model: {
     parameters: {
@@ -1350,6 +1356,7 @@ export interface LendingDataSet {
   columns: {
     isIdentifier: boolean;
     name: string;
+    options?: string[];
     type: string;
   }[];
   id: string;
@@ -1364,6 +1371,7 @@ export interface LendingDataSet {
     uploadedBy: string | null;
   }>;
   rowCount: number;
+  version: number;
 }
 
 export interface LendingDataUploadResult {
@@ -1383,6 +1391,7 @@ export interface LendingDisbursementCounts {
 
 export interface LendingDisbursementQueueRun {
   attempted: number;
+  bookedUnconfirmed: number;
   markedUnknown: number;
   paused: boolean;
   results: Record<string, number>;
@@ -1863,6 +1872,7 @@ export interface LendingMaintenanceSummary {
   businessDate: string;
   disbursements: {
     attempted: number;
+    bookedUnconfirmed: number;
     markedUnknown: number;
     paused: boolean;
     results: Record<string, number>;
@@ -2630,6 +2640,17 @@ export interface LendingReportSummary {
   };
 }
 
+export interface LendingSampleColumns {
+  columns: {
+    isIdentifier: boolean;
+    name: string;
+    options?: string[];
+    seen: string[];
+    type: string;
+  }[];
+  sampledRows: number;
+}
+
 export interface LendingScorePreview {
   breakdown: Array<{
     matchedRule: string | null;
@@ -3189,6 +3210,7 @@ export interface ApiSchemas {
   LendingReportOverview: LendingReportOverview;
   LendingReportProvider: LendingReportProvider;
   LendingReportSummary: LendingReportSummary;
+  LendingSampleColumns: LendingSampleColumns;
   LendingScorePreview: LendingScorePreview;
   LendingSmsCampaign: LendingSmsCampaign;
   LendingSmsCampaignCreated: LendingSmsCampaignCreated;
@@ -4288,11 +4310,25 @@ export interface ApiOperations {
       columns: Array<{
         isIdentifier: boolean | "0" | "1" | "true" | "false" | "on" | "off";
         name: string;
+        options?: string[];
         type: "string" | "number" | "date";
       }>;
       name: string;
     };
     data: LendingDataSet;
+    paginated: false;
+  };
+  "POST /lending/credit-scoring/{providerId}/data-sets/sample": {
+    /** Read a sample file's columns to start a data set from (nothing is stored) */
+    params: { providerId: string };
+    query: never;
+    body: {
+      file: {
+        content: string;
+        name: string;
+      };
+    };
+    data: LendingSampleColumns;
     paginated: false;
   };
   "POST /lending/credit-scoring/{providerId}/model": {
@@ -4333,6 +4369,31 @@ export interface ApiOperations {
       values?: Record<string, unknown>;
     };
     data: LendingScorePreview;
+    paginated: false;
+  };
+  "PATCH /lending/credit-scoring/data-sets/{id}": {
+    /** Change a data set's name and columns (refused while the model reads what would change) */
+    params: { id: string };
+    query: never;
+    body: {
+      columns: Array<{
+        isIdentifier: boolean | "0" | "1" | "true" | "false" | "on" | "off";
+        name: string;
+        options?: string[];
+        type: "string" | "number" | "date";
+      }>;
+      name: string;
+      version: number;
+    };
+    data: LendingDataSet;
+    paginated: false;
+  };
+  "DELETE /lending/credit-scoring/data-sets/{id}": {
+    /** Delete a data set and its rows (refused while the model reads its columns) */
+    params: { id: string };
+    query: never;
+    body: never;
+    data: LendingDataSet;
     paginated: false;
   };
   "POST /lending/credit-scoring/data-sets/{id}/uploads": {
@@ -5488,9 +5549,8 @@ export interface ApiOperations {
       email: string;
       fullName: string;
       password: string;
-      phoneNumber?: string | null;
+      phoneNumber: string;
       roles: string[];
-      username: string;
     };
     data: User;
     paginated: false;
@@ -5511,7 +5571,7 @@ export interface ApiOperations {
       branchCode?: string | null;
       email?: string;
       fullName?: string;
-      phoneNumber?: string | null;
+      phoneNumber?: string;
       roles?: string[];
       status?: "ACTIVE" | "LOCKED" | "DISABLED";
       version: number;
@@ -5575,7 +5635,6 @@ export interface ApiOperations {
     query: never;
     body: {
       fullName?: string;
-      phoneNumber?: string | null;
       version: number;
     };
     data: UserProfile;

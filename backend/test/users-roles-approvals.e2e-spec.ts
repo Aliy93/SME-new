@@ -1,4 +1,5 @@
-import { unique, useApi, type ApiClient } from './support/api.js';
+import { DEMO_PHONES } from '../prisma/demo-accounts.js';
+import { unique, uniquePhone, useApi, type ApiClient } from './support/api.js';
 
 // User and role administration, and the maker–checker flow that guards role
 // changes and user deletion: admin makes, useradmin checks (and vice versa).
@@ -9,6 +10,8 @@ const PASSWORD = 'Kx9#mPq2Lw!7';
 interface User {
   id: string;
   username: string;
+  email: string;
+  phoneNumber: string | null;
   version: number;
   status: string;
   roles: string[];
@@ -44,14 +47,14 @@ beforeAll(async () => {
 const idempotent = () => ({ 'idempotency-key': crypto.randomUUID() });
 
 async function createUser(overrides: Record<string, unknown> = {}) {
-  const username = unique('usr.');
+  const name = unique('usr.');
   const reply = await admin.post<User>(
     '/api/v1/users',
     {
-      username,
-      email: `${username}@example.com`,
+      email: `${name}@example.com`,
       fullName: 'Managed User',
-      phoneNumber: '+251911000111',
+      // Staff sign in with their mobile number.
+      phoneNumber: uniquePhone(),
       branchCode: 'HQ',
       password: PASSWORD,
       roles: ['USER'],
@@ -81,10 +84,10 @@ describe('users', () => {
   });
 
   it('creates a user once per idempotency key and refuses duplicates', async () => {
-    const username = unique('idem.');
+    const name = unique('idem.');
     const body = {
-      username,
-      email: `${username}@example.com`,
+      phoneNumber: uniquePhone(),
+      email: `${name}@example.com`,
       fullName: 'Idempotent User',
       password: PASSWORD,
       roles: ['USER'],
@@ -99,8 +102,15 @@ describe('users', () => {
     expect(missingKey.status).toBe(400);
     const duplicate = await admin.post('/api/v1/users', body, idempotent());
     expect(duplicate.status).toBe(409);
-    const invalid = await admin.post('/api/v1/users', { ...body, username: 'X' }, idempotent());
+    const invalid = await admin.post(
+      '/api/v1/users',
+      { ...body, phoneNumber: '0111223344' },
+      idempotent(),
+    );
     expect(invalid.status).toBe(400);
+    // Usernames are gone: the mobile number is the sign-in name.
+    const named = await admin.post('/api/v1/users', { ...body, username: 'someone' }, idempotent());
+    expect(named.status).toBe(400);
   });
 
   it('views, updates, locks, resets and signs a user out', async () => {
@@ -155,7 +165,7 @@ describe('users', () => {
 
   it('keeps an administrator away from accounts that hold more than they do', async () => {
     const list = await admin.get<User[]>('/api/v1/users?search=admin&pageSize=50');
-    const root = list.body.data.find((u) => u.username === 'admin')!;
+    const root = list.body.data.find((u) => u.email === 'admin@nib.et')!;
     const officer = await createUser({ roles: ['LOAN_OFFICER'] });
     for (const target of [root, officer]) {
       const reset = await checker.post(`/api/v1/users/${target.id}/reset-password`, {
@@ -182,7 +192,7 @@ describe('users', () => {
         `/api/v1/audit-logs?filter[action]=AUTHZ_DENIED&filter[resourceId]=${officer.id}&pageSize=20`,
       );
       expect(denied.status).toBe(200);
-      return denied.body.data.filter((r) => r.actorUsername === 'useradmin').length;
+      return denied.body.data.filter((r) => r.actorUsername === DEMO_PHONES.useradmin).length;
     };
     await vi.waitFor(async () => expect(await deniedByChecker()).toBeGreaterThanOrEqual(2), {
       timeout: 5_000,

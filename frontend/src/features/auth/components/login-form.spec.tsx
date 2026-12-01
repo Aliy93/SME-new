@@ -13,7 +13,8 @@ const form = (props: Partial<Parameters<typeof LoginForm>[0]> = {}) => (
 );
 
 function signInAs(username: string, password: string) {
-  fireEvent.change(screen.getByRole('textbox', { name: 'Username' }), {
+  // Staff sign in with their mobile number.
+  fireEvent.change(screen.getByRole('textbox', { name: 'Phone number' }), {
     target: { value: username },
   });
   fireEvent.change(screen.getByLabelText('Password', { selector: 'input' }), {
@@ -34,11 +35,14 @@ describe('LoginForm', () => {
       'POST /api/auth/login': { status: 'AUTHENTICATED', redirectTo: '/users' },
     });
     renderApp(form({ callbackUrl: '/users' }));
-    signInAs(' ada ', 'Secret#2026');
+    signInAs(' 0911 22 33 44 ', 'Secret#2026');
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/users'));
     expect(navigation.refresh).toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: 'Phone number' }).getAttribute('inputmode')).toBe(
+      'tel',
+    );
     expect(api.calls[0]!.body).toEqual({
-      username: 'ada',
+      username: '0911 22 33 44',
       password: 'Secret#2026',
       callbackUrl: '/users',
     });

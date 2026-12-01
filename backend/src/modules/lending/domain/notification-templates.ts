@@ -110,9 +110,21 @@ export const TEMPLATE_DEFINITIONS = [
       '{platform}: {amount} ወደ ሂሳብ ቁጥር {account} ተልኳል። ብድር ቁጥር {loanNumber}፤ የመጀመሪያ ክፍያ ቀን {dueDate}።',
   },
   {
+    code: 'DISBURSEMENT_UNCONFIRMED',
+    name: 'Disbursement being confirmed',
+    trigger:
+      'Core banking refuses the disbursement or gives no clear answer. The money may still have arrived, so the loan stays on the books until reconciliation shows whether it did; if not, the loan is cancelled and nothing is owed.',
+    placeholders: ['amount', 'account', 'loanNumber'],
+    bodyEn:
+      '{platform}: we are checking with the bank whether {amount} for loan {loanNumber} reached your account {account}. If it did not, the loan will be cancelled and you will owe nothing.',
+    bodyAm:
+      '{platform}: ለብድር ቁጥር {loanNumber} የተላከው {amount} ወደ ሂሳብ ቁጥር {account} መድረሱን ከባንኩ ጋር እያረጋገጥን ነው። ካልደረሰ ብድሩ ይሰረዛል፤ ምንም ዕዳ አይኖርብዎትም።',
+  },
+  {
     code: 'DISBURSEMENT_FAILED',
     name: 'Disbursement failed',
-    trigger: 'Core banking refuses the disbursement, or returns it later. The loan is cancelled and nothing is owed.',
+    trigger:
+      'The disbursement never left the platform, reconciliation finds it did not reach the borrower, or the bank returns it later. The loan is cancelled and nothing is owed.',
     placeholders: ['loanNumber', 'account'],
     bodyEn:
       '{platform}: we could not send loan {loanNumber} to account {account}. Nothing is owed on it. Please try again later.',

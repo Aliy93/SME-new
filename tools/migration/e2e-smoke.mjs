@@ -101,8 +101,9 @@ async function approveAs(checker, approvalId, label) {
 }
 
 // ── Staff console pages ─────────────────────────────────────────────────────
-const admin = await signIn('admin');
-const approver = await signIn('approver');
+// Staff sign in with their mobile number: the seeded admin (backend/prisma/demo-accounts.ts).
+const admin = await signIn('0911000010');
+const approver = await signIn('0911000018');
 const pages = [
   '/admin', '/admin/applications', '/admin/loans', '/admin/disbursements', '/admin/repayments',
   '/admin/borrowers', '/admin/documents', '/admin/notifications', '/admin/notifications?tab=log',
@@ -248,7 +249,7 @@ const afterLogout = await borrower.page('/home');
 ok(afterLogout.status === 307, 'and the app sends them to /connect again');
 
 // ── Access ──────────────────────────────────────────────────────────────────
-const jdoe = await signIn('jdoe');
+const jdoe = await signIn('0911000001');
 const denied = await jdoe.page('/admin/loans');
 ok(denied.status === 307 && /forbidden/.test(denied.location ?? ''), 'user without lending rights is sent to /forbidden', `${denied.status} → ${denied.location}`);
 const deniedApi = await jdoe.api('GET', '/api/lending/loans');

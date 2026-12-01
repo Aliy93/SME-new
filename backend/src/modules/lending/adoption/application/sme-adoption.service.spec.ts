@@ -1,11 +1,17 @@
 import type { LegacyStaff } from './ports/adoption-store.port.js';
 import { SmeAdoption } from './sme-adoption.service.js';
 
-const legacy = (id: string, email: string, role: string, providerId: string | null = null): LegacyStaff => ({
+const legacy = (
+  id: string,
+  email: string,
+  role: string,
+  providerId: string | null = null,
+  phoneNumber = '+251 911 22 33 44',
+): LegacyStaff => ({
   id,
   fullName: email,
   email,
-  phoneNumber: '0911223344',
+  phoneNumber,
   passwordHash: '$2b$10$hash',
   passwordChangeRequired: false,
   status: 'ACTIVE',
@@ -69,13 +75,43 @@ describe('moving SME staff to AppCore users', () => {
     const result = await adoption(s).migrateStaff({ dryRun: true });
     expect(result).toMatchObject({ found: 3, moved: 0, skipped: 1, pendingLegacyChanges: 2 });
     expect(result.lines).toEqual([
-      // The e-mail's name is taken: the next free one is used.
-      expect.objectContaining({ username: 'abebe.k2', role: 'LOAN_OFFICER', providerScoped: true, joinsExisting: false }),
+      // Staff sign in with their mobile number.
+      expect.objectContaining({
+        username: '0911223344',
+        role: 'LOAN_OFFICER',
+        providerScoped: true,
+        joinsExisting: false,
+      }),
       // Same e-mail as an AppCore account: joins it, keeping its username.
       expect.objectContaining({ username: 'tigist', role: 'SUPER_ADMIN', joinsExisting: true }),
     ]);
     expect(s.moveStaff).not.toHaveBeenCalled();
     expect(s.createRole).not.toHaveBeenCalled();
+  });
+
+  it('names an account from its e-mail when its number cannot sign it in', async () => {
+    const s = store({
+      legacyStaff: () =>
+        Promise.resolve([
+          legacy('s-4', 'Abebe.K@nib.et', 'Loan Officer', null, '0111223344'), // a landline
+          legacy('s-5', 'kebede@nib.et', 'Loan Officer'), // the number signs someone else in
+        ]),
+      usernameTaken: (name: string) => Promise.resolve(name === 'abebe.k' || name === '0911223344'),
+    });
+    const result = await adoption(s).migrateStaff({ dryRun: true });
+    // The e-mail's name is taken: the next free one is used.
+    expect(result.lines.map((l) => l.username)).toEqual(['abebe.k2', 'kebede']);
+  });
+
+  it('keeps the number in the form staff sign in with', async () => {
+    const s = store();
+    await adoption(s).migrateStaff({ dryRun: false });
+    expect(s.moveStaff).toHaveBeenCalledWith(
+      expect.objectContaining({
+        username: '0911223344',
+        legacy: expect.objectContaining({ phoneNumber: '0911223344' }),
+      }),
+    );
   });
 
   it('moves each account once, with its role', async () => {

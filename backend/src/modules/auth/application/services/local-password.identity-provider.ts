@@ -7,6 +7,7 @@ import {
 } from '#core/application/ports/password-hasher.port.js';
 import { AuthenticationError } from '#core/domain/errors/app-error.js';
 import { ErrorCode } from '#core/domain/errors/error-codes.js';
+import { signInName } from '#modules/users/domain/sign-in.js';
 import { USER_REPOSITORY, type UserRepository } from '#modules/users/domain/user.repository.js';
 import {
   AUTH_SETTINGS,
@@ -17,7 +18,7 @@ import {
 } from '../ports/auth.ports.js';
 
 /**
- * Username + password against the AppCore user store.
+ * Sign-in name (the mobile number) + password against the AppCore user store.
  *
  *   • constant-ish timing for unknown users (a dummy hash is verified)
  *   • generic error for unknown user / wrong password (no account enumeration)
@@ -44,7 +45,8 @@ export class LocalPasswordIdentityProvider implements IdentityProvider {
     if (request.type !== 'password')
       throw new AuthenticationError(ErrorCode.AUTH_PROVIDER_UNAVAILABLE);
     const now = new Date();
-    const user = await this.users.findByUsername(request.username);
+    // Staff type their mobile number in any form; older accounts their old username.
+    const user = await this.users.findByUsername(signInName(request.username));
 
     if (!user?.passwordHash) {
       this.dummyHash ??= this.hasher.hash('appcore-timing-equaliser');

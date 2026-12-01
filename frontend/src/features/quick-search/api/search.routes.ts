@@ -3,6 +3,7 @@ import { hasPermission } from '@/features/auth/permissions';
 import type { BoundBackendClient } from '@/infrastructure/api/backend-client';
 import { logger } from '@/infrastructure/logging/logger';
 import type { ApiData } from '@/shared/api';
+import { signInLabel } from '@/shared/lib/phone';
 import type { QuickSearchRecord, QuickSearchResponse } from '../types';
 
 /**
@@ -38,7 +39,7 @@ const SOURCES: SearchSource[] = [
         id: u.id,
         source: 'users',
         title: u.fullName,
-        subtitle: `${u.username} · ${u.email}`,
+        subtitle: `${signInLabel(u.username)} · ${u.email}`,
         badge: u.status,
         href: `/users?search=${enc(u.username)}`,
       })),

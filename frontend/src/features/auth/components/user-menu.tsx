@@ -26,6 +26,7 @@ import {
   type AccountMenuSection,
 } from '@/shared/ui/account-menu';
 import { Badge } from '@/shared/ui/badge';
+import { signInLabel } from '@/shared/lib/phone';
 import { useLogout } from '../hooks/use-auth';
 import { useCurrentUser } from './permissions-provider';
 
@@ -152,7 +153,7 @@ export function useAccountMenu(
 
   return {
     name: user.name,
-    handle: `@${user.username}`,
+    handle: signInLabel(user.username),
     email: user.email,
     presence: 'online',
     presenceLabel: t('online'),

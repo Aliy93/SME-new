@@ -14,6 +14,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/sha
 import { EmptyState, ErrorState, Skeleton } from '@/shared/ui/feedback';
 import dynamic from 'next/dynamic';
 import { useFeatureFlag } from '@/shared/feature-flags/feature-flags';
+import { signInLabel } from '@/shared/lib/phone';
 import { useDashboard } from '../hooks/use-dashboard';
 import type { DashboardSummary } from '../types';
 import { DashboardHighlights } from './dashboard-highlights';
@@ -212,7 +213,7 @@ function SessionCard({ sessionEndsAt }: Readonly<{ sessionEndsAt: string | undef
         <CardTitle>{t('session.title')}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
-        <Row label={t('session.user')} value={user ? `@${user.username}` : '—'} />
+        <Row label={t('session.user')} value={user ? signInLabel(user.username) : '—'} />
         <Row label={t('session.branch')} value={user?.branchCode ?? '—'} />
         <Row
           label={t('session.mfa')}

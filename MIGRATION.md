@@ -37,8 +37,8 @@ npm run dev
 
 | Who | Sign in | Shows |
 |---|---|---|
-| Staff | `admin` | Everything (super user) |
-| Staff | `officer`, `credit`, `finance`, `approver` | One lending role each (Loan Officer, Credit Manager, Finance, Approver) |
+| Staff | `0911000010` (admin) | Everything (super user) |
+| Staff | `0911000015` to `0911000018` (officer, credit, finance, approver) | One lending role each (Loan Officer, Credit Manager, Finance, Approver) |
 | Borrower | `/connect?test=1`, any `09…` number | Needs `ALLOW_TEST_LOGIN=true` (never in production) |
 
 ## Moving an existing SME installation
@@ -152,6 +152,90 @@ borrower's open loans.
    an amount (*Ask only for products lending more than*), so a small starter
    product asks for less. Empty, as every existing type is, it is asked as
    before.
+
+### Phone sign-in, scoring columns and unconfirmed payouts (1 December 2026)
+
+Three changes, taken from gebeya-new (the first two) and the Loan pilot (the
+third).
+
+**Staff sign in with their mobile number.** The sign-in form asks for the
+phone number (any way of writing it: `0911223344`, `911223344`,
+`+251 911 22 33 44`); Ethio Telecom 09… and Safaricom 07… numbers are
+accepted and kept as `0911223344`, which is the account's username. The Users
+page asks for the number instead of a username; changing it changes how the
+person signs in and signs them out. People no longer edit their own number in
+their profile: an administrator does (it is where SMS codes go). Forgot
+password takes the phone number or the e-mail address.
+
+1. Back up the database, then `npm run db:setup`: the migration
+   `20261201100000_staff_sign_in_with_phone` changes data only. Every account
+   in use with an Ethiopian mobile number now signs in with it. An account is
+   left signing in with its old username when it has no mobile number, shares
+   its number with another account in use, or signs in through single sign-on.
+2. Before telling staff, list who still signs in with a username
+   (`npm run cli -- users:list`, the SIGN-IN column) and give each a number:
+   Users › Edit, or `npm run cli -- users:phone <username> <phone>` (for an
+   administrator without one, for example). Until then their old username
+   keeps working, so nobody is locked out by the upgrade.
+3. The first administrator of a new environment:
+   `npm run cli -- users:create --phone 0911223344 --email … --full-name … --role SUPER_ADMIN`.
+4. Development seed: the demo accounts sign in with `0911000010` (admin),
+   `0911000011` (useradmin), `0911000012` (manager), `0911000013` (auditor),
+   `0911000001` (jdoe), `0911000014` (mfa.demo), `0911000015` (officer),
+   `0911000016` (credit), `0911000017` (finance), `0911000018` (approver);
+   `prisma/demo-accounts.ts` lists them.
+
+**Credit scoring: the columns of a data set are configured as in gebeya-new.**
+A data set can start from a sample file (names from its header row, types
+guessed from the first rows, the phone column found), and is edited or deleted
+afterwards. A text column may list the values it holds: an upload is checked
+against them (a row with another value is rejected with the reason, a value
+typed in another case is kept as listed), and a scoring rule on it picks its
+value from that list. The rule editor offers only the conditions a field
+takes and enters a range as two numbers.
+
+- No migration: the columns are kept as before, a list of values is optional.
+- An edit is refused while the approved scoring model reads a column it would
+  remove, rename or retype, or a value it would drop from a list: the model is
+  changed first (and a second person approves that). Rows already uploaded
+  keep their values under the names they had until the next upload.
+- Deleting a data set deletes its rows and upload history; it is refused while
+  the model reads its columns. It needs *Credit Scoring › Delete*, which only
+  Super Admin holds by default (give it on Roles if credit managers should).
+
+**A payout core banking does not confirm keeps the loan on the books.** In the
+pilot, loans whose payout was recorded as failed (`fetch failed`, a 503 page)
+were repaid in full by their borrowers: the money had arrived. Now, when core
+banking refuses a payout or gives no clear answer, the loan is booked exactly
+as a paid-out one (receivables posted, schedule from that day, the provider's
+fund charged) and its payout is *Not confirmed*. The borrower is told by SMS
+that the bank is checking, and the app says so on the loan. On Disbursements ›
+*Not confirmed* (and on the dashboard), finance reconciles each against the
+bank statement, with a second person approving:
+
+- *The money reached the borrower*, with the bank's reference: the loan
+  carries on as booked, and the borrower gets the usual payout SMS.
+- *The money did not reach the borrower*: the loan is reversed — principal,
+  fee, tax and every charge since, in one journal — the money is back in the
+  provider's fund, and the borrower is told nothing is owed. Refused while
+  anything is repaid on the loan (reverse the repayments first).
+
+A request that provably never left the platform (the payout service not
+configured, the connection refused) still cancels the loan at once, as no
+money can have moved. Interrupted calls (a request left `SENT`) are booked
+the same way by the maintenance pass.
+
+1. No migration (the payout status is free text; `UNCONFIRMED` is new).
+2. Settings › Lending: *Keep the loan when core banking does not confirm the
+   payout* is on by default. Off, a refused payout cancels the loan at once
+   and an unanswered one waits for an operator, as before.
+3. Notifications › Templates: a new message, *Disbursement being confirmed*.
+4. Reconcile daily: until then an unconfirmed loan accrues and sends due
+   reminders like any other; a reversal takes every charge back.
+5. Reports: an unconfirmed payout counts as paid out (it is on the books) but
+   not as *Credited by the bank* until it is confirmed.
+6. Simulated core banking (development only) refuses an amount ending in
+   `.41` and leaves one ending in `.42` unanswered, to try the flow.
 
 ## Operations
 

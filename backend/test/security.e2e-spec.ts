@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { UNPREFIXED_ROUTES } from '#bootstrap/setup-app.js';
 import { collectRoutes, type RouteInfo } from '../src/cli/support/routes.js';
 import { SYSTEM_ROLES } from '#modules/authorization/domain/permission-catalogue.js';
+import { DEMO_PHONES } from '../prisma/demo-accounts.js';
 import { freshIp, unique, useApi, type ApiClient } from './support/api.js';
 
 /*
@@ -81,9 +82,9 @@ describe('CWE-285 improper authorisation', () => {
   it('an administrator cannot change, reset or delete a Super Admin', async () => {
     const useradmin = await api.as('useradmin');
     const found = await admin.get<Array<{ id: string; username: string; version: number }>>(
-      '/api/v1/users?search=admin&pageSize=50',
+      `/api/v1/users?search=${DEMO_PHONES.admin}&pageSize=50`,
     );
-    const target = found.body.data.find((u) => u.username === 'admin')!;
+    const target = found.body.data.find((u) => u.username === DEMO_PHONES.admin)!;
     const update = await useradmin.patch(`/api/v1/users/${target.id}`, {
       version: target.version,
       fullName: 'Taken Over',
@@ -306,7 +307,10 @@ describe('sessions', () => {
         clientIp: freshIp(),
         body: { username, password: 'Not-The-Password-1!' },
       });
-    const [known, unknown] = [await login('auditor'), await login(unique('nobody'))];
+    const [known, unknown] = [await login(DEMO_PHONES.auditor), await login(unique('nobody'))];
+    // A number no account signs in with reads the same too.
+    const stranger = await login('0799999999');
+    expect(stranger.body.error).toEqual(known.body.error);
     expect(known.status).toBe(401);
     expect(unknown.status).toBe(401);
     expect(unknown.body.error).toEqual(known.body.error);

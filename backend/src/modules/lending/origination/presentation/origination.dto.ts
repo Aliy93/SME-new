@@ -158,6 +158,8 @@ export const QueueRunDto = apiSchema(
   'LendingDisbursementQueueRun',
   z.object({
     markedUnknown: z.int(),
+    /** Interrupted payout requests, the loan booked until reconciliation. */
+    bookedUnconfirmed: z.int(),
     attempted: z.int(),
     results: z.record(z.string(), z.int()),
     paused: z.boolean(),

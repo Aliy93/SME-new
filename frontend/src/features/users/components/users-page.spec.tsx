@@ -209,7 +209,8 @@ describe('UsersPage', () => {
     const field = (name: RegExp) =>
       within(dialog).getAllByLabelText(name, { selector: 'input' })[0]!;
     fireEvent.change(field(/Full name/), { target: { value: 'New Person' } });
-    fireEvent.change(field(/Username/), { target: { value: 'new.person' } });
+    // Staff sign in with their mobile number: there is no username to choose.
+    expect(within(dialog).queryAllByLabelText(/Username/, { selector: 'input' })).toHaveLength(0);
     fireEvent.change(field(/Email/), { target: { value: 'new.person@nib.et' } });
     fireEvent.change(field(/Phone/), { target: { value: '+251911222333' } });
     fireEvent.change(field(/Temporary password/), { target: { value: 'Kx9#mPq2Lw!7' } });
@@ -230,7 +231,10 @@ describe('UsersPage', () => {
     );
     expect(
       api.calls.find((c) => c.method === 'POST' && c.path === '/api/users')!.body,
-    ).toMatchObject({ username: 'new.person' });
+    ).toMatchObject({ phoneNumber: '0911222333' });
+    expect(
+      api.calls.find((c) => c.method === 'POST' && c.path === '/api/users')!.body,
+    ).not.toHaveProperty('username');
 
     fireEvent.click(
       within(await menuFor('Abebe Kebede')).getByRole('menuitem', { name: /Edit user/ }),

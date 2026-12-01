@@ -14,8 +14,9 @@ function seedOf(accountNumber: string) {
 
 /**
  * Simulated core banking (CBS_SIMULATE, development only; always off in
- * production): sample accounts, always-successful disbursements, and stable
- * customer data and statements for credit scoring.
+ * production): sample accounts, successful disbursements, and stable customer
+ * data and statements for credit scoring. To try a payout the bank does not
+ * confirm, ask for an amount ending in .41 (refused) or .42 (no clear answer).
  */
 @Injectable()
 export class SimulatedLendingCoreBankingAdapter implements LendingCoreBanking {
@@ -31,7 +32,26 @@ export class SimulatedLendingCoreBankingAdapter implements LendingCoreBanking {
     ]);
   }
 
-  disburse(input: { requestId: string }): Promise<DisbursementCallResult> {
+  disburse(input: { requestId: string; amount: string }): Promise<DisbursementCallResult> {
+    const cents = (input.amount.split('.')[1] ?? '').padEnd(2, '0');
+    if (cents === '41') {
+      return Promise.resolve({
+        outcome: 'FAILED',
+        reference: null,
+        httpStatus: 422,
+        responseBody: JSON.stringify({ simulated: true, status: 'Failed', message: 'Simulated refusal' }),
+        errorMessage: 'Core banking refused the payout (simulated: an amount ending in .41).',
+      });
+    }
+    if (cents === '42') {
+      return Promise.resolve({
+        outcome: 'UNKNOWN',
+        reference: null,
+        httpStatus: 503,
+        responseBody: null,
+        errorMessage: 'Core banking responded 503 (simulated: an amount ending in .42).',
+      });
+    }
     return Promise.resolve({
       outcome: 'SUCCEEDED',
       reference: `SIM-${input.requestId.slice(0, 8).toUpperCase()}`,

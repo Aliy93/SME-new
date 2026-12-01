@@ -25,11 +25,45 @@ export interface DataColumn {
   name: string;
   type: DataColumnType;
   isIdentifier: boolean;
+  /**
+   * The values a text column may hold, as the provider writes them (as in
+   * Gebeya's data types). An upload is checked against them and scoring rules
+   * pick from them. None: any text.
+   */
+  options?: string[];
 }
 
 export interface DataSetDefinition {
   name: string;
   columns: DataColumn[];
+}
+
+export const MAX_COLUMN_OPTIONS = 100;
+const MAX_OPTION_LENGTH = 100;
+
+function optionIssues(column: DataColumn): FieldIssue[] {
+  const issues = new Issues();
+  const options = column.options ?? [];
+  if (!Array.isArray(options)) return [{ field: 'options', message: 'List the values.' }];
+  if (options.length === 0) return [];
+  if (column.isIdentifier)
+    issues.add('options', 'The identifier is a phone number: it has no list of values.');
+  else if (column.type !== 'string')
+    issues.add('options', 'Only a text column has a list of values.');
+  if (options.length > MAX_COLUMN_OPTIONS)
+    issues.add('options', `At most ${MAX_COLUMN_OPTIONS} values.`);
+  const seen = new Set<string>();
+  options.forEach((option, index) => {
+    const text = typeof option === 'string' ? option.trim() : '';
+    if (!text) issues.add(['options', index], 'A value cannot be empty.');
+    else if (text.length > MAX_OPTION_LENGTH)
+      issues.add(['options', index], `Use at most ${MAX_OPTION_LENGTH} characters.`);
+    else if (containsMarkup(text))
+      issues.add(['options', index], 'A value cannot contain HTML or script markup.');
+    if (seen.has(text.toLowerCase())) issues.add(['options', index], `"${text}" is listed twice.`);
+    seen.add(text.toLowerCase());
+  });
+  return issues.list;
 }
 
 function columnIssues(column: DataColumn): FieldIssue[] {
@@ -39,7 +73,21 @@ function columnIssues(column: DataColumn): FieldIssue[] {
   else if (name.length > 60) issues.add('name', 'Use at most 60 characters.');
   checkOneOf(issues, 'type', column.type, DATA_COLUMN_TYPES);
   if (typeof column.isIdentifier !== 'boolean') issues.add('isIdentifier', 'Choose yes or no.');
+  issues.list.push(...optionIssues(column));
   return issues.list;
+}
+
+/** A column as it is kept: names and values trimmed, no empty list of values. */
+export function cleanColumn(column: DataColumn): DataColumn {
+  const options = (column.options ?? [])
+    .map((o) => (typeof o === 'string' ? o.trim() : o))
+    .filter((o) => o !== '');
+  return {
+    name: typeof column.name === 'string' ? column.name.trim() : column.name,
+    type: column.type,
+    isIdentifier: column.isIdentifier,
+    ...(options.length ? { options } : {}),
+  };
 }
 
 /** Everything wrong with a data set declaration. */
@@ -71,11 +119,16 @@ export function parseColumns(raw: string): DataColumn[] {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    const columns = parsed.map((c: Record<string, unknown>) => ({
-      name: typeof c?.name === 'string' ? c.name.trim() : '',
-      type: c?.type as DataColumnType,
-      isIdentifier: c?.isIdentifier === true || c?.isIdentifier === 'true',
-    }));
+    const columns = parsed.map((c: Record<string, unknown>) =>
+      cleanColumn({
+        name: typeof c?.name === 'string' ? c.name.trim() : '',
+        type: c?.type as DataColumnType,
+        isIdentifier: c?.isIdentifier === true || c?.isIdentifier === 'true',
+        options: Array.isArray(c?.options)
+          ? (c.options as unknown[]).filter((o): o is string => typeof o === 'string')
+          : [],
+      }),
+    );
     return columns.every((c) => columnIssues(c).length === 0) ? columns : [];
   } catch {
     return [];
@@ -148,27 +201,34 @@ function isValidDate(text: string) {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === text;
 }
 
+/** The rows of an .xlsx or .csv file, header first. */
+function readRows(bytes: Uint8Array, fileName: string, readWorkbook: ReadWorkbook): string[][] {
+  if (bytes.byteLength > MAX_UPLOAD_BYTES) throw new UploadError('The file is larger than 10 MB.');
+  const lower = fileName.toLowerCase();
+  try {
+    if (lower.endsWith('.xlsx')) return readWorkbook(bytes);
+    if (lower.endsWith('.csv'))
+      return readCsvRows(new TextDecoder('utf-8').decode(bytes).replace(/^\u{FEFF}/u, ''));
+    throw new UploadError('Upload an .xlsx or .csv file.');
+  } catch (error) {
+    if (error instanceof UploadError) throw error;
+    if (error instanceof SpreadsheetError) throw new UploadError(error.message);
+    throw new UploadError('The file could not be read.');
+  }
+}
+
+/** "Retail, Food, Services" (the first few of a long list). */
+function listOf(options: readonly string[]): string {
+  return options.length > 8 ? `${options.slice(0, 8).join(', ')}, …` : options.join(', ');
+}
+
 export function parseUpload(
   bytes: Uint8Array,
   fileName: string,
   columns: DataColumn[],
   readWorkbook: ReadWorkbook,
 ): ParsedUpload {
-  if (bytes.byteLength > MAX_UPLOAD_BYTES) throw new UploadError('The file is larger than 10 MB.');
-
-  let rows: string[][];
-  const lower = fileName.toLowerCase();
-  try {
-    if (lower.endsWith('.xlsx')) rows = readWorkbook(bytes);
-    else if (lower.endsWith('.csv'))
-      rows = readCsvRows(new TextDecoder('utf-8').decode(bytes).replace(/^\u{FEFF}/u, ''));
-    else throw new UploadError('Upload an .xlsx or .csv file.');
-  } catch (error) {
-    if (error instanceof UploadError) throw error;
-    if (error instanceof SpreadsheetError) throw new UploadError(error.message);
-    throw new UploadError('The file could not be read.');
-  }
-
+  const rows = readRows(bytes, fileName, readWorkbook);
   if (rows.length < 2) throw new UploadError('The file has a header row but no data.');
   if (rows.length - 1 > MAX_DATA_ROWS)
     throw new UploadError(`At most ${MAX_DATA_ROWS.toLocaleString()} rows per upload.`);
@@ -240,6 +300,17 @@ export function parseUpload(
           return;
         }
         data[column.name] = value;
+      } else if (column.options?.length) {
+        // Kept as the list writes it, so a rule matches however the cell was typed.
+        const listed = column.options.find((o) => o.toLowerCase() === value.toLowerCase());
+        if (!listed) {
+          rejections.push({
+            row: rowNumber,
+            reason: `${column.name} must be one of ${listOf(column.options)} (got "${value.slice(0, 30)}").`,
+          });
+          return;
+        }
+        data[column.name] = listed;
       } else {
         data[column.name] = value.slice(0, 500);
       }
@@ -250,4 +321,141 @@ export function parseUpload(
   });
 
   return { totalRows: rows.length - 1, accepted, rejections };
+}
+
+// ── Reading the columns of a sample file ─────────────────────────────────────
+
+/** Rows looked at to guess a column's type. */
+const SAMPLE_ROWS = 200;
+/** A text column with at most this many different values offers them as its list. */
+const MAX_SEEN_VALUES = 20;
+const PHONE_HEADER = /^(phone|phonenumber|mobile|mobilenumber|msisdn|telephone|tel|customerphone)$/;
+
+export interface SampleColumn extends DataColumn {
+  /** The different values of a text column in the sample (a list to offer), or none. */
+  seen: string[];
+}
+
+/**
+ * The columns of a sample file, as Gebeya reads them from a data type's
+ * sample: the header row names them, a few rows guess each type (number when
+ * every value is one, date when every value is YYYY-MM-DD) and the phone
+ * column is marked as the identifier. Nothing is stored.
+ */
+export function readSampleColumns(
+  bytes: Uint8Array,
+  fileName: string,
+  readWorkbook: ReadWorkbook,
+): { columns: SampleColumn[]; sampledRows: number } {
+  const rows = readRows(bytes, fileName, readWorkbook);
+  if (rows.length === 0 || rows[0]!.every((h) => !h.trim())) {
+    throw new UploadError('The file has no header row.');
+  }
+  const sample = rows.slice(1, 1 + SAMPLE_ROWS);
+  const taken = new Set<string>();
+  const read = rows[0]!.slice(0, 60).map((header, index) => {
+    const base = header.trim().slice(0, 56) || `Column ${index + 1}`;
+    let name = header.trim().slice(0, 60) || `Column ${index + 1}`;
+    for (let n = 2; taken.has(normalizeFieldName(name)); n += 1) name = `${base} ${n}`;
+    taken.add(normalizeFieldName(name));
+    const values = sample.map((cells) => (cells[index] ?? '').trim()).filter(Boolean);
+    const every = (test: (value: string) => boolean) => values.length > 0 && values.every(test);
+    return {
+      name,
+      values,
+      phones: every((v) => /^[+]?[0-9 ()-]+$/.test(v) && isValidEthiopianPhone(normalizePhone(v))),
+      numbers: every((v) => /^-?\d+(\.\d+)?$/.test(v.replace(/,/g, ''))),
+      dates: every(isValidDate),
+    };
+  });
+  // The identifier: a column named like a phone number, else the first holding only phone numbers.
+  const identifier =
+    read.find(
+      (c) => PHONE_HEADER.test(normalizeFieldName(c.name)) && (c.phones || c.values.length === 0),
+    ) ?? read.find((c) => c.phones);
+  const columns = read.map((c): SampleColumn => {
+    if (c === identifier) return { name: c.name, type: 'string', isIdentifier: true, seen: [] };
+    const type: DataColumnType = c.numbers ? 'number' : c.dates ? 'date' : 'string';
+    const distinct = [
+      ...new Map(
+        c.values
+          .filter((v) => !containsMarkup(v))
+          .map((v) => [v.toLowerCase(), v.slice(0, MAX_OPTION_LENGTH)]),
+      ).values(),
+    ].sort((a, b) => a.localeCompare(b));
+    return {
+      name: c.name,
+      type,
+      isIdentifier: false,
+      seen: type === 'string' && distinct.length <= MAX_SEEN_VALUES ? distinct : [],
+    };
+  });
+  return { columns, sampledRows: sample.length };
+}
+
+// ── Changing a data set the scoring model reads ──────────────────────────────
+
+/** A rule of the provider's scoring model, as far as its data set columns are concerned. */
+export interface ModelRuleUse {
+  field: string;
+  operator: string;
+  value: string;
+}
+
+/**
+ * Why a data set cannot change as asked: the scoring model (approved by a
+ * second person) reads its columns by name and type, and picks text values
+ * from a column's list. Renaming, retyping or removing such a column, or
+ * dropping a value a rule uses, would quietly change scores; the model is
+ * changed first. Empty when the change is safe.
+ */
+export function dataSetChangeProblems(
+  before: readonly DataColumn[],
+  after: readonly DataColumn[] | null,
+  rules: readonly ModelRuleUse[],
+): string[] {
+  const problems: string[] = [];
+  const used = new Map<string, ModelRuleUse[]>();
+  for (const rule of rules) {
+    const key = normalizeFieldName(rule.field);
+    used.set(key, [...(used.get(key) ?? []), rule]);
+  }
+  for (const column of before) {
+    if (column.isIdentifier) continue;
+    const key = normalizeFieldName(column.name);
+    const uses = used.get(key);
+    if (!uses) continue;
+    const next = after?.find((c) => normalizeFieldName(c.name) === key);
+    if (!next || next.isIdentifier) {
+      problems.push(
+        after
+          ? `"${column.name}" is scored by the model: take it out of the model before removing or renaming it.`
+          : `"${column.name}" is scored by the model: take it out of the model before deleting the data set.`,
+      );
+      continue;
+    }
+    if (next.type !== column.type) {
+      problems.push(
+        `"${column.name}" is scored by the model: its type cannot change while the model uses it.`,
+      );
+      continue;
+    }
+    const listed = next.options?.length ? new Set(next.options.map((o) => o.toLowerCase())) : null;
+    if (!listed) continue;
+    const missing = [
+      ...new Set(
+        uses
+          .filter((r) => ['==', '!=', 'in'].includes(r.operator))
+          .flatMap((r) => (r.operator === 'in' ? r.value.split(',') : [r.value]))
+          .map((v) => v.trim())
+          .filter((v) => v && !listed.has(v.toLowerCase())),
+      ),
+    ];
+    if (missing.length) {
+      problems.push(
+        `"${column.name}" is scored by the model with ${listOf(missing)}, which ${missing.length === 1 ? 'is' : 'are'} not in its list of values.`,
+      );
+    }
+  }
+  return problems;
 }

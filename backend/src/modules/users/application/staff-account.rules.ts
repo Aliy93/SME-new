@@ -81,7 +81,8 @@ export function assertRestrictable(
 export interface AccountChanges {
   fullName?: string;
   email?: string;
-  phoneNumber?: string | null;
+  /** In its stored form (0911223344): the number the account signs in with. */
+  phoneNumber?: string;
   branchCode?: string | null;
   status?: UserStatus;
   roles?: string[];
@@ -97,7 +98,8 @@ export const sameRoles = (a: readonly string[], b: readonly string[]): boolean =
  * Do the changes only take access away? True when the status becomes DISABLED,
  * or LOCKED on an account in use, and everything else stays as it is (the
  * console sends the whole form). A disabled account is not "locked": unlocking
- * is open to more people than enabling.
+ * is open to more people than enabling. The mobile number is compared with the
+ * sign-in name: giving an older account its number changes how it signs in.
  */
 export function onlyTakesAccessAway(user: User, changes: AccountChanges): boolean {
   const { status } = changes;
@@ -110,7 +112,7 @@ export function onlyTakesAccessAway(user: User, changes: AccountChanges): boolea
     restricts &&
     same(changes.fullName, user.fullName) &&
     same(changes.email?.toLowerCase(), user.email) &&
-    same(changes.phoneNumber, user.phoneNumber) &&
+    same(changes.phoneNumber, user.username) &&
     same(changes.branchCode, user.branchCode) &&
     (changes.roles === undefined || sameRoles(changes.roles, user.roleCodes))
   );

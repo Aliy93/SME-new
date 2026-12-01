@@ -267,7 +267,13 @@ export class ApplicationsUseCases {
     return {
       applicationId: created.application.id,
       applicationNo: created.application.applicationNo,
-      status: disbursement === 'SUCCEEDED' ? 'DISBURSED' : disbursement === 'FAILED' ? 'FAILED' : 'APPROVED',
+      // A payout the bank did not confirm still made a loan: it is on the books until reconciliation.
+      status:
+        disbursement === 'SUCCEEDED' || disbursement === 'UNCONFIRMED'
+          ? 'DISBURSED'
+          : disbursement === 'FAILED'
+            ? 'FAILED'
+            : 'APPROVED',
       loanId: created.loanId,
       disbursement,
     };

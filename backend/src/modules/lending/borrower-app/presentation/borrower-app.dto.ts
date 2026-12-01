@@ -8,6 +8,13 @@ import { MAX_DOCUMENT_BYTES } from '#modules/lending/domain/document-files.js';
 
 export const Money = z.int();
 
+/**
+ * A loan as the app shows it. `payoutUnconfirmed`: core banking did not
+ * confirm the payout, so the bank is checking whether the money arrived (the
+ * loan is cancelled and nothing is owed if it did not).
+ */
+const AppLoanViewSchema = LoanViewSchema.extend({ payoutUnconfirmed: z.boolean() });
+
 export const BrandingDto = apiSchema(
   'LendingBranding',
   z.object({
@@ -77,7 +84,7 @@ export const HomeDto = apiSchema(
     providers: z.array(
       z.object({ id: z.string(), name: z.string(), colorHex: z.string(), icon: z.string(), openLoans: z.int() }),
     ),
-    loans: z.array(LoanViewSchema.extend({ providerId: z.string() })),
+    loans: z.array(AppLoanViewSchema.extend({ providerId: z.string() })),
     /** Open applications: SUBMITTED (with a loan officer) or AWAITING_DOCUMENTS. */
     pending: z.array(
       z.object({ id: z.string(), productName: z.string(), providerId: z.string(), amount: Money, status: z.string() }),
@@ -220,7 +227,7 @@ export const BorrowerApplicationDto = apiSchema(
   }),
 );
 
-export const BorrowerLoanDto = apiSchema('LendingBorrowerLoan', LoanViewSchema);
+export const BorrowerLoanDto = apiSchema('LendingBorrowerLoan', AppLoanViewSchema);
 
 export const RepayStartedDto = apiSchema(
   'LendingRepaymentStarted',

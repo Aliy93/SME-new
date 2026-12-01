@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SIGN_IN_PHONE_MESSAGE, signInPhone } from '../domain/sign-in.js';
 
 /**
  * Request contracts for the users API (validated before any processing and
@@ -11,23 +12,23 @@ import { z } from 'zod';
  */
 export const PASSWORD_POLICY = z.string().min(1).max(256);
 
-const username = z
+/**
+ * Staff sign in with their mobile number: 0911223344, 911223344, +251911223344
+ * or 251911223344 (Ethio Telecom 09…, Safaricom 07…). It is stored as 0911223344.
+ */
+const mobile = z
   .string()
   .trim()
-  .toLowerCase()
-  .regex(/^[a-z0-9][a-z0-9._-]{2,63}$/, 'Letters, digits, dot, dash, underscore (3–64)');
-const phone = z
-  .string()
-  .trim()
-  .regex(/^\+?\d{7,15}$/, 'Invalid phone number');
+  .max(32)
+  .refine((v) => signInPhone(v) !== null, SIGN_IN_PHONE_MESSAGE);
 const branch = z.string().trim().min(1).max(16);
 const roles = z.array(z.string().trim().min(1).max(64)).min(1).max(20);
 
 export const CreateUserSchema = z.strictObject({
-  username,
+  /** The mobile number: the account signs in with it. */
+  phoneNumber: mobile,
   email: z.email().max(254),
   fullName: z.string().trim().min(2).max(160),
-  phoneNumber: phone.nullish(),
   password: PASSWORD_POLICY,
   branchCode: branch.nullish(),
   roles,
@@ -39,7 +40,8 @@ export const UpdateUserSchema = z
     version: z.int().min(1),
     fullName: z.string().trim().min(2).max(160).optional(),
     email: z.email().max(254).optional(),
-    phoneNumber: phone.nullish(),
+    /** A new number is a new sign-in name (the account's sessions end). It cannot be removed. */
+    phoneNumber: mobile.optional(),
     branchCode: branch.nullish(),
     status: z.enum(['ACTIVE', 'LOCKED', 'DISABLED']).optional(),
     roles: roles.optional(),
@@ -47,12 +49,14 @@ export const UpdateUserSchema = z
   .refine((v) => Object.keys(v).length > 1, { message: 'Nothing to update' });
 export type UpdateUserBody = z.infer<typeof UpdateUserSchema>;
 
-/** Self-service: display name and phone only (e-mail changes need verification). */
+/**
+ * Self-service: the display name only. The mobile number is the sign-in name
+ * and e-mail changes need verification: administrators change them.
+ */
 export const UpdateMyProfileSchema = z
   .strictObject({
     version: z.int().min(1),
     fullName: z.string().trim().min(2).max(160).optional(),
-    phoneNumber: phone.nullish(),
   })
   .refine((v) => Object.keys(v).length > 1, { message: 'Nothing to update' });
 export type UpdateMyProfileBody = z.infer<typeof UpdateMyProfileSchema>;

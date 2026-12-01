@@ -349,8 +349,9 @@ async function main() {
   };
 
   // ── Setup: lenders, capital and products, through maker–checker ──────────
-  const admin = await new Staff(api, 'admin', seedPassword, '10.20.0.1').signIn();
-  const approver = await new Staff(api, 'approver', seedPassword, '10.20.0.2').signIn();
+  // Staff sign in with their mobile number: the seeded admin and approver (prisma/demo-accounts.ts).
+  const admin = await new Staff(api, '0911000010', seedPassword, '10.20.0.1').signIn();
+  const approver = await new Staff(api, '0911000018', seedPassword, '10.20.0.2').signIn();
   async function makeAndCheck(label, route, body, what) {
     const asked = await admin.post(label, route, body);
     if (asked.status !== 202)

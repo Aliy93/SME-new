@@ -29,6 +29,7 @@ import { fuzzyFilter, fuzzyMatch } from '@/shared/lib/fuzzy';
 import { COLOR_MODE_ICON } from '@/shared/theme/theme-switcher';
 import { useTheme } from '@/shared/theme/theme-provider';
 import { Badge } from '@/shared/ui/badge';
+import { signInLabel } from '@/shared/lib/phone';
 import {
   CommandPalette,
   Kbd,
@@ -199,7 +200,7 @@ export function QuickSearch({
         id: 'action:sign-out',
         kind: 'action',
         label: t('actions.signOut'),
-        description: user?.username,
+        description: user ? signInLabel(user.username) : undefined,
         icon: <LogOut />,
         keywords: t('keywords.signOut').split(','),
         run: () => logout.mutate(undefined),

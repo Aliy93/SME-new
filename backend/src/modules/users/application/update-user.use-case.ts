@@ -17,8 +17,10 @@ import {
 } from '#core/domain/errors/app-error.js';
 import { AuthorizationService } from '#modules/authorization/application/authorization.service.js';
 import { grantsUnscoped } from '#modules/authorization/domain/permission.js';
+import { SIGN_IN_PHONE_MESSAGE, signInPhone } from '../domain/sign-in.js';
 import type { User, UserStatus } from '../domain/user.entity.js';
 import { USER_REPOSITORY, type UserRepository } from '../domain/user.repository.js';
+import { phoneTaken } from './create-user.use-case.js';
 import {
   assertManageable,
   assertRestrictable,
@@ -34,10 +36,19 @@ export interface UpdateUserInput {
   version: number;
   fullName?: string;
   email?: string;
-  phoneNumber?: string | null;
+  /** The mobile number the account signs in with (any written form). */
+  phoneNumber?: string;
   branchCode?: string | null;
   status?: UserStatus;
   roles?: string[];
+}
+
+/** The input with the mobile number in its stored form (refused when it is not a mobile number). */
+function withStoredPhone<T extends { phoneNumber?: string }>(input: T): T {
+  if (input.phoneNumber === undefined) return input;
+  const phone = signInPhone(input.phoneNumber);
+  if (!phone) throw new ValidationError([{ field: 'phoneNumber', message: SIGN_IN_PHONE_MESSAGE }]);
+  return { ...input, phoneNumber: phone };
 }
 
 @Injectable()
@@ -56,10 +67,11 @@ export class UpdateUserUseCase implements UseCase<UpdateUserInput, User> {
   async onlyTakesAccessAway(input: UpdateUserInput): Promise<boolean> {
     const user = await this.users.getById(input.id);
     this.authz.assert(input.principal, UserPermissions.update, userResource(user));
-    return onlyTakesAccessAway(user, input);
+    return onlyTakesAccessAway(user, withStoredPhone(input));
   }
 
-  async execute(input: UpdateUserInput): Promise<User> {
+  async execute(raw: UpdateUserInput): Promise<User> {
+    const input = withStoredPhone(raw);
     const { principal } = input;
     const { updated, signOut } = await this.tx.run(async () => {
       const user = await this.users.getById(input.id);
@@ -80,14 +92,17 @@ export class UpdateUserUseCase implements UseCase<UpdateUserInput, User> {
       if (input.branchCode !== undefined && input.branchCode !== user.branchCode) signOut = 'branch_changed';
 
       user.updateProfile(
-        {
-          fullName: input.fullName,
-          email: input.email,
-          phoneNumber: input.phoneNumber,
-          branchCode: input.branchCode,
-        },
+        { fullName: input.fullName, email: input.email, branchCode: input.branchCode },
         principal.userId,
       );
+
+      // A new number is a new sign-in name: free, and the old sessions end.
+      if (input.phoneNumber !== undefined && input.phoneNumber !== user.username) {
+        const holder = await this.users.signInNameHolder(input.phoneNumber);
+        if (holder && holder.id !== user.id) throw phoneTaken(holder.deleted);
+        user.changeSignInPhone(input.phoneNumber, principal.userId);
+        signOut = 'sign_in_phone_changed';
+      }
 
       if (input.roles) {
         const roles = await this.users.findRoles(input.roles);

@@ -28,6 +28,13 @@ export interface DisbursementCallResult {
   httpStatus: number | null;
   responseBody: string | null;
   errorMessage: string | null;
+  /**
+   * False only when the request provably never left the platform (the payout
+   * service is not configured, or the connection was refused before anything
+   * was sent): then no money can have moved. Otherwise even a refusal may
+   * have paid, which reconciliation finds out.
+   */
+  sent?: boolean;
 }
 
 /** Account-list answer → usable accounts (closed, dormant and blocked ones dropped). */

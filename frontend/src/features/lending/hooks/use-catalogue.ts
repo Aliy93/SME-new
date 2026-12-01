@@ -210,6 +210,35 @@ export const useCreateDataSet = () =>
     { providerId: string; name: string; columns: unknown[] }
   >(({ providerId, ...body }) => ({ path: `/credit-scoring/${seg(providerId)}/data-sets`, body }));
 
+/** The columns of a sample file, to fill the data set form (nothing is stored). */
+export const useSampleColumns = () =>
+  useLendingAction<
+    'POST /lending/credit-scoring/{providerId}/data-sets/sample',
+    { providerId: string; file: { name: string; content: string } }
+  >(
+    ({ providerId, file }) => ({
+      path: `/credit-scoring/${seg(providerId)}/data-sets/sample`,
+      body: { file },
+    }),
+    { invalidates: false },
+  );
+
+export const useUpdateDataSet = () =>
+  useLendingAction<
+    'PATCH /lending/credit-scoring/data-sets/{id}',
+    { id: string; version: number; name: string; columns: unknown[] }
+  >(({ id, ...body }) => ({
+    path: `/credit-scoring/data-sets/${seg(id)}`,
+    method: 'PATCH',
+    body,
+  }));
+
+export const useDeleteDataSet = () =>
+  useLendingAction<'DELETE /lending/credit-scoring/data-sets/{id}', { id: string }>(({ id }) => ({
+    path: `/credit-scoring/data-sets/${seg(id)}`,
+    method: 'DELETE',
+  }));
+
 export const useUploadDataSet = () =>
   useLendingAction<
     'POST /lending/credit-scoring/data-sets/{id}/uploads',

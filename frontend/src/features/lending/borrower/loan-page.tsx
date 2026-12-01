@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowDownLeft,
   CalendarClock,
+  Clock,
   Check,
   ChevronRight,
   Delete,
@@ -148,6 +149,12 @@ function LoanView({ detail, updatedAt }: Readonly<{ detail: Detail; updatedAt: n
   return (
     <>
       <MiniMain>
+        {loan.payoutUnconfirmed ? (
+          // The bank has not confirmed the money arrived: the loan is cancelled if it did not.
+          <Notice tone="amber" role="status" icon={<Clock />} className="mini-rise mb-3">
+            {t('payoutUnconfirmed', { account: loan.disbursementAccount.slice(-4) })}
+          </Notice>
+        ) : null}
         <section className={cn(card, 'mini-rise p-5')} aria-labelledby="loan-owed">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">

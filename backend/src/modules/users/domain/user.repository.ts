@@ -32,6 +32,11 @@ export interface UserDirectoryFilter {
 
 export interface UserRepository extends Repository<User> {
   findByUsername(username: string): Promise<User | null>;
+  /**
+   * The account holding a sign-in name, deleted ones included: the name stays
+   * taken while a deleted account can still be restored.
+   */
+  signInNameHolder(username: string): Promise<{ id: string; deleted: boolean } | null>;
   findByEmail(email: string): Promise<User | null>;
   findByExternalIdentity(provider: string, subject: string): Promise<User | null>;
   findPageConstrained(

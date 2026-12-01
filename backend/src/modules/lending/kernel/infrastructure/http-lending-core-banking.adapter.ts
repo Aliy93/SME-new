@@ -124,6 +124,7 @@ export class HttpLendingCoreBankingAdapter implements LendingCoreBanking {
         httpStatus: null,
         responseBody: null,
         errorMessage: 'Disbursement service is not configured.',
+        sent: false,
       };
     }
     try {
@@ -149,6 +150,7 @@ export class HttpLendingCoreBankingAdapter implements LendingCoreBanking {
         httpStatus: null,
         responseBody: null,
         errorMessage: `${failure.code ?? 'NETWORK'}: ${failure.message}`.slice(0, 1000),
+        ...(failure.reached === false ? { sent: false } : {}),
       };
     }
   }

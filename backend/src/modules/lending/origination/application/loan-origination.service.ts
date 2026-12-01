@@ -41,15 +41,18 @@ import { APPLICATIONS, type ApplicationRepository } from './ports/application.re
 import {
   DISBURSEMENT_ATTEMPTS,
   type AttemptOutcome,
+  type DisbursementAttemptRecord,
   type DisbursementAttemptRepository,
 } from './ports/disbursement-attempt.repository.js';
 
 /**
  * From an approved application to a loan on the books. Creating the loan only
  * reserves the principal against the provider's fund: nothing is posted and
- * nothing accrues until core banking confirms the money moved (the previous
- * system booked and charged interest first, and left borrowers owing on
- * transfers that failed).
+ * nothing accrues before the payout is sent. A payout core banking confirms
+ * books the loan. One it refuses or leaves unanswered may still have paid
+ * (the pilot found such loans repaid in full), so by default it books the loan
+ * too, until reconciliation confirms it or reverses the loan with every
+ * charge, and the borrower owes nothing.
  */
 @Injectable()
 export class LoanOrigination {
@@ -168,24 +171,56 @@ export class LoanOrigination {
 
   /** Core banking confirmed the transfer: the loan goes on the books from `businessDay`. */
   confirm(attemptId: string, outcome: AttemptOutcome, actor: LendingActor, businessDay: Day = today()): Promise<LoanRecord> {
+    return this.book(attemptId, outcome, actor, businessDay, 'SUCCEEDED');
+  }
+
+  /**
+   * Core banking refused the payout or gave no clear answer, but the money may
+   * have reached the borrower (the pilot found failed payouts that borrowers
+   * then repaid). The loan goes on the books as paid out, exactly as a
+   * confirmed one would, so the bank is covered; reconciliation then confirms
+   * the payout or reverses the loan.
+   */
+  bookUnconfirmed(
+    attemptId: string,
+    outcome: AttemptOutcome,
+    actor: LendingActor,
+    businessDay: Day = today(),
+  ): Promise<LoanRecord> {
+    return this.book(attemptId, outcome, actor, businessDay, 'UNCONFIRMED');
+  }
+
+  private book(
+    attemptId: string,
+    outcome: AttemptOutcome,
+    actor: LendingActor,
+    businessDay: Day,
+    payout: 'SUCCEEDED' | 'UNCONFIRMED',
+  ): Promise<LoanRecord> {
     return this.tx.run(async () => {
       const { attempt, loan } = await this.lockAttempt(attemptId);
-      if (attempt.status === 'SUCCEEDED' && loan.status !== 'PENDING_DISBURSEMENT') return loan;
+      if (attempt.status === payout && loan.status !== 'PENDING_DISBURSEMENT') return loan;
       if (loan.status !== 'PENDING_DISBURSEMENT' || !['SENT', 'UNKNOWN', 'PENDING'].includes(attempt.status)) {
         throw new ApiError(
           409,
-          `This disbursement cannot be confirmed (loan ${loan.status}, attempt ${attempt.status}).`,
+          `This disbursement cannot be ${payout === 'SUCCEEDED' ? 'confirmed' : 'booked'} (loan ${loan.status}, attempt ${attempt.status}).`,
         );
       }
       const compiled = compileTerms(parseTerms(loan.terms));
       const { state, charges } = openLoan(compiled, businessDay);
       const principal = compiled.principal;
+      const said =
+        payout === 'SUCCEEDED'
+          ? outcome.reference
+            ? ` (CBS ${outcome.reference})`
+            : ''
+          : ' (payout not confirmed by core banking: to reconcile)';
       const journal = await this.ledger.post({
         providerId: loan.providerId,
         loanId: loan.id,
         businessDay,
         type: 'DISBURSEMENT',
-        description: `Disbursement of ${loan.loanNumber}${outcome.reference ? ` (CBS ${outcome.reference})` : ''}`,
+        description: `Disbursement of ${loan.loanNumber}${said}`,
         idempotencyKey: `DISBURSEMENT:${loan.id}`,
         createdById: actor.id,
         lines: [
@@ -206,17 +241,140 @@ export class LoanOrigination {
         maturityDay: state.maturityDay,
       });
       await this.loans.adjustReservedFunds(loan.providerId, -principal);
-      await this.attempts.complete(attempt.id, 'SUCCEEDED', outcome, actor.type === 'ADMIN' ? actor.id : null);
+      if (payout === 'SUCCEEDED') {
+        await this.attempts.complete(attempt.id, 'SUCCEEDED', outcome, actor.type === 'ADMIN' ? actor.id : null);
+      } else {
+        await this.attempts.markUnconfirmed(attempt.id, outcome);
+      }
       await this.applications.setStatus(loan.applicationId, 'DISBURSED');
-      this.record(actor, 'LOAN_DISBURSED', loan.id, {
+      this.record(actor, payout === 'SUCCEEDED' ? 'LOAN_DISBURSED' : 'LOAN_BOOKED_PAYOUT_UNCONFIRMED', loan.id, {
         loanNumber: loan.loanNumber,
         journalNo: journal.journalNo,
         reference: outcome.reference,
+        ...(payout === 'UNCONFIRMED' ? { httpStatus: outcome.httpStatus, error: outcome.errorMessage } : {}),
         fee: centsToDecimal(charges.fee),
         taxOnFee: centsToDecimal(charges.taxOnFee),
       });
       return (await this.loans.find(loan.id))!;
     }, RETRY_DEADLOCKS);
+  }
+
+  /** Reconciliation found the money in the borrower's account: the loan carries on as booked. */
+  confirmBookedPayout(
+    attemptId: string,
+    input: { reference: string; note: string },
+    actor: LendingActor,
+  ): Promise<{ loan: LoanRecord; attempt: DisbursementAttemptRecord }> {
+    return this.tx.run(async () => {
+      const { attempt, loan } = await this.lockAttempt(attemptId);
+      if (attempt.status !== 'UNCONFIRMED') {
+        throw new ApiError(409, `Only a payout booked without confirmation can be confirmed (this one is ${attempt.status}).`);
+      }
+      await this.attempts.complete(
+        attempt.id,
+        'SUCCEEDED',
+        { reference: input.reference, note: input.note },
+        actor.type === 'ADMIN' ? actor.id : null,
+      );
+      this.record(actor, 'LOAN_PAYOUT_CONFIRMED', loan.id, {
+        loanNumber: loan.loanNumber,
+        reference: input.reference,
+        bankSaid: attempt.errorMessage,
+        note: input.note,
+      });
+      return { loan, attempt: (await this.attempts.find(attempt.id))! };
+    }, RETRY_DEADLOCKS);
+  }
+
+  /**
+   * Why a loan booked without a confirmed payout cannot be reversed now, or
+   * null when it can: as for a returned payout, nothing may be repaid on it
+   * (repayments are reversed first, a credit refunded first).
+   */
+  async unconfirmedPayoutProblem(loan: LoanRecord): Promise<string | null> {
+    if (loan.status !== 'ACTIVE') return `The loan is ${loan.status.toLowerCase().replace(/_/g, ' ')}: it can no longer be reversed.`;
+    if (loan.creditBalance > 0) return 'Refund the overpayment held on this loan first.';
+    const posted = (await this.repayments.forLoan(loan.id)).filter((r) => r.status === 'POSTED');
+    if (posted.length) {
+      return 'The borrower has repaid on this loan, which suggests the money arrived. If it did not, reverse the repayments first.';
+    }
+    return null;
+  }
+
+  /**
+   * Reconciliation found the money never reached the borrower: the loan
+   * leaves the books as if it had not been paid out (one journal mirrors all
+   * of its journals), the money is back in the provider's fund, and the
+   * borrower owes nothing.
+   */
+  reverseUnconfirmedPayout(
+    attemptId: string,
+    input: { note: string },
+    actor: LendingActor,
+  ): Promise<{ loan: LoanRecord; journalNo: string | null }> {
+    return this.tx.run(async () => {
+      const { attempt, loan } = await this.lockAttempt(attemptId);
+      if (attempt.status !== 'UNCONFIRMED') {
+        throw new ApiError(409, `Only a payout booked without confirmation can be found not to have arrived (this one is ${attempt.status}).`);
+      }
+      const problem = await this.unconfirmedPayoutProblem(loan);
+      if (problem) throw new ApiError(409, problem);
+      const journalNo = await this.takeOffBooks(loan, {
+        description: `Payout of ${loan.loanNumber} did not reach the borrower (reconciliation): ${input.note}`.slice(0, 500),
+        idempotencyKey: `REVERSAL:UNCONFIRMED:${loan.id}`,
+        actor,
+      });
+      await this.attempts.complete(
+        attempt.id,
+        'FAILED',
+        { errorMessage: `Reconciliation: the money did not reach the borrower. ${input.note}`, note: input.note },
+        actor.type === 'ADMIN' ? actor.id : null,
+      );
+      this.record(actor, 'LOAN_PAYOUT_NOT_RECEIVED', loan.id, {
+        loanNumber: loan.loanNumber,
+        journalNo,
+        bankSaid: attempt.errorMessage,
+        note: input.note,
+      });
+      return { loan: (await this.loans.find(loan.id))!, journalNo };
+    }, RETRY_DEADLOCKS);
+  }
+
+  /**
+   * The loan leaves the books: one journal mirrors what all of its journals
+   * add up to (principal, fee, tax and the charges accrued since), so every
+   * balance it touched is back where it was. In the caller's transaction,
+   * with the provider's funds and the loan locked.
+   */
+  private async takeOffBooks(
+    loan: LoanRecord,
+    input: { description: string; idempotencyKey: string; actor: LendingActor },
+  ): Promise<string | null> {
+    const journal = await this.ledger.reverseLoan(loan, {
+      businessDay: today(),
+      description: input.description,
+      createdById: input.actor.id,
+      idempotencyKey: input.idempotencyKey,
+    });
+    const before = stateOf(loan);
+    await this.loans.saveState(loan, before, {
+      ...before,
+      principal: 0,
+      interest: 0,
+      fee: 0,
+      penalty: 0,
+      tax: 0,
+      interestAccrued: 0,
+      feeCharged: 0,
+      penaltyAccrued: 0,
+      taxAccrued: 0,
+      maxDaysPastDue: 0,
+      installments: before.installments.map((i) => ({ ...i, principalDue: i.principalDue, penaltyAccrued: 0 })),
+    });
+    await this.loans.setStatus(loan.id, 'REVERSED', new Date());
+    await this.loans.refreshNplFlags(loan.borrowerId);
+    await this.applications.setStatus(loan.applicationId, 'FAILED');
+    return journal?.journalNo ?? null;
   }
 
   /**
@@ -254,43 +412,24 @@ export class LoanOrigination {
       if (problem) throw new ApiError(409, problem);
       const attempt = (await this.attempts.confirmed(loan.id))!;
 
-      const journal = await this.ledger.reverseLoan(loan, {
-        businessDay: today(),
+      const journalNo = await this.takeOffBooks(loan, {
         description: `Payout of ${loan.loanNumber} returned by the bank (${input.reference}): ${input.reason}`.slice(0, 500),
-        createdById: actor.id,
         idempotencyKey: `REVERSAL:PAYOUT:${loan.id}`,
+        actor,
       });
-      const before = stateOf(loan);
-      await this.loans.saveState(loan, before, {
-        ...before,
-        principal: 0,
-        interest: 0,
-        fee: 0,
-        penalty: 0,
-        tax: 0,
-        interestAccrued: 0,
-        feeCharged: 0,
-        penaltyAccrued: 0,
-        taxAccrued: 0,
-        maxDaysPastDue: 0,
-        installments: before.installments.map((i) => ({ ...i, principalDue: i.principalDue, penaltyAccrued: 0 })),
-      });
-      await this.loans.setStatus(loan.id, 'REVERSED', new Date());
-      await this.loans.refreshNplFlags(loan.borrowerId);
       await this.attempts.markReversed(attempt.id, {
         reference: input.reference,
         note: input.reason,
         resolvedById: actor.type === 'ADMIN' ? actor.id : null,
       });
-      await this.applications.setStatus(loan.applicationId, 'FAILED');
       this.record(actor, 'LOAN_PAYOUT_REVERSED', loan.id, {
         loanNumber: loan.loanNumber,
-        journalNo: journal?.journalNo ?? null,
+        journalNo,
         returnReference: input.reference,
         payoutReference: attempt.cbsReference,
         reason: input.reason,
       });
-      return { loan: (await this.loans.find(loan.id))!, journalNo: journal?.journalNo ?? null };
+      return { loan: (await this.loans.find(loan.id))!, journalNo };
     }, RETRY_DEADLOCKS);
   }
 

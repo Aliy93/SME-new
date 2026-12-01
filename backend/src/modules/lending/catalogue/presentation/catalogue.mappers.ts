@@ -104,7 +104,8 @@ export const listDto = (l: EligibilityList): ApiDto<typeof EligibilityListDto> =
 export const dataSetDto = (d: DataSet): ApiDto<typeof DataSetDto> => ({
   id: d.id,
   name: d.name,
-  columns: [...d.columns],
+  columns: d.columns.map((c) => ({ ...c, ...(c.options ? { options: [...c.options] } : {}) })),
   rowCount: d.rowCount,
+  version: d.version,
   recentUploads: d.recentUploads.map((u) => ({ ...u, createdAt: u.createdAt.toISOString() })),
 });

@@ -1,4 +1,11 @@
-import { freshIp, unique, useApi, type ApiClient, type ApiReply } from './support/api.js';
+import {
+  freshIp,
+  unique,
+  uniquePhone,
+  useApi,
+  type ApiClient,
+  type ApiReply,
+} from './support/api.js';
 import { satisfyBankDocuments } from './support/lending.js';
 
 // The staff side of a loan's life, end to end: a product that asks for a
@@ -115,10 +122,16 @@ beforeAll(async () => {
 
 /** A new staff account, signed in after its first-login password change; optionally confined to this spec's provider. */
 async function newStaff(role: string, confined: boolean): Promise<ApiClient> {
-  const username = unique('staff.');
+  const username = uniquePhone(); // staff sign in with their mobile number
   const created = await admin.post<{ id: string }>(
     '/api/v1/users',
-    { username, email: `${username}@example.com`, fullName: 'Lending Staff', password: FIRST_PASSWORD, roles: [role] },
+    {
+      phoneNumber: username,
+      email: `${unique('staff.')}@example.com`,
+      fullName: 'Lending Staff',
+      password: FIRST_PASSWORD,
+      roles: [role],
+    },
     { 'idempotency-key': crypto.randomUUID() },
   );
   expect(created.status, JSON.stringify(created.body.error)).toBe(201);

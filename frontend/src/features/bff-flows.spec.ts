@@ -242,9 +242,14 @@ describe('export and import', () => {
     );
     const batchId = crypto.randomUUID();
     const rows = [
-      { username: 'abebe.k', fullName: 'Abebe K', email: 'abebe@nib.et', roles: 'USER' },
-      { username: 'selam.t', fullName: 'Selam T', email: 'selam@nib.et', roles: 'USER;AUDITOR' },
-      { username: 'X', fullName: '', email: 'bad', roles: '' },
+      { phoneNumber: '0911223344', fullName: 'Abebe K', email: 'abebe@nib.et', roles: 'USER' },
+      {
+        phoneNumber: '+251 911 22 33 55',
+        fullName: 'Selam T',
+        email: 'selam@nib.et',
+        roles: 'USER;AUDITOR',
+      },
+      { phoneNumber: 'abebe.k', fullName: '', email: 'bad', roles: '' },
     ];
     const res = await invoke(importUsers, { method: 'POST', body: { batchId, rows } });
     expect(res.status).toBe(200);

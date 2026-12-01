@@ -416,10 +416,15 @@ export const DataSetSchema = z.strictObject({
         name: text(60),
         type: z.enum(DATA_COLUMN_TYPES),
         isIdentifier: formBoolean,
+        /** The values a text column may hold; none or empty: any text. */
+        options: z.array(text(100)).max(100).optional(),
       }),
     )
     .max(60),
 });
+
+/** A data set's new name and columns; `version` is the one the editor read. */
+export const DataSetUpdateSchema = DataSetSchema.extend({ version: z.int().min(1) });
 
 export const UploadSchema = z.strictObject({ file: Base64File });
 
@@ -431,6 +436,15 @@ export const ScoringFieldDto = z.object({
   type: z.string(),
   unit: z.string().optional(),
   options: z.array(z.string()).optional(),
+  /** The options are the only values the field holds (a data set column's list). */
+  strict: z.boolean().optional(),
+});
+
+const DataColumnDto = z.object({
+  name: z.string(),
+  type: z.string(),
+  isIdentifier: z.boolean(),
+  options: z.array(z.string()).optional(),
 });
 
 export const DataSetDto = apiSchema(
@@ -438,8 +452,9 @@ export const DataSetDto = apiSchema(
   z.object({
     id: z.string(),
     name: z.string(),
-    columns: z.array(z.object({ name: z.string(), type: z.string(), isIdentifier: z.boolean() })),
+    columns: z.array(DataColumnDto),
     rowCount: z.int(),
+    version: z.int(),
     recentUploads: z.array(
       z.object({
         id: z.string(),
@@ -473,6 +488,19 @@ export const CreditScoringDto = apiSchema(
     catalogue: z.array(ScoringFieldDto),
     dataSets: z.array(DataSetDto.zod),
     bankSimulated: z.boolean(),
+  }),
+);
+
+export const SampleColumnsDto = apiSchema(
+  'LendingSampleColumns',
+  z.object({
+    columns: z.array(
+      DataColumnDto.extend({
+        /** The different values of a text column in the sample, to offer as its list. */
+        seen: z.array(z.string()),
+      }),
+    ),
+    sampledRows: z.int(),
   }),
 );
 

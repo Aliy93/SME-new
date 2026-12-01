@@ -35,6 +35,12 @@ export interface ScoringField {
   help?: string;
   /** Known values of a text field, offered as choices. */
   options?: string[];
+  /**
+   * The options are the only values the field holds: the data set column
+   * lists them, and an upload is checked against them. A rule then picks from
+   * them. Otherwise they are the values seen so far, offered as a help.
+   */
+  strict?: boolean;
 }
 
 export const CORE_BANKING_PROFILE_GROUP = 'Core banking — customer profile';
@@ -225,7 +231,7 @@ export const CORE_BANKING_FIELD_KEYS = new Set(
 
 export interface DataSetDefinition {
   name: string;
-  columns: { name: string; type: string; isIdentifier: boolean }[];
+  columns: { name: string; type: string; isIdentifier: boolean; options?: string[] }[];
 }
 
 /**
@@ -243,7 +249,8 @@ export function buildFieldCatalogue(
     const key = normalizeFieldName(field.key);
     if (!key || seen.has(key)) return;
     seen.add(key);
-    const known = options[key];
+    // A column's own list of values wins over the values seen in the data.
+    const known = field.options?.length ? field.options : options[key];
     out.push(field.type === 'text' && known?.length ? { ...field, options: known } : field);
   };
   CORE_BANKING_FIELDS.forEach(add);
@@ -251,12 +258,14 @@ export function buildFieldCatalogue(
   for (const set of dataSets) {
     for (const column of set.columns) {
       if (column.isIdentifier || (column.type !== 'number' && column.type !== 'string')) continue;
+      const listed = column.type === 'string' && column.options?.length ? column.options : null;
       add({
         key: column.name,
         label: column.name,
         group: `Uploaded data — ${set.name}`,
         source: 'DATA_SET',
         type: column.type === 'number' ? 'number' : 'text',
+        ...(listed ? { options: listed, strict: true } : {}),
       });
     }
   }
@@ -275,7 +284,7 @@ export const OPERATORS_BY_TYPE: Record<ScoringFieldType, ScoringOperator[]> = {
 
 /** Problems with a model's fields, as issue paths into `parameters`. */
 export function modelFieldIssues(
-  parameters: { field: string; rules: { operator: string }[] }[],
+  parameters: { field: string; rules: { operator: string; value?: string }[] }[],
   catalogue: ScoringField[],
 ): { path: (string | number)[]; message: string }[] {
   const issues: { path: (string | number)[]; message: string }[] = [];
@@ -297,6 +306,19 @@ export function modelFieldIssues(
               ? `${field.label} is text: use "is", "is not" or "is one of".`
               : `${field.label} is a number: "is one of" does not apply.`,
         });
+        return;
+      }
+      // A listed column holds nothing else: a value off its list would never match.
+      if (field.strict && field.options?.length && rule.value !== undefined) {
+        const listed = new Set(field.options.map((o) => o.toLowerCase()));
+        const values = rule.operator === 'in' ? rule.value.split(',') : [rule.value];
+        const off = values.map((v) => v.trim()).filter((v) => v && !listed.has(v.toLowerCase()));
+        if (off.length) {
+          issues.push({
+            path: [p, 'rules', r, 'value'],
+            message: `${field.label} holds only ${field.options.join(', ')}: "${off[0]}" is not one of them.`,
+          });
+        }
       }
     });
   });

@@ -30,13 +30,24 @@ import { Money } from '../shared/money';
 
 type Attempt = ApiSchemas['LendingDisbursementRow'];
 
-const TABS = ['UNKNOWN', 'PENDING', 'SENT', 'FAILED', 'SUCCEEDED', 'REVERSED'] as const;
+const TABS = [
+  'UNCONFIRMED',
+  'UNKNOWN',
+  'PENDING',
+  'SENT',
+  'FAILED',
+  'SUCCEEDED',
+  'REVERSED',
+] as const;
 const ALL = 'ALL';
 
 /**
- * Money on its way to borrowers. An attempt core banking never answered is
- * "unknown": someone checks the transfer there and records what happened,
- * and a second person approves that before the books move.
+ * Money on its way to borrowers. A payout core banking refused or did not
+ * answer may still have paid the borrower: the loan is booked anyway
+ * ("not confirmed") and reconciled here against the bank statement, the
+ * money found or the loan reversed. One the platform could not book waits as
+ * "unknown". Either way someone checks the transfer in core banking and
+ * records what happened, and a second person approves it before the books move.
  */
 export function DisbursementsPage() {
   const t = useTranslations('lending.disbursements');
@@ -53,6 +64,8 @@ export function DisbursementsPage() {
   const processQueue = useProcessDisbursementQueue();
   const resolve = useResolveDisbursement();
   const [resolving, setResolving] = useState<Attempt | null>(null);
+  // The loan is already on the books: the payout is reconciled, not resolved.
+  const booked = resolving?.status === 'UNCONFIRMED';
   const canUpdate = can(lp('disbursements', 'update'));
 
   const columns: DataTableColumn<Attempt>[] = [
@@ -141,6 +154,7 @@ export function DisbursementsPage() {
                         : t('queue.done', {
                             attempted: data.attempted,
                             unknown: data.markedUnknown,
+                            unconfirmed: data.bookedUnconfirmed,
                           }),
                     );
                   }
@@ -159,6 +173,15 @@ export function DisbursementsPage() {
       {counts.data && !counts.data.disbursementsEnabled ? (
         <Alert tone="warning" title={t('pausedTitle')} className="mb-4">
           {t('pausedHelp')}
+        </Alert>
+      ) : null}
+      {counts.data?.counts.UNCONFIRMED ? (
+        <Alert
+          tone="warning"
+          title={t('reconcile.waiting', { count: counts.data.counts.UNCONFIRMED })}
+          className="mb-4"
+        >
+          {t('reconcile.waitingHelp')}
         </Alert>
       ) : null}
 
@@ -190,21 +213,26 @@ export function DisbursementsPage() {
         getRowId={(a) => a.id}
         emptyTitle={t('empty')}
         rowActions={(a) =>
-          canUpdate && a.status === 'UNKNOWN' ? (
+          canUpdate && (a.status === 'UNKNOWN' || a.status === 'UNCONFIRMED') ? (
             <Button size="sm" variant="outline" onClick={() => setResolving(a)}>
-              {t('resolve.action')}
+              {a.status === 'UNCONFIRMED' ? t('reconcile.action') : t('resolve.action')}
             </Button>
           ) : null
         }
       />
 
       <ActionDialog
+        key={resolving?.id ?? 'none'}
         open={!!resolving}
         onOpenChange={(open) => !open && setResolving(null)}
-        title={t('resolve.title', { loan: resolving?.loan.loanNumber ?? '' })}
-        description={t('resolve.help')}
+        title={
+          booked
+            ? t('reconcile.title', { loan: resolving?.loan.loanNumber ?? '' })
+            : t('resolve.title', { loan: resolving?.loan.loanNumber ?? '' })
+        }
+        description={booked ? t('reconcile.help') : t('resolve.help')}
         needsApproval
-        successMessage={t('resolve.done')}
+        successMessage={booked ? t('reconcile.done') : t('resolve.done')}
         fields={[
           {
             name: 'resolution',
@@ -212,8 +240,8 @@ export function DisbursementsPage() {
             kind: 'select',
             required: true,
             options: [
-              { value: 'CONFIRM', label: t('resolve.confirm') },
-              { value: 'FAIL', label: t('resolve.fail') },
+              { value: 'CONFIRM', label: booked ? t('reconcile.confirm') : t('resolve.confirm') },
+              { value: 'FAIL', label: booked ? t('reconcile.fail') : t('resolve.fail') },
             ],
           },
           {

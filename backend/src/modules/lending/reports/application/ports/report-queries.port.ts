@@ -158,6 +158,8 @@ export interface ReportPage<R, T> {
 export interface DashboardCounts {
   submittedApplications: number;
   unknownDisbursements: number;
+  /** Loans booked on a payout core banking did not confirm: to reconcile. */
+  unconfirmedDisbursements: number;
   queuedDisbursements: number;
   /** Borrower documents waiting for the given reviewer scope (the bank's when null). */
   pendingDocuments: number;

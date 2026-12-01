@@ -23,14 +23,18 @@ import { isConfined } from '#modules/lending/kernel/application/staff-scope.js';
 import { LOANS, type LoanRepository } from '#modules/lending/servicing/application/ports/loan.repository.js';
 import {
   DISBURSEMENT_ATTEMPTS,
+  type AttemptOutcome,
+  type DisbursementAttemptRecord,
   type DisbursementAttemptRepository,
 } from './ports/disbursement-attempt.repository.js';
 import { LoanOrigination } from './loan-origination.service.js';
 
-export type DisbursementRunStatus = 'QUEUED' | 'SUCCEEDED' | 'FAILED' | 'UNKNOWN' | 'SKIPPED';
+export type DisbursementRunStatus = 'QUEUED' | 'SUCCEEDED' | 'UNCONFIRMED' | 'FAILED' | 'UNKNOWN' | 'SKIPPED';
 
 export interface QueueRunResult {
   markedUnknown: number;
+  /** Requests interrupted mid-call, booked until reconciliation. */
+  bookedUnconfirmed: number;
   attempted: number;
   results: Record<string, number>;
   paused: boolean;
@@ -38,12 +42,19 @@ export interface QueueRunResult {
 
 /** A request stuck in SENT this long was interrupted mid-call; its outcome is unknown. */
 const STALE_SENT_MS = 10 * 60_000;
+const INTERRUPTED = 'The request was interrupted before core banking answered. Check the transfer before resolving.';
 
 /**
  * Sending a loan's money through core banking and booking the result. Runs
  * on the server straight after the loan is created, and from the maintenance
  * pass for anything queued — never from the borrower's browser. The attempt is
  * claimed PENDING → SENT before the call, so two workers never send twice.
+ *
+ * A payout core banking does not confirm (refused, or no clear answer) may
+ * still have paid the borrower: by default (Settings → lending) the loan is
+ * booked anyway and waits on the Disbursements page for reconciliation, which
+ * confirms the payout or reverses the loan. Only a request that provably never
+ * left the platform cancels the loan at once.
  */
 @Injectable()
 export class Disbursements {
@@ -131,6 +142,11 @@ export class Disbursements {
         return 'UNKNOWN';
       }
     }
+    // Refused, or no clear answer: the money may still have arrived.
+    const neverSent = result.outcome === 'FAILED' && result.sent === false;
+    if (!neverSent && (await this.settings.bookUnconfirmedPayouts())) {
+      return this.bookUnconfirmed(attempt, loan, outcome, actor);
+    }
     if (result.outcome === 'FAILED') {
       await this.origination.fail(attempt.id, outcome, actor);
       if (phone) {
@@ -148,13 +164,64 @@ export class Disbursements {
     return 'UNKNOWN';
   }
 
+  /**
+   * Books a loan whose payout core banking did not confirm, and tells the
+   * borrower the bank is checking. If even booking fails, the attempt waits as
+   * unknown for an operator: never retried, never forgotten.
+   */
+  private async bookUnconfirmed(
+    attempt: DisbursementAttemptRecord,
+    loan: { id: string; loanNumber: string },
+    outcome: AttemptOutcome,
+    actor: LendingActor,
+  ): Promise<DisbursementRunStatus> {
+    try {
+      await this.origination.bookUnconfirmed(attempt.id, outcome, actor);
+    } catch (error) {
+      this.logger.error({ err: error, loanId: loan.id }, 'Payout not confirmed and the loan could not be booked');
+      await this.attempts.markUnknown(attempt.id, {
+        ...outcome,
+        errorMessage: `${outcome.errorMessage ?? 'Core banking did not confirm the payout'} — and the loan could not be booked: ${
+          error instanceof Error ? error.message : 'unknown error'
+        }`,
+      });
+      return 'UNKNOWN';
+    }
+    const phone = (await this.directory.loan(loan.id))?.borrowerPhone;
+    if (phone) {
+      void this.notifier.notify({
+        phone,
+        template: 'DISBURSEMENT_UNCONFIRMED',
+        vars: {
+          amount: formatAmount(centsToDecimal(attempt.amount), await this.settings.currency()),
+          account: attempt.creditAccount,
+          loanNumber: loan.loanNumber,
+        },
+        entity: 'Loan',
+        entityId: loan.id,
+      });
+    }
+    return 'UNCONFIRMED';
+  }
+
   async processQueue(limit = 50): Promise<QueueRunResult> {
-    const markedUnknown = await this.attempts.staleSentToUnknown(
-      new Date(Date.now() - STALE_SENT_MS),
-      'The request was interrupted before core banking answered. Check the transfer before resolving.',
-    );
+    const before = new Date(Date.now() - STALE_SENT_MS);
+    let markedUnknown = 0;
+    let bookedUnconfirmed = 0;
+    if (await this.settings.bookUnconfirmedPayouts()) {
+      // Interrupted mid-call: the request may have reached the bank and paid.
+      for (const attempt of await this.attempts.staleSent(before, limit)) {
+        const loan = await this.loans.find(attempt.loanId);
+        if (!loan || loan.status !== 'PENDING_DISBURSEMENT') continue;
+        const status = await this.bookUnconfirmed(attempt, loan, { errorMessage: INTERRUPTED }, SYSTEM_ACTOR);
+        if (status === 'UNCONFIRMED') bookedUnconfirmed += 1;
+        else markedUnknown += 1;
+      }
+    } else {
+      markedUnknown = await this.attempts.staleSentToUnknown(before, INTERRUPTED);
+    }
     if (!(await this.settings.disbursementsEnabled())) {
-      return { markedUnknown, attempted: 0, results: {}, paused: true };
+      return { markedUnknown, bookedUnconfirmed, attempted: 0, results: {}, paused: true };
     }
     const queued = await this.attempts.queuedLoanIds(limit);
     const results: Record<string, number> = {};
@@ -162,7 +229,7 @@ export class Disbursements {
       const status = await this.execute(loanId);
       results[status] = (results[status] ?? 0) + 1;
     }
-    return { markedUnknown, attempted: queued.length, results, paused: false };
+    return { markedUnknown, bookedUnconfirmed, attempted: queued.length, results, paused: false };
   }
 
   /** Platform staff run the queue by hand (audited). */
@@ -182,21 +249,36 @@ export class Disbursements {
     return this.attempts.page({ ...(await this.access.scopeOf(principal)), status }, page, pageSize);
   }
 
-  /** An attempt whose outcome core banking left in doubt, for a resolution request. */
+  /**
+   * An attempt whose outcome is in doubt, for a resolution request: one core
+   * banking never answered (the loan waits unbooked), or one it did not
+   * confirm while the loan was booked anyway (to reconcile).
+   */
   async unresolved(principal: Principal, attemptId: string) {
     const attempt = await this.attempts.find(attemptId);
     const loan = attempt ? await this.loans.find(attempt.loanId) : null;
     if (!attempt || !loan) throw new ApiError(404, 'Disbursement not found.');
     await this.access.assertRecord(principal, loan, 'Disbursement');
-    if (!['UNKNOWN', 'SENT'].includes(attempt.status)) {
-      throw new ApiError(409, 'Only a disbursement with an unknown outcome needs resolving.');
+    if (!['UNKNOWN', 'SENT', 'UNCONFIRMED'].includes(attempt.status)) {
+      throw new ApiError(409, 'Only a disbursement with an unknown or unconfirmed outcome needs resolving.');
     }
     return { attempt, loan };
   }
 
+  /** Why "the money did not arrive" would be refused now for a booked payout, or null. */
+  async notReceivedProblem(attemptId: string): Promise<string | null> {
+    const attempt = await this.attempts.find(attemptId);
+    const loan = attempt ? await this.loans.find(attempt.loanId) : null;
+    if (!attempt || !loan || attempt.status !== 'UNCONFIRMED') return null;
+    return this.origination.unconfirmedPayoutProblem(loan);
+  }
+
   /**
    * An operator's decision on a disbursement left in doubt, taken after
-   * checking the transfer in core banking (maker–checker).
+   * checking the transfer in core banking (maker–checker). For a payout the
+   * loan was booked on (UNCONFIRMED): it arrived, and the loan carries on; or
+   * it did not, and the loan is reversed. For one never answered (UNKNOWN):
+   * the loan is booked from today, or cancelled.
    */
   async resolve(
     attemptId: string,
@@ -206,6 +288,7 @@ export class Disbursements {
   ) {
     const attempt = await this.attempts.find(attemptId);
     if (!attempt) throw new ApiError(404, 'Disbursement attempt not found.');
+    if (attempt.status === 'UNCONFIRMED') return this.reconcile(attempt, resolution, input, actor);
     if (!['UNKNOWN', 'SENT'].includes(attempt.status)) {
       throw new ApiError(409, `Only an attempt with an unknown outcome can be resolved (this one is ${attempt.status}).`);
     }
@@ -213,6 +296,51 @@ export class Disbursements {
     return resolution === 'CONFIRM'
       ? this.origination.confirm(attemptId, outcome, actor)
       : this.origination.fail(attemptId, { ...outcome, errorMessage: `Resolved as failed: ${input.note}` }, actor);
+  }
+
+  /** Reconciling a payout the loan was booked on; the borrower is told the outcome. */
+  private async reconcile(
+    attempt: DisbursementAttemptRecord,
+    resolution: 'CONFIRM' | 'FAIL',
+    input: { reference?: string | null; note: string },
+    actor: LendingActor,
+  ) {
+    const phone = (await this.directory.loan(attempt.loanId))?.borrowerPhone;
+    if (resolution === 'CONFIRM') {
+      const reference = input.reference ?? attempt.cbsReference;
+      if (!reference) throw new ApiError(400, 'Enter the core banking reference that proves the transfer.', 'reference');
+      const { loan } = await this.origination.confirmBookedPayout(attempt.id, { reference, note: input.note }, actor);
+      if (phone) {
+        const booked = await this.loans.find(loan.id);
+        const firstDue = [...(booked?.installments ?? [])].sort((a, b) => a.number - b.number)[0];
+        void this.notifier.notify({
+          phone,
+          template: 'LOAN_DISBURSED',
+          vars: {
+            amount: formatAmount(centsToDecimal(attempt.amount), await this.settings.currency()),
+            account: attempt.creditAccount,
+            loanNumber: loan.loanNumber,
+            dueDate: firstDue ? formatDay(firstDue.dueDay) : '',
+          },
+          varsAm: { dueDate: firstDue ? formatDayEthiopic(firstDue.dueDay) : '' },
+          entity: 'Loan',
+          entityId: loan.id,
+        });
+      }
+      return loan;
+    }
+    const { loan } = await this.origination.reverseUnconfirmedPayout(attempt.id, { note: input.note }, actor);
+    if (phone) {
+      // It did not arrive, and nothing is owed.
+      void this.notifier.notify({
+        phone,
+        template: 'DISBURSEMENT_FAILED',
+        vars: { loanNumber: loan.loanNumber, account: attempt.creditAccount },
+        entity: 'Loan',
+        entityId: loan.id,
+      });
+    }
+    return loan;
   }
 
   find(attemptId: string) {

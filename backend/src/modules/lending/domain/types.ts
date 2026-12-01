@@ -35,7 +35,21 @@ export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
 /** Applications still waiting for something: they count against the borrower's limit. */
 export const OPEN_APPLICATION_STATUSES: ApplicationStatus[] = ['AWAITING_DOCUMENTS', 'SUBMITTED'];
 
-export const DISBURSEMENT_STATUSES = ['PENDING', 'SENT', 'SUCCEEDED', 'FAILED', 'UNKNOWN', 'REVERSED'] as const;
+/**
+ * UNCONFIRMED: core banking refused the payout or gave no clear answer, and
+ * the loan was booked anyway (the money may have arrived) until
+ * reconciliation shows whether it did: SUCCEEDED, or FAILED with the loan
+ * reversed. FAILED alone means nothing was paid.
+ */
+export const DISBURSEMENT_STATUSES = [
+  'PENDING',
+  'SENT',
+  'SUCCEEDED',
+  'FAILED',
+  'UNKNOWN',
+  'UNCONFIRMED',
+  'REVERSED',
+] as const;
 export type DisbursementStatus = (typeof DISBURSEMENT_STATUSES)[number];
 
 export const PAYMENT_INTENT_STATUSES = ['PENDING', 'COMPLETED', 'FAILED', 'EXPIRED'] as const;

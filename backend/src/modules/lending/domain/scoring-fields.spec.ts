@@ -140,3 +140,37 @@ describe('oneFieldPerParameter', () => {
     ]);
   });
 });
+
+describe("a data set column's own list of values", () => {
+  const listed = [
+    {
+      name: 'Business profile',
+      columns: [
+        { name: 'Phone', type: 'string', isIdentifier: true },
+        { name: 'Sector', type: 'string', isIdentifier: false, options: ['Retail', 'Food'] },
+      ],
+    },
+  ];
+  const catalogue = buildFieldCatalogue(listed, { sector: ['Mining', 'Retail'] });
+
+  it('is what a rule picks from, rather than the values seen so far', () => {
+    expect(findField(catalogue, 'Sector')).toMatchObject({
+      options: ['Retail', 'Food'],
+      strict: true,
+    });
+  });
+
+  it('refuses a rule value off the list, which could never match', () => {
+    const model = (operator: string, value: string) => [
+      { field: 'Sector', rules: [{ operator, value }] },
+    ];
+    expect(modelFieldIssues(model('==', 'retail'), catalogue)).toEqual([]);
+    expect(modelFieldIssues(model('in', 'Retail, Food'), catalogue)).toEqual([]);
+    expect(modelFieldIssues(model('in', 'Retail,Mining'), catalogue)).toEqual([
+      {
+        path: [0, 'rules', 0, 'value'],
+        message: 'Sector holds only Retail, Food: "Mining" is not one of them.',
+      },
+    ]);
+  });
+});

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export const LoginSchema = z.strictObject({
+  /** The mobile number (any written form); an account from before phone sign-in, its old username. */
   username: z.string().trim().toLowerCase().min(1).max(64),
   password: z.string().min(1).max(256),
 });
@@ -22,7 +23,7 @@ export const CompletePasswordChangeSchema = z.strictObject({
 export type CompletePasswordChangeBody = z.infer<typeof CompletePasswordChangeSchema>;
 
 export const ForgotPasswordSchema = z.strictObject({
-  /** Username or e-mail address. */
+  /** Mobile number (the sign-in name) or e-mail address. */
   identifier: z.string().trim().toLowerCase().min(1).max(254),
 });
 export type ForgotPasswordBody = z.infer<typeof ForgotPasswordSchema>;

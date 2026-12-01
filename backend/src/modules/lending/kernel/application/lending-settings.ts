@@ -92,6 +92,16 @@ export const LENDING_SETTINGS: readonly SettingDefinition[] = [
     sensitive: true,
   },
   {
+    key: 'lending.bookUnconfirmedPayouts',
+    group: 'lending',
+    type: 'boolean',
+    label: 'Keep the loan when core banking does not confirm the payout',
+    description:
+      'When core banking refuses a payout or gives no clear answer, the money may still have reached the borrower: the loan is booked as paid out and waits on the Disbursements page until reconciliation shows whether it arrived. If it did not, the loan is reversed and nothing is owed. When off, a refused payout cancels the loan at once and an unanswered one waits for an operator. A payout that never left the platform always cancels the loan.',
+    default: true,
+    sensitive: true,
+  },
+  {
     key: 'lending.maxOpenLoansPerBorrower',
     group: 'lending',
     type: 'number',
@@ -324,6 +334,8 @@ export class LendingSettings implements OnModuleInit {
   linkPhoneByVerifiedAccount = () => this.settings.boolean('lending.linkPhoneByVerifiedAccount');
   refuseAfterWriteOff = () => this.settings.boolean('lending.refuseAfterWriteOff');
   disbursementsEnabled = () => this.settings.boolean('lending.disbursementsEnabled');
+  /** Book a loan whose payout core banking refused or did not answer, until reconciliation. */
+  bookUnconfirmedPayouts = () => this.settings.boolean('lending.bookUnconfirmedPayouts');
   maxOpenLoansPerBorrower = () => this.settings.number('lending.maxOpenLoansPerBorrower');
   bankDataRefreshHours = () => this.settings.number('lending.bankDataRefreshHours');
   bankDataMaxAgeDays = () => this.settings.number('lending.bankDataMaxAgeDays');

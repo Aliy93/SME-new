@@ -5,6 +5,7 @@ import {
   type FieldIssue,
 } from '#core/domain/errors/app-error.js';
 import { compareCodeUnits } from '#core/domain/strings.js';
+import { SIGN_IN_PHONE_MESSAGE, signInPhone } from './sign-in.js';
 
 export type UserStatus = 'ACTIVE' | 'LOCKED' | 'DISABLED' | 'PENDING_ACTIVATION';
 export type MfaMethod = 'TOTP' | 'SMS';
@@ -17,9 +18,15 @@ export interface UserRoleInfo {
 }
 
 export interface UserProps {
+  /**
+   * Sign-in name: the mobile number (0911223344) for staff. An account made
+   * before phone sign-in keeps its old username until it is given a number;
+   * an account from single sign-on keeps the name its provider gave.
+   */
   username: string;
   email: string;
   fullName: string;
+  /** The mobile number; for staff the same as the sign-in name. */
   phoneNumber: string | null;
   passwordHash: string | null;
   status: UserStatus;
@@ -257,7 +264,7 @@ export class User extends BaseEntity {
   // ── Administration ────────────────────────────────────────────────────────
 
   updateProfile(
-    changes: Partial<Pick<UserProps, 'fullName' | 'email' | 'phoneNumber' | 'branchCode'>>,
+    changes: Partial<Pick<UserProps, 'fullName' | 'email' | 'branchCode'>>,
     actorId: string | null,
   ): void {
     if (changes.fullName !== undefined) {
@@ -271,8 +278,20 @@ export class User extends BaseEntity {
         throw new ValidationError([{ field: 'email', message: 'Invalid email address' }]);
       this.props.email = email;
     }
-    if (changes.phoneNumber !== undefined) this.props.phoneNumber = changes.phoneNumber;
     if (changes.branchCode !== undefined) this.props.branchCode = changes.branchCode;
+    this.touch(actorId);
+  }
+
+  /**
+   * The mobile number the account signs in with. It is also the username, so
+   * the two change together and the old number stops signing in.
+   */
+  changeSignInPhone(phone: string, actorId: string | null): void {
+    const stored = signInPhone(phone);
+    if (!stored)
+      throw new ValidationError([{ field: 'phoneNumber', message: SIGN_IN_PHONE_MESSAGE }]);
+    this.props.phoneNumber = stored;
+    this.props.username = stored;
     this.touch(actorId);
   }
 

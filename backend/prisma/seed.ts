@@ -21,6 +21,8 @@ import {
   PERMISSION_CATALOGUE,
   SYSTEM_ROLES,
 } from '../src/modules/authorization/domain/permission-catalogue.js';
+import { signInPhone } from '../src/modules/users/domain/sign-in.js';
+import { DEMO_PHONES } from './demo-accounts.js';
 import { REFERENCE_DATA } from './seed-reference-data.js';
 
 if (process.env.NODE_ENV === 'production') {
@@ -55,13 +57,15 @@ const newPassword = (): string =>
   });
 
 interface SeedUser {
-  username: string;
+  /** What the demo and the tests call the account; it signs in with its phone number. */
+  name: string;
   email: string;
   fullName: string;
   roles: string[];
   branchCode: string | null;
   status?: UserStatus;
-  phoneNumber?: string;
+  /** The mobile number the account signs in with. */
+  phoneNumber: string;
   mfa?: 'TOTP';
   /** Fills the users list; its password is not shown. */
   filler?: boolean;
@@ -69,43 +73,48 @@ interface SeedUser {
 
 const USERS: SeedUser[] = [
   {
-    username: 'admin',
+    name: 'admin',
+    phoneNumber: DEMO_PHONES['admin'],
     email: 'admin@nib.et',
     fullName: 'System Administrator',
     roles: ['SUPER_ADMIN'],
     branchCode: 'HQ',
   },
   {
-    username: 'useradmin',
+    name: 'useradmin',
+    phoneNumber: DEMO_PHONES['useradmin'],
     email: 'useradmin@nib.et',
     fullName: 'Selam Tesfaye',
     roles: ['ADMIN'],
     branchCode: 'HQ',
   },
   {
-    username: 'manager',
+    name: 'manager',
+    phoneNumber: DEMO_PHONES['manager'],
     email: 'manager@nib.et',
     fullName: 'Dawit Bekele',
     roles: ['BRANCH_MANAGER'],
     branchCode: 'ADD01',
   },
   {
-    username: 'auditor',
+    name: 'auditor',
+    phoneNumber: DEMO_PHONES['auditor'],
     email: 'auditor@nib.et',
     fullName: 'Hanna Girma',
     roles: ['AUDITOR'],
     branchCode: 'HQ',
   },
   {
-    username: 'jdoe',
+    name: 'jdoe',
+    phoneNumber: DEMO_PHONES['jdoe'],
     email: 'jdoe@nib.et',
     fullName: 'Abebe Kebede',
     roles: ['USER'],
     branchCode: 'ADD01',
-    phoneNumber: '+251911000001',
   },
   {
-    username: 'mfa.demo',
+    name: 'mfa.demo',
+    phoneNumber: DEMO_PHONES['mfa.demo'],
     email: 'mfa.demo@nib.et',
     fullName: 'Meron Alemu',
     roles: ['ADMIN'],
@@ -114,28 +123,32 @@ const USERS: SeedUser[] = [
   },
   // Lending staff, one per role in the segregation of duties (lending/domain/access/role-presets.ts).
   {
-    username: 'officer',
+    name: 'officer',
+    phoneNumber: DEMO_PHONES['officer'],
     email: 'officer@nib.et',
     fullName: 'Hanna Girma',
     roles: ['LOAN_OFFICER'],
     branchCode: 'HQ',
   },
   {
-    username: 'credit',
+    name: 'credit',
+    phoneNumber: DEMO_PHONES['credit'],
     email: 'credit@nib.et',
     fullName: 'Yonas Kebede',
     roles: ['CREDIT_MANAGER'],
     branchCode: 'HQ',
   },
   {
-    username: 'finance',
+    name: 'finance',
+    phoneNumber: DEMO_PHONES['finance'],
     email: 'finance@nib.et',
     fullName: 'Liya Mesfin',
     roles: ['FINANCE'],
     branchCode: 'HQ',
   },
   {
-    username: 'approver',
+    name: 'approver',
+    phoneNumber: DEMO_PHONES['approver'],
     email: 'approver@nib.et',
     fullName: 'Abel Tadesse',
     roles: ['APPROVER'],
@@ -189,13 +202,13 @@ for (let i = 1; i <= 42; i++) {
   const first = FIRST[i % FIRST.length]!;
   const last = LAST[(i * 7) % LAST.length]!;
   USERS.push({
-    username: `${first}.${last}${i}`.toLowerCase(),
+    name: `${first}.${last}${i}`.toLowerCase(),
     email: `${first}.${last}${i}@nib.et`.toLowerCase(),
     fullName: `${first} ${last}`,
     roles: ['USER'],
     branchCode: BRANCHES[i % BRANCHES.length]!,
     status: STATUSES[i % STATUSES.length],
-    phoneNumber: `+2519${String(10_000_000 + i * 7919).slice(0, 8)}`,
+    phoneNumber: `09${String(10_000_000 + i * 7919).slice(0, 8)}`,
     filler: true,
   });
 }
@@ -249,25 +262,29 @@ async function main(): Promise<void> {
     return hashCache.get(plain)!;
   };
 
+  // Found by e-mail: an account seeded before phone sign-in had a username instead.
   const existing = new Set(
     (
       await prisma.user.findMany({
-        where: { username: { in: USERS.map((u) => u.username) } },
-        select: { username: true },
+        where: { email: { in: USERS.map((u) => u.email) } },
+        select: { email: true },
       })
-    ).map((u) => u.username),
+    ).map((u) => u.email),
   );
   const fillerPassword = newPassword();
   /** What was generated for the users created by this run. */
-  const shown: Array<{ username: string; password: string; totpSecret?: string }> = [];
+  const shown: Array<{ name: string; phone: string; password: string; totpSecret?: string }> = [];
 
   for (const u of USERS) {
-    const isNew = !existing.has(u.username);
+    const isNew = !existing.has(u.email);
+    // Staff sign in with their mobile number, kept as 0911223344.
+    const phone = signInPhone(u.phoneNumber);
+    if (!phone) throw new Error(`Seed account ${u.name} has no mobile number.`);
     const password = CHOSEN_PASSWORD ?? (u.filler ? fillerPassword : newPassword());
     const totpSecret =
       u.mfa === 'TOTP' && (isNew || CHOSEN_TOTP_SECRET) ? (CHOSEN_TOTP_SECRET ?? newTotpSecret()) : null;
     if (isNew && !u.filler) {
-      shown.push({ username: u.username, password, ...(totpSecret ? { totpSecret } : {}) });
+      shown.push({ name: u.name, phone, password, ...(totpSecret ? { totpSecret } : {}) });
     }
     const credentials = {
       ...(isNew || CHOSEN_PASSWORD
@@ -276,9 +293,9 @@ async function main(): Promise<void> {
       ...(totpSecret ? { mfaSecret: fieldEncryption.encrypt(totpSecret) } : {}),
     };
     const data = {
-      email: u.email,
+      username: phone,
       fullName: u.fullName,
-      phoneNumber: u.phoneNumber ?? null,
+      phoneNumber: phone,
       branchCode: u.branchCode,
       status: u.status ?? 'ACTIVE',
       mfaEnabled: u.mfa === 'TOTP',
@@ -286,11 +303,11 @@ async function main(): Promise<void> {
       ...credentials,
     };
     const user = await prisma.user.upsert({
-      where: { username: u.username },
+      where: { email: u.email },
       update: data,
       create: {
         ...data,
-        username: u.username,
+        email: u.email,
         createdBy: SEED_ACTOR,
         updatedBy: SEED_ACTOR,
       },
@@ -312,14 +329,16 @@ async function main(): Promise<void> {
   if (CHOSEN_PASSWORD) {
     console.log('Every demo user signs in with SEED_PASSWORD.');
   } else if (shown.length) {
-    console.log('\nDemo sign-ins, shown only now:');
+    console.log('\nDemo sign-ins (phone number and password), shown only now:');
     for (const s of shown) {
-      console.log(`  ${s.username.padEnd(12)} ${s.password}${s.totpSecret ? `   TOTP secret ${s.totpSecret}` : ''}`);
+      console.log(
+        `  ${s.name.padEnd(10)} ${s.phone}  ${s.password}${s.totpSecret ? `   TOTP secret ${s.totpSecret}` : ''}`,
+      );
     }
   }
   if (!CHOSEN_PASSWORD && existing.size) {
     console.log(
-      '\nUsers that were already there keep their passwords (npm run cli -- users:reset-password <username> sets a new one).',
+      '\nUsers that were already there keep their passwords (npm run cli -- users:reset-password <phone> sets a new one).',
     );
   }
 }
@@ -378,7 +397,9 @@ async function seedReferenceData(): Promise<number> {
 /** A few inbox messages so the notification centre is not empty on first sign-in (once per user). */
 async function seedWelcomeNotifications(): Promise<number> {
   const users = await prisma.user.findMany({
-    where: { username: { in: ['admin', 'useradmin', 'auditor', 'manager'] } },
+    where: {
+      email: { in: ['admin@nib.et', 'useradmin@nib.et', 'auditor@nib.et', 'manager@nib.et'] },
+    },
     select: { id: true, fullName: true, _count: { select: { notifications: true } } },
   });
   let created = 0;

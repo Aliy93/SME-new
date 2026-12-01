@@ -28,6 +28,7 @@ import { Button } from '@/shared/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card';
 import { ErrorState, PageSkeleton, Skeleton } from '@/shared/ui/feedback';
 import { ProfileHeader } from '@/shared/ui/profile-header';
+import { signInLabel } from '@/shared/lib/phone';
 import { useMySessions } from '../hooks/use-account';
 import { useProfile } from '../hooks/use-profile';
 import { ActivityFeed } from './activity-feed';
@@ -117,7 +118,7 @@ export function ProfileView({ preferences }: Readonly<{ preferences: Preferences
     <div className="space-y-5">
       <ProfileHeader
         name={profile.fullName}
-        handle={`@${profile.username}`}
+        handle={signInLabel(profile.username)}
         presence="online"
         presenceLabel={t('header.signedIn')}
         badges={

@@ -10,14 +10,12 @@ export const getProfile = apiRoute<UserProfile>({}, async ({ api }) => ({
 const updateBody = z.strictObject({
   version: z.number().int().min(1),
   fullName: z.string().trim().min(2).max(160).optional(),
-  phoneNumber: z
-    .string()
-    .trim()
-    .regex(/^\+?\d{7,15}$/)
-    .nullish(),
 });
 
-/** PATCH /api/profile → NestJS PATCH /users/me (display name and phone only). */
+/**
+ * PATCH /api/profile → NestJS PATCH /users/me (the display name only: the
+ * mobile number is the sign-in name, which administrators change).
+ */
 export const updateProfile = apiRoute<UserProfile>({}, async ({ req, api }) => {
   const body = await readJson(req, parseWith(updateBody));
   const res = await api.patch<UserProfile>('/users/me', body);

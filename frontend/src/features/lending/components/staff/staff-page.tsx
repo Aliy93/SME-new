@@ -11,6 +11,7 @@ import { Button } from '@/shared/ui/button';
 import type { DataTableColumn } from '@/shared/ui/data-table';
 import { Alert, Skeleton } from '@/shared/ui/feedback';
 import { PageHeader } from '@/shared/ui/page-header';
+import { signInLabel } from '@/shared/lib/phone';
 import { useProviders } from '../../hooks/use-catalogue';
 import { useSetStaffScope, useStaffScopes } from '../../hooks/use-staff';
 import { useUrlState } from '../../hooks/use-url-state';
@@ -55,7 +56,9 @@ export function StaffPage() {
       cell: (u) => (
         <div className="min-w-0">
           <p className="truncate font-semibold">{u.fullName}</p>
-          <p className="truncate text-xs text-muted-foreground">@{u.username}</p>
+          <p className="truncate text-xs text-muted-foreground tabular">
+            {signInLabel(u.username)}
+          </p>
         </div>
       ),
     },

@@ -17,6 +17,7 @@ import { AuthenticatedOnly } from '#modules/authorization/presentation/authoriza
 import { GetCurrentUserUseCase } from '#modules/users/application/get-current-user.use-case.js';
 import { SECURITY_POLICY } from '#modules/users/application/password-policy.service.js';
 import type { SecurityPolicy } from '#modules/users/domain/password-policy.js';
+import { signInName } from '#modules/users/domain/sign-in.js';
 import {
   userResponseMapper,
   UserProfileDtoSchema,
@@ -97,7 +98,11 @@ export class AuthController extends BaseController {
     action: 'AUTH_LOGIN',
     category: 'AUTHENTICATION',
     resourceType: 'Session',
-    actorHint: (req) => (req.body as { username?: string } | undefined)?.username,
+    // The account typed for, however the number was written.
+    actorHint: (req) => {
+      const typed = (req.body as { username?: unknown } | undefined)?.username;
+      return typeof typed === 'string' ? signInName(typed) : undefined;
+    },
     resourceId: (_req, data) =>
       (data as AuthOutcomeDto | undefined)?.status === 'AUTHENTICATED'
         ? (data as Extract<AuthOutcomeDto, { status: 'AUTHENTICATED' }>).tokens.sessionId

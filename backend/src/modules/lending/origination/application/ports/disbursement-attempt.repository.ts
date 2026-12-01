@@ -67,8 +67,15 @@ export interface DisbursementAttemptRepository {
   ): Promise<void>;
   /** The outcome is not known (timeout, 5xx, a booking failure after the bank paid). */
   markUnknown(id: string, outcome: AttemptOutcome): Promise<void>;
+  /**
+   * Core banking refused the payout or gave no clear answer, and the loan was
+   * booked anyway: reconciliation decides whether the money arrived.
+   */
+  markUnconfirmed(id: string, outcome: AttemptOutcome): Promise<void>;
   /** SENT attempts older than `before` were interrupted mid-call: UNKNOWN. Returns how many. */
   staleSentToUnknown(before: Date, message: string): Promise<number>;
+  /** SENT attempts older than `before` (interrupted mid-call), oldest first. */
+  staleSent(before: Date, limit: number): Promise<DisbursementAttemptRecord[]>;
   /** Loans with a queued attempt, oldest first. */
   queuedLoanIds(limit: number): Promise<string[]>;
   page(

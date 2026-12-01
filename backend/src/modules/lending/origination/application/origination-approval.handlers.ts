@@ -26,6 +26,8 @@ interface ResolvePayload {
   resolution: 'CONFIRM' | 'FAIL';
   reference?: string | null;
   note: string;
+  /** The loan was booked on the payout (UNCONFIRMED) when requested: reconciliation. */
+  booked?: boolean;
 }
 interface ReversePayoutPayload {
   loanId: string;
@@ -35,9 +37,10 @@ interface ReversePayoutPayload {
 }
 
 /**
- * Resolving a disbursement whose outcome core banking left in doubt, and
- * reversing one the bank confirmed and later returned: one person checks the
- * transfer in core banking and makes the request, a second approves it.
+ * Resolving a disbursement whose outcome core banking left in doubt (or
+ * reconciling one the loan was booked on without the bank's confirmation),
+ * and reversing one the bank confirmed and later returned: one person checks
+ * the transfer in core banking and makes the request, a second approves it.
  */
 @Injectable()
 export class OriginationApprovalHandlers implements OnModuleInit {
@@ -64,9 +67,17 @@ export class OriginationApprovalHandlers implements OnModuleInit {
         if (p.resolution === 'CONFIRM' && !p.reference) {
           throw new ApiError(400, 'Enter the core banking reference that proves the transfer.', 'reference');
         }
+        const booked = attempt.status === 'UNCONFIRMED';
+        if (booked && p.resolution === 'FAIL') {
+          // Said now, not only when a checker approves: something was repaid on the loan.
+          const problem = await this.disbursements.notReceivedProblem(attempt.id);
+          if (problem) throw new ApiError(409, problem);
+        }
         return {
           resourceId: attempt.id,
-          summary: `${p.resolution === 'CONFIRM' ? 'Confirm' : 'Fail'} disbursement of ${loan.loanNumber}`,
+          summary: booked
+            ? `Reconcile the payout of ${loan.loanNumber}: ${p.resolution === 'CONFIRM' ? 'received' : 'not received'}`
+            : `${p.resolution === 'CONFIRM' ? 'Confirm' : 'Fail'} disbursement of ${loan.loanNumber}`,
           before: null,
           after: { ...p },
         };
@@ -88,11 +99,26 @@ export class OriginationApprovalHandlers implements OnModuleInit {
         const attempt = await this.disbursements.find(p.attemptId);
         const loan = attempt ? await this.directory.loan(attempt.loanId) : null;
         const confirm = p.resolution === 'CONFIRM';
-        return {
-          sentence: `Approving will mark the disbursement of loan “${loan?.loanNumber ?? ''}” as ${confirm ? 'received' : 'failed'}.`,
-          impact: confirm
+        // Booked without the bank's confirmation: the loan is already on the books.
+        const booked = p.booked ?? attempt?.status === 'UNCONFIRMED';
+        let impact: string[];
+        if (booked) {
+          impact = confirm
+            ? ['The payout is recorded as received. The loan carries on as booked, with its schedule unchanged, and the borrower is told the money arrived.']
+            : [
+                'The loan is reversed: principal, fee, tax and every charge since come off the books in one journal, the money is back in the provider’s fund, and the borrower is told nothing is owed.',
+                'Refused if anything has been repaid on the loan.',
+              ];
+        } else {
+          impact = confirm
             ? ['The loan starts as disbursed: the borrower owes it and its schedule runs from today.']
-            : ["Recorded as failed: the provider's reserved funds are released and the borrower owes nothing."],
+            : ["Recorded as failed: the provider's reserved funds are released and the borrower owes nothing."];
+        }
+        return {
+          sentence: booked
+            ? `Approving will record that the payout of loan “${loan?.loanNumber ?? ''}” ${confirm ? 'reached' : 'did not reach'} the borrower.`
+            : `Approving will mark the disbursement of loan “${loan?.loanNumber ?? ''}” as ${confirm ? 'received' : 'failed'}.`,
+          impact,
           rows: [
             oneOff(
               'Decision',

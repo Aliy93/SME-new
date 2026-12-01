@@ -133,13 +133,13 @@
     "about": {
       "title": "About",
       "fullName": "Full name",
-      "username": "Username",
+      "username": "Signs in with",
       "status": "Status",
       "branch": "Branch",
       "contacts": "Contacts",
       "email": "E-mail",
       "phone": "Phone",
-      "managedByAdmin": "Your e-mail address, branch and roles are managed by your administrator.",
+      "managedByAdmin": "Your phone number, e-mail address, branch and roles are managed by your administrator.",
       "notSet": "Not set",
       "copy": "Copy",
       "copied": "Copied"
@@ -184,8 +184,8 @@
       "passwordNoExpiry": "No expiry set",
       "noFailures": "No failed sign-ins in {days} days",
       "lastFailure": "Last failed attempt {time}",
-      "phone": "Phone number on file",
-      "phoneDesc": "Helps the bank verify it is you.",
+      "phone": "Signs in with a mobile number",
+      "phoneDesc": "Your administrator sets the number you sign in with.",
       "actions": {
         "enable": "Enable",
         "change": "Change",
@@ -202,15 +202,12 @@
     },
     "edit": {
       "title": "Edit profile",
-      "description": "Update your display name and phone number.",
+      "description": "Update your display name.",
       "fullName": "Full name",
-      "phone": "Phone number",
-      "phoneHint": "International format, e.g. +251911234567",
       "save": "Save changes",
       "saved": "Profile updated.",
-      "invalidPhone": "Enter a valid phone number (7–15 digits, optional +).",
       "nameRequired": "Enter your full name (at least 2 characters).",
-      "managedByAdmin": "e-mail, branch and roles are managed by your administrator."
+      "managedByAdmin": "managed by your administrator, as are your branch and roles."
     }
   }
 }

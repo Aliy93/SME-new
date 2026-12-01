@@ -14,11 +14,13 @@ import {
   Pencil,
   Phone,
   ShieldCheck,
+  Smartphone,
   UserCog,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { formatDate, formatNumber, formatRelative, humanizeCode } from '@/shared/lib/format';
+import { signInLabel, signsInWithPhone } from '@/shared/lib/phone';
 import type { UserProfile } from '@/shared/types';
 import { Badge } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
@@ -88,11 +90,11 @@ export function ProfileOverview({
       action: { label: t('health.actions.review'), href: tabHref('activity') },
     },
     {
+      // Staff sign in with their mobile number; an administrator sets it.
       id: 'phone',
       label: t('health.phone'),
       description: t('health.phoneDesc'),
-      done: !!profile.phoneNumber,
-      action: { label: t('health.actions.add'), onClick: onEdit },
+      done: signsInWithPhone(profile.username),
     },
   ];
 
@@ -139,9 +141,9 @@ export function ProfileOverview({
                 },
                 {
                   id: 'username',
-                  icon: <AtSign />,
+                  icon: signsInWithPhone(profile.username) ? <Smartphone /> : <AtSign />,
                   label: t('about.username'),
-                  value: profile.username,
+                  value: signInLabel(profile.username),
                   mono: true,
                   copy: profile.username,
                 },

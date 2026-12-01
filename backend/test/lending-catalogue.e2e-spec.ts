@@ -266,3 +266,116 @@ describe('taxes, document types and customer lists', () => {
     expect((await admin.delete(`/api/v1/lending/eligibility-lists/${id}`)).status).toBe(200);
   });
 });
+
+describe('borrower data for scoring, its columns configured as in Gebeya', () => {
+  const base64 = (text: string) => Buffer.from(text).toString('base64');
+  const scoring = (path = '') => `/api/v1/lending/credit-scoring${path}`;
+  let dataSetId = '';
+
+  /** A scoring model request, approved by the checker. */
+  async function model(parameters: unknown[]) {
+    const requested = await admin.post<Ticket>(scoring(`/${providerId}/model`), { parameters });
+    expect(requested.status, JSON.stringify(requested.body.error)).toBe(202);
+    await approve(requested.body.data.approvalId);
+  }
+
+  it('reads the columns of a sample file, finding the phone column and the types', async () => {
+    const sample = await admin.post<{
+      columns: Array<{ name: string; type: string; isIdentifier: boolean; seen: string[] }>;
+    }>(scoring(`/${providerId}/data-sets/sample`), {
+      file: {
+        name: 'sample.csv',
+        content: base64('Mobile,Sector,Revenue\r\n0911223344,Retail,1200\r\n0911223355,Food,950\r\n'),
+      },
+    });
+    expect(sample.status, JSON.stringify(sample.body.error)).toBe(200);
+    expect(sample.body.data.columns).toEqual([
+      { name: 'Mobile', type: 'string', isIdentifier: true, seen: [] },
+      { name: 'Sector', type: 'string', isIdentifier: false, seen: ['Food', 'Retail'] },
+      { name: 'Revenue', type: 'number', isIdentifier: false, seen: [] },
+    ]);
+  });
+
+  it('checks an upload against the values a column lists, and lets rules pick only from them', async () => {
+    const created = await admin.post<{ id: string }>(scoring(`/${providerId}/data-sets`), {
+      name: unique('Business profile').slice(0, 60),
+      columns: [
+        { name: 'Mobile', type: 'string', isIdentifier: true },
+        { name: 'Sector', type: 'string', isIdentifier: false, options: ['Retail', 'Food'] },
+        { name: 'Revenue', type: 'number', isIdentifier: false },
+      ],
+    });
+    expect(created.status, JSON.stringify(created.body.error)).toBe(201);
+    dataSetId = created.body.data.id;
+
+    const upload = await admin.post<{ accepted: number; rejections: Array<{ reason: string }> }>(
+      scoring(`/data-sets/${dataSetId}/uploads`),
+      {
+        file: {
+          name: 'data.csv',
+          content: base64('mobile,sector,revenue\r\n0911223344,retail,1200\r\n0911223355,Mining,950\r\n'),
+        },
+      },
+    );
+    expect(upload.body.data.accepted).toBe(1);
+    expect(upload.body.data.rejections[0]?.reason).toMatch(/Sector must be one of Retail, Food/);
+
+    const view = await admin.get<{ catalogue: Array<{ key: string; options?: string[]; strict?: boolean }> }>(
+      scoring(`/${providerId}`),
+    );
+    expect(view.body.data.catalogue.find((f) => f.key === 'Sector')).toMatchObject({
+      options: ['Retail', 'Food'],
+      strict: true,
+    });
+
+    const offList = await admin.post(scoring(`/${providerId}/model`), {
+      parameters: [{ field: 'Sector', weight: 10, rules: [{ operator: '==', value: 'Mining', score: 10 }] }],
+    });
+    expect(offList.status).toBe(400);
+    await model([{ field: 'Sector', weight: 10, rules: [{ operator: 'in', value: 'Retail,Food', score: 10 }] }]);
+  });
+
+  it('changes the columns, but not what the approved model reads', async () => {
+    const current = async () =>
+      (await admin.get<{ dataSets: Array<{ id: string; version: number; name: string }> }>(scoring(`/${providerId}`))).body.data.dataSets.find(
+        (d) => d.id === dataSetId,
+      )!;
+    const set = await current();
+    const columns = (sector: Record<string, unknown>) => [
+      { name: 'Mobile', type: 'string', isIdentifier: true },
+      sector,
+      { name: 'Revenue', type: 'number', isIdentifier: false },
+    ];
+    const edit = (body: Record<string, unknown>) =>
+      admin.patch<{ version: number; columns: Array<{ name: string }> }>(scoring(`/data-sets/${dataSetId}`), {
+        name: set.name,
+        version: set.version,
+        ...body,
+      });
+
+    const dropsFood = await edit({ columns: columns({ name: 'Sector', type: 'string', isIdentifier: false, options: ['Retail'] }) });
+    expect(dropsFood.status).toBe(409);
+    expect(dropsFood.body.error?.message).toMatch(/scored by the model with Food/);
+    const renamed = await edit({ columns: columns({ name: 'Industry', type: 'string', isIdentifier: false }) });
+    expect(renamed.status).toBe(409);
+
+    const added = await edit({
+      columns: [
+        ...columns({ name: 'Sector', type: 'string', isIdentifier: false, options: ['Retail', 'Food', 'Services'] }),
+        { name: 'Notes', type: 'string', isIdentifier: false },
+      ],
+    });
+    expect(added.status, JSON.stringify(added.body.error)).toBe(200);
+    expect(added.body.data.columns.map((c) => c.name)).toEqual(['Mobile', 'Sector', 'Revenue', 'Notes']);
+    // The version read before the change is now stale.
+    expect((await edit({ columns: columns({ name: 'Sector', type: 'string', isIdentifier: false }) })).status).toBe(409);
+  });
+
+  it('deletes a data set with its rows once the model no longer reads it', async () => {
+    expect((await admin.delete(scoring(`/data-sets/${dataSetId}`))).status).toBe(409);
+    await model([]);
+    expect((await admin.delete(scoring(`/data-sets/${dataSetId}`))).status).toBe(200);
+    const view = await admin.get<{ dataSets: Array<{ id: string }> }>(scoring(`/${providerId}`));
+    expect(view.body.data.dataSets.some((d) => d.id === dataSetId)).toBe(false);
+  });
+});

@@ -286,6 +286,29 @@ export class PrismaDisbursementAttemptRepository implements DisbursementAttemptR
     });
   }
 
+  async markUnconfirmed(id: string, o: AttemptOutcome): Promise<void> {
+    await this.db.disbursementAttempt.update({
+      where: { id },
+      data: {
+        status: 'UNCONFIRMED',
+        ...(o.reference !== undefined ? { cbsReference: o.reference } : {}),
+        httpStatus: o.httpStatus ?? null,
+        responseBody: o.responseBody?.slice(0, 4000) ?? null,
+        errorMessage: o.errorMessage?.slice(0, 1000) ?? null,
+        completedAt: new Date(),
+      },
+    });
+  }
+
+  async staleSent(before: Date, limit: number): Promise<DisbursementAttemptRecord[]> {
+    const rows = await this.db.disbursementAttempt.findMany({
+      where: { status: 'SENT', updatedAt: { lt: before } },
+      orderBy: { updatedAt: 'asc' },
+      take: limit,
+    });
+    return rows.map(toAttempt);
+  }
+
   async staleSentToUnknown(before: Date, message: string): Promise<number> {
     const result = await this.db.disbursementAttempt.updateMany({
       where: { status: 'SENT', updatedAt: { lt: before } },

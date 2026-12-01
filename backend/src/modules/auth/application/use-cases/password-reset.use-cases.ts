@@ -14,6 +14,7 @@ import {
 import { AuthenticationError } from '#core/domain/errors/app-error.js';
 import { ErrorCode } from '#core/domain/errors/error-codes.js';
 import { PasswordPolicyService } from '#modules/users/application/password-policy.service.js';
+import { signInName } from '#modules/users/domain/sign-in.js';
 import type { User } from '#modules/users/domain/user.entity.js';
 import { USER_REPOSITORY, type UserRepository } from '#modules/users/domain/user.repository.js';
 import {
@@ -68,7 +69,7 @@ export class RequestPasswordResetUseCase {
   private async deliver(identifier: string): Promise<void> {
     const user = identifier.includes('@')
       ? await this.users.findByEmail(identifier)
-      : await this.users.findByUsername(identifier);
+      : await this.users.findByUsername(signInName(identifier));
     if (!canRecover(user)) return;
 
     const { ttlSeconds, cooldownSeconds, publicUrl } = this.settings.passwordReset;

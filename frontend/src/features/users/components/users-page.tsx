@@ -23,6 +23,7 @@ import { useCurrentUser, usePermissions } from '@/features/auth/components/permi
 import { describeError } from '@/shared/errors/error-messages';
 import { useListParams } from '@/shared/hooks/use-list-params';
 import { formatDateTime, initials } from '@/shared/lib/format';
+import { signInLabel } from '@/shared/lib/phone';
 import { Tag } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import {
@@ -89,7 +90,9 @@ function userColumns(
               {u.fullName}
               {pending[u.id] ? <PendingApprovalBadge approvalId={pending[u.id]!} /> : null}
             </p>
-            <p className="truncate text-xs text-muted-foreground">@{u.username}</p>
+            <p className="truncate text-xs text-muted-foreground tabular">
+              {signInLabel(u.username)}
+            </p>
           </div>
         </div>
       ),
@@ -424,7 +427,13 @@ export function UsersPage() {
         fileName="users"
         schema={importUserSchema(t)}
         columns={[
-          { key: 'username', label: t('fields.username'), required: true, example: 'abebe.kebede' },
+          {
+            key: 'phoneNumber',
+            label: t('fields.phone'),
+            required: true,
+            example: '0911223344',
+            aliases: ['phone', 'mobile', 'username'],
+          },
           {
             key: 'fullName',
             label: t('fields.fullName'),
@@ -437,12 +446,6 @@ export function UsersPage() {
             label: t('fields.email'),
             required: true,
             example: 'abebe.kebede@nib.et',
-          },
-          {
-            key: 'phoneNumber',
-            label: t('fields.phone'),
-            example: '+251911000000',
-            aliases: ['phone'],
           },
           { key: 'branchCode', label: t('fields.branch'), example: 'ADD01', aliases: ['branch'] },
           { key: 'roles', label: t('fields.roles'), required: true, example: 'USER' },

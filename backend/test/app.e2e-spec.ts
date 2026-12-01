@@ -8,6 +8,7 @@ import type { AppConfig } from '#config/app-config.js';
 import { APP_CONFIG } from '#config/config.module.js';
 import { SignatureHeaders, signRequest } from '#core/infrastructure/crypto/request-signature.js';
 import { AppModule } from '../src/app.module.js';
+import { DEMO_PHONES, demoSignIn } from '../prisma/demo-accounts.js';
 import { SEED_PASSWORD } from './support/api.js';
 
 // The whole Nest app over real HTTP, set up the way main.ts sets it up, against
@@ -70,8 +71,9 @@ function call(method: string, path: string, options: CallOptions = {}): Promise<
   return fetch(`${baseUrl}${path}`, { method, headers, body });
 }
 
-async function signIn(username: string, password: string): Promise<Response> {
-  return call('POST', '/api/v1/auth/login', { body: { username, password } });
+/** A demo account ('admin', 'auditor', …) signs in with its phone number. */
+async function signIn(account: string, password: string): Promise<Response> {
+  return call('POST', '/api/v1/auth/login', { body: { username: demoSignIn(account), password } });
 }
 
 beforeAll(async () => {
@@ -206,7 +208,10 @@ describe('sign-in', () => {
     const me = await call('GET', '/api/v1/users/me', { token: outcome.data!.tokens.accessToken });
 
     expect(me.status).toBe(200);
-    expect(await me.json()).toMatchObject({ success: true, data: { username: 'admin' } });
+    expect(await me.json()).toMatchObject({
+      success: true,
+      data: { username: DEMO_PHONES.admin, phoneNumber: DEMO_PHONES.admin },
+    });
   });
 
   it('refuses the profile without an access token', async () => {
@@ -228,7 +233,7 @@ describe('sign-in', () => {
 
   it('rejects a login body with an unexpected field', async () => {
     const response = await call('POST', '/api/v1/auth/login', {
-      body: { username: 'admin', password: SEED_PASSWORD, role: 'SUPER_ADMIN' },
+      body: { username: DEMO_PHONES.admin, password: SEED_PASSWORD, role: 'SUPER_ADMIN' },
     });
 
     expect(response.status).toBe(400);

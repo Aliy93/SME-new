@@ -768,8 +768,10 @@ function Outcome({
   const t = useTranslations('lending.app.apply');
   const money = useMoney();
   const heading = useRef<HTMLHeadingElement>(null);
-  const good = result.status === 'DISBURSED' || result.status === 'APPROVED';
-  const failed = result.status === 'FAILED';
+  // A payout the bank did not confirm: the loan stands while the bank checks the money arrived.
+  const outcome = result.disbursement === 'UNCONFIRMED' ? 'UNCONFIRMED' : result.status;
+  const good = outcome === 'DISBURSED' || outcome === 'APPROVED';
+  const failed = outcome === 'FAILED';
   // The page content was replaced: move focus to the news.
   useEffect(() => heading.current?.focus(), []);
   return (
@@ -789,10 +791,10 @@ function Outcome({
             tabIndex={-1}
             className="mt-4 text-2xl font-extrabold tracking-tight text-stone-900 outline-none"
           >
-            {t(`outcome.${result.status}.title`)}
+            {t(`outcome.${outcome}.title`)}
           </h2>
           <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-stone-600">
-            {t(`outcome.${result.status}.body`, {
+            {t(`outcome.${outcome}.body`, {
               amount: money(Math.round(Number(amount) * 100)),
             })}
           </p>

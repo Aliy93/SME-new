@@ -69,16 +69,18 @@ With Docker, `docker compose up -d` in `backend/` starts SQL Server 2022 and Red
 
 ### Demo accounts (seed)
 
-| Username | Role | What it shows |
-|---|---|---|
-| admin | SUPER_ADMIN | Everything |
-| useradmin | ADMIN | User management and audit log |
-| manager | BRANCH_MANAGER | ABAC: only users of branch ADD01 |
-| auditor | AUDITOR | Read-only users and audit |
-| jdoe | USER | ABAC: only their own record |
-| mfa.demo | ADMIN + TOTP | MFA. Add the secret the seed shows to an authenticator app |
+Staff sign in with their mobile number (written any way: `0911000010`, `911000010`, `+251 911 000 010`).
 
-The seed makes up a password for each account and prints it once, when it creates the account. Running it again keeps the passwords. Forgotten one: `npm run cli -- users:reset-password <username>`. `SEED_PASSWORD` (for automated tests on a throwaway database) sets one password on every demo account; no password is kept in the repository.
+| Account | Signs in with | Role | What it shows |
+|---|---|---|---|
+| admin | 0911000010 | SUPER_ADMIN | Everything |
+| useradmin | 0911000011 | ADMIN | User management and audit log |
+| manager | 0911000012 | BRANCH_MANAGER | ABAC: only users of branch ADD01 |
+| auditor | 0911000013 | AUDITOR | Read-only users and audit |
+| jdoe | 0911000001 | USER | ABAC: only their own record |
+| mfa.demo | 0911000014 | ADMIN + TOTP | MFA. Add the secret the seed shows to an authenticator app |
+
+The lending staff `officer`, `credit`, `finance` and `approver` sign in with 0911000015 to 0911000018 (`backend/prisma/demo-accounts.ts`). The seed makes up a password for each account and prints it once, when it creates the account. Running it again keeps the passwords. Forgotten one: `npm run cli -- users:reset-password <phone>`. `SEED_PASSWORD` (for automated tests on a throwaway database) sets one password on every demo account; no password is kept in the repository.
 
 ## Features
 Each feature follows the same path: a component calls a TanStack Query hook, the hook calls `/api/*`, and the BFF calls NestJS. Every check is enforced by the backend. The permission checks in the UI only decide what to show.
@@ -122,7 +124,7 @@ Sensitive changes take effect only after a **second, entitled person** approves 
 - **Confined people.** A feature may confine people to slices of the data (`PrincipalAttributeContributor`: lending does, by provider, branch and district). A handler's `scope` says which slices a request belongs to; confined checkers see, decide and are told about those only. Permissions the contributor `withholds` are never granted to a confined person.
 - **For developers.** A feature registers an `ApprovalHandler` (`describe` + `execute`) and routes its write through `APPROVAL_GATE`; the controller returns `this.gated(outcome, toDto)`. In the UI, `<ApprovalNotice action="…">` asks for the reason when (and only when) the policy requires approval, `useSaveFeedback()` says "Saved" or "Submitted for approval", and `usePendingApprovals()` marks rows with a pending change.
 
-Demo: sign in as **admin**, edit a role (→ submitted); sign in as **useradmin** → *Approvals* → approve.
+Demo: sign in as **admin** (0911000010), edit a role (→ submitted); sign in as **useradmin** (0911000011) → *Approvals* → approve.
 
 ### Notifications
 

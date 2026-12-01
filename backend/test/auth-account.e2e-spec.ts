@@ -1,5 +1,14 @@
 import { currentStep, totpAt } from '#modules/auth/infrastructure/mfa/totp.js';
-import { SEED_PASSWORD, SEED_TOTP_SECRET, freshIp, unique, useApi, type ApiClient } from './support/api.js';
+import { demoSignIn } from '../prisma/demo-accounts.js';
+import {
+  SEED_PASSWORD,
+  SEED_TOTP_SECRET,
+  freshIp,
+  unique,
+  uniquePhone,
+  useApi,
+  type ApiClient,
+} from './support/api.js';
 
 // Sign-in in all its shapes (password change, MFA, refresh, logout) and the
 // self-service account API, on accounts the tests create for themselves.
@@ -16,15 +25,19 @@ type Outcome = {
 };
 
 let admin: ApiClient;
+let checker: ApiClient;
 
-/** A new active user (created by an administrator, so it must change its password first). */
+/**
+ * A new active user (created by an administrator, so it must change its
+ * password first). Staff sign in with their mobile number: it is the username.
+ */
 async function newUser() {
-  const username = unique('acct.');
-  const created = await admin.post<{ id: string }>(
+  const phone = uniquePhone();
+  const created = await admin.post<{ id: string; username: string; version: number }>(
     '/api/v1/users',
     {
-      username,
-      email: `${username}@example.com`,
+      phoneNumber: phone,
+      email: `${unique('acct.')}@example.com`,
       fullName: 'Account Tester',
       password: STRONG,
       roles: ['USER'],
@@ -32,11 +45,16 @@ async function newUser() {
     { 'idempotency-key': crypto.randomUUID() },
   );
   expect(created.status).toBe(201);
-  return { username, id: created.body.data.id };
+  expect(created.body.data.username).toBe(phone);
+  return { username: phone, id: created.body.data.id };
 }
 
+/** A demo account ('mfa.demo') signs in with its phone number, as every account does. */
 const login = (username: string, password: string, clientIp = freshIp()) =>
-  api.call<Outcome>('POST', '/api/v1/auth/login', { body: { username, password }, clientIp });
+  api.call<Outcome>('POST', '/api/v1/auth/login', {
+    body: { username: demoSignIn(username), password },
+    clientIp,
+  });
 
 /** Signs a new user in, completing the first-login password change. */
 async function activeUser() {
@@ -55,6 +73,7 @@ async function activeUser() {
 
 beforeAll(async () => {
   admin = await api.as('admin');
+  checker = await api.as('useradmin');
 });
 
 describe('sign-in', () => {
@@ -160,6 +179,49 @@ describe('sign-in', () => {
     expect(reply.status).toBeGreaterThanOrEqual(400);
   });
 
+  it('takes the mobile number however it is written', async () => {
+    const { username, password } = await activeUser();
+    const international = `+251 ${username.slice(1, 4)} ${username.slice(4, 7)} ${username.slice(7)}`;
+    for (const typed of [username, username.slice(1), international, `251${username.slice(1)}`]) {
+      expect((await login(typed, password)).body.data.status).toBe('AUTHENTICATED');
+    }
+    expect((await login('not-a-number', password)).body.error?.code).toBe(
+      'AUTH_INVALID_CREDENTIALS',
+    );
+  });
+
+  it('signs in with the new number once an administrator changes it, and not with the old one', async () => {
+    const { username, id, password } = await activeUser();
+    const current = await admin.get<{ version: number }>(`/api/v1/users/${id}`);
+    const next = uniquePhone();
+    const taken = await admin.patch(`/api/v1/users/${id}`, {
+      version: current.body.data.version,
+      phoneNumber: '0911000010', // the seeded administrator's
+    });
+    // Refused when requested, not only when approved.
+    expect(taken.status).toBe(409);
+
+    const requested = await admin.patch<{ approvalId?: string }>(`/api/v1/users/${id}`, {
+      version: (await admin.get<{ version: number }>(`/api/v1/users/${id}`)).body.data.version,
+      phoneNumber: `+251${next.slice(1)}`,
+    });
+    if (requested.status === 202) {
+      const approved = await checker.post<{ status: string }>(
+        `/api/v1/approvals/${requested.body.data.approvalId}/approve`,
+        {},
+      );
+      expect(approved.body.data.status).toBe('APPROVED');
+    } else {
+      expect(requested.status).toBe(200);
+    }
+    const changed = await admin.get<{ username: string; phoneNumber: string }>(
+      `/api/v1/users/${id}`,
+    );
+    expect(changed.body.data).toMatchObject({ username: next, phoneNumber: next });
+    expect((await login(next, password)).body.data.status).toBe('AUTHENTICATED');
+    expect((await login(username, password)).body.error?.code).toBe('AUTH_INVALID_CREDENTIALS');
+  });
+
   it('locks an account after repeated failures and lets an administrator unlock it', async () => {
     const { username, id, password } = await activeUser();
     const ip = freshIp();
@@ -255,10 +317,15 @@ describe('my account', () => {
   it('updates my own profile with optimistic locking', async () => {
     const { session } = await activeUser();
     const me = await session.get<{ version: number }>('/api/v1/users/me');
+    // The mobile number is the sign-in name: an administrator changes it, not its holder.
+    const ownPhone = await session.patch('/api/v1/users/me', {
+      version: me.body.data.version,
+      phoneNumber: '0911223344',
+    });
+    expect(ownPhone.status).toBe(400);
     const updated = await session.patch<{ fullName: string; version: number }>('/api/v1/users/me', {
       version: me.body.data.version,
       fullName: 'Renamed Tester',
-      phoneNumber: '+251911223344',
     });
     expect(updated.status).toBe(200);
     expect(updated.body.data.fullName).toBe('Renamed Tester');

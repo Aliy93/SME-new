@@ -72,7 +72,10 @@ export interface DataUploadRecord {
 
 export interface DataSetRepository extends Repository<DataSet> {
   list(providerId: string): Promise<DataSet[]>;
-  nameTaken(providerId: string, name: string): Promise<boolean>;
+  /** Another of the provider's data sets has this name (`exceptId`: the one being renamed). */
+  nameTaken(providerId: string, name: string, exceptId?: string): Promise<boolean>;
+  /** Deletes the data set with its rows and its upload history (scoring reads every row it keeps). */
+  removeWithData(id: string): Promise<void>;
   recordUpload(upload: DataUploadRecord): Promise<string>;
   /** Upserts rows keyed by borrower (a row replaces the borrower's previous one). */
   upsertRows(

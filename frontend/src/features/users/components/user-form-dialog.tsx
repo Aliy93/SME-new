@@ -25,6 +25,7 @@ import { usePasswordIssueTranslator } from '@/shared/ui/password-checklist';
 import { PasswordField } from '@/shared/ui/password-field';
 import { RecordPickerField } from '@/shared/ui/record-picker';
 import { toast } from '@/shared/ui/toaster';
+import { signInLabel, signsInWithPhone } from '@/shared/lib/phone';
 import { useCreateUser, useUpdateUser } from '../hooks/use-users';
 import {
   createUserFormSchema,
@@ -39,6 +40,7 @@ import type { User } from '../types';
 /**
  * Create / edit a user — a modal or side panel per `ui.forms` (form id "users").
  * Server errors (duplicates, stale version, validation) map onto the form automatically.
+ * Staff sign in with their mobile number, so there is no username to choose.
  */
 export function UserFormDialog({
   open,
@@ -61,7 +63,7 @@ export function UserFormDialog({
       size="xl"
       icon={editing ? <Pencil /> : <UserPlus />}
       title={editing ? t('form.editTitle') : t('form.createTitle')}
-      description={editing ? user.username : t('form.createDescription')}
+      description={editing ? signInLabel(user.username) : t('form.createDescription')}
     >
       {editing ? (
         <EditForm user={user} onDone={() => onOpenChange(false)} cancelLabel={tc('cancel')} />
@@ -100,10 +102,9 @@ function CreateForm({
   const form = useForm<CreateUserFormInput, unknown, CreateUserFormValues>({
     resolver: zodResolver(createUserFormSchema(t, policy.data)),
     defaultValues: {
-      username: '',
+      phoneNumber: '',
       email: '',
       fullName: '',
-      phoneNumber: '',
       password: '',
       confirmPassword: '',
       branchCode: '',
@@ -111,9 +112,9 @@ function CreateForm({
     },
   });
 
-  const [username, fullName, email, password, confirmPassword] = useWatch({
+  const [phoneNumber, fullName, email, password, confirmPassword] = useWatch({
     control: form.control,
-    name: ['username', 'fullName', 'email', 'password', 'confirmPassword'],
+    name: ['phoneNumber', 'fullName', 'email', 'password', 'confirmPassword'],
   });
   const passwordsMatch = !!password && password === confirmPassword;
 
@@ -136,21 +137,19 @@ function CreateForm({
           autoFocus
         />
         <TextField<CreateUserFormInput>
-          name="username"
-          label={t('fields.username')}
+          name="phoneNumber"
+          label={t('fields.phone')}
+          description={t('form.phoneHint')}
           required
           autoComplete="off"
+          inputMode="tel"
+          placeholder="0911223344"
         />
         <TextField<CreateUserFormInput>
           name="email"
           label={t('fields.email')}
           type="email"
           required
-        />
-        <TextField<CreateUserFormInput>
-          name="phoneNumber"
-          label={t('fields.phone')}
-          placeholder="+2519…"
         />
         <ReferenceSelectField<CreateUserFormInput>
           name="branchCode"
@@ -165,7 +164,7 @@ function CreateForm({
           required
           purpose="new"
           rules={policy.data}
-          personal={[username, fullName, email]}
+          personal={[phoneNumber, fullName, email]}
         />
         <PasswordField<CreateUserFormInput>
           name="confirmPassword"
@@ -205,13 +204,15 @@ function EditForm({
   const update = useUpdateUser();
   const feedback = useSaveFeedback();
   const [reason, setReason] = useState('');
+  // An account from before phone sign-in still signs in with its username until it is given a number.
+  const byPhone = signsInWithPhone(user.username);
   const form = useForm<UpdateUserInput, unknown, UpdateUserValues>({
-    resolver: zodResolver(updateUserSchema(t)),
+    resolver: zodResolver(updateUserSchema(t, { requirePhone: byPhone })),
     defaultValues: {
       version: user.version,
       fullName: user.fullName,
       email: user.email,
-      phoneNumber: user.phoneNumber ?? '',
+      phoneNumber: byPhone ? user.username : (user.phoneNumber ?? ''),
       branchCode: user.branchCode ?? '',
       status: user.status === 'PENDING_ACTIVATION' ? 'ACTIVE' : user.status,
       roles: user.roles,
@@ -237,7 +238,15 @@ function EditForm({
       <FormGrid columns={2}>
         <TextField<UpdateUserInput> name="fullName" label={t('fields.fullName')} required />
         <TextField<UpdateUserInput> name="email" label={t('fields.email')} type="email" required />
-        <TextField<UpdateUserInput> name="phoneNumber" label={t('fields.phone')} />
+        <TextField<UpdateUserInput>
+          name="phoneNumber"
+          label={t('fields.phone')}
+          description={t(byPhone ? 'form.phoneChangeHint' : 'form.phoneHint')}
+          required={byPhone}
+          autoComplete="off"
+          inputMode="tel"
+          placeholder="0911223344"
+        />
         <ReferenceSelectField<UpdateUserInput>
           name="branchCode"
           label={t('fields.branch')}
@@ -255,6 +264,9 @@ function EditForm({
         />
       </FormGrid>
       <RolesField<UpdateUserInput> label={t('fields.roles')} />
+      {byPhone ? null : (
+        <Alert tone="warning" title={t('form.olderAccount', { username: user.username })} />
+      )}
       {signsOut ? <Alert tone="info" title={t('form.signsOut')} /> : null}
       <ApprovalNotice action="users.update" reason={reason} onReasonChange={setReason} />
       <FormRootError />

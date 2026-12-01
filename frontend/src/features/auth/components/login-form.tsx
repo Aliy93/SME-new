@@ -1,7 +1,7 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowRight, CircleHelp, KeyRound, Lock, User } from 'lucide-react';
+import { ArrowRight, CircleHelp, KeyRound, Lock, Smartphone } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { signIn as startSso } from 'next-auth/react';
@@ -52,6 +52,8 @@ const MIN_SIGN_IN_MS = 2000;
 
 /**
  * Sign-in form → POST /api/auth/login (Next.js) → NestJS /auth/login.
+ * Staff sign in with their mobile number (any way of writing it); an account
+ * from before phone sign-in still types its old username here.
  *
  * Banking behaviours (NIB IB parity):
  *   • credentialStorage="block": browsers/password managers never capture or
@@ -196,10 +198,11 @@ export function LoginForm({
               autoComplete={block ? 'off' : 'username'}
               autoCapitalize="none"
               spellCheck={false}
+              inputMode="tel"
               autoFocus
               placeholder={t('usernamePlaceholder')}
               className="h-10 text-sm"
-              startAdornment={<User className="text-secondary opacity-80" />}
+              startAdornment={<Smartphone className="text-secondary opacity-80" />}
             />
           )}
         />

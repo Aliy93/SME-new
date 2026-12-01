@@ -60,7 +60,8 @@
       "SKIPPED": "Skipped",
       "DUE_TODAY": "Due today",
       "AWAITING_DOCUMENTS": "Waiting for documents",
-      "LAPSED": "Lapsed"
+      "LAPSED": "Lapsed",
+      "UNCONFIRMED": "Not confirmed"
     },
     "fields": {
       "loan": "Loan",
@@ -233,7 +234,12 @@
         "done": "Payout reversed."
       },
       "givenBack": "{amount} charges given back",
-      "openReceipt": "Open {name}"
+      "openReceipt": "Open {name}",
+      "payoutUnconfirmed": {
+        "title": "Core banking did not confirm this payout",
+        "help": "The loan is booked in case the money reached the borrower, and runs as usual until reconciliation confirms the payout or reverses the loan.",
+        "link": "Reconcile it on the Disbursements page"
+      }
     },
     "applications": {
       "title": "Applications",
@@ -311,7 +317,7 @@
       "queue": {
         "run": "Run the queue",
         "paused": "Disbursements are paused; nothing was sent.",
-        "done": "{attempted} sent, {unknown} marked for review."
+        "done": "{attempted} sent, {unconfirmed} booked to reconcile, {unknown} marked for review."
       },
       "resolve": {
         "action": "Resolve",
@@ -324,6 +330,16 @@
         "referenceHelp": "Required when confirming.",
         "note": "How you checked",
         "done": "Disbursement resolved."
+      },
+      "reconcile": {
+        "action": "Reconcile",
+        "title": "Reconcile the payout of {loan}",
+        "help": "Core banking refused this payout or did not answer, so the loan was booked in case the money arrived. Check the bank statement: if the money reached the borrower, confirm it with the bank’s reference; if it did not, the loan is reversed with every charge and the borrower owes nothing.",
+        "confirm": "The money reached the borrower: keep the loan",
+        "fail": "The money did not reach the borrower: reverse the loan",
+        "done": "Sent for approval.",
+        "waiting": "{count, plural, one {# loan was} other {# loans were}} booked although core banking did not confirm the payout",
+        "waitingHelp": "The money may have reached the borrower. Reconcile each against the bank statement: confirm the ones that arrived, reverse the others. Until then the loan runs as booked."
       }
     },
     "repayments": {
@@ -855,7 +871,11 @@
         "removeRule": "Remove rule",
         "discard": "Discard changes",
         "save": "Send for approval",
-        "saved": "Scoring model saved."
+        "saved": "Scoring model saved.",
+        "valueFrom": "From",
+        "valueTo": "To",
+        "chooseValue": "Choose a value",
+        "chooseValues": "Choose values"
       },
       "preview": {
         "title": "Try it on a borrower",
@@ -871,7 +891,25 @@
         "help": "Spreadsheets the provider uploads about its customers, keyed by phone number. Their columns become scoring fields.",
         "empty": "No data sets.",
         "new": "New data set",
-        "newHelp": "Name the columns; one of them is the phone number (*).",
+        "newHelp": "Read the columns from a sample file, or name them; one of them is the phone number. A text column may list the values it holds.",
+        "editNamed": "Edit {name}",
+        "editHelp": "Rename the data set or change its columns.",
+        "editNote": "Rows already uploaded keep their values under the old column names until the next upload. A column the scoring model reads cannot be removed, renamed or retyped, and its list must keep the values the rules pick.",
+        "saved": "Data set saved.",
+        "delete": "Delete data set",
+        "deleteNamed": "Delete {name}",
+        "deleteTitle": "Delete {name}?",
+        "deleteBody": "{rows, plural, =0 {It holds no borrower data yet.} one {Its # row of borrower data is deleted with it.} other {Its # rows of borrower data are deleted with it.}} A data set the scoring model reads cannot be deleted.",
+        "deleted": "{name} deleted.",
+        "columns": "Columns",
+        "sample": "Read the columns from a sample file",
+        "sampleHint": "XLSX or CSV with its header row and a few rows: the names, types and phone column are filled in for you to check.",
+        "sampleRead": "{count, plural, one {# column} other {# columns}} read from {file} ({rows, plural, one {# row} other {# rows}} looked at). Check them before saving.",
+        "values": "Allowed values",
+        "valuesHint": "Optional. Separate with commas: uploads are checked against them, and scoring rules pick from them.",
+        "valuesPlaceholder": "Retail, Food, Services",
+        "useSeen": "Use the {count, plural, one {value} other {# values}} in the sample: {values}",
+        "valueCount": "{count, plural, one {# value} other {# values}}",
         "name": "Name",
         "column": "Column",
         "type": "Type",
@@ -1407,7 +1445,8 @@
         "DOCUMENTS": "{count} borrower document(s) waiting for review — applications wait on them",
         "UNKNOWN_DISBURSEMENTS": "{count} disbursement(s) with an unknown outcome — check core banking",
         "QUEUED_DISBURSEMENTS": "{count} disbursement(s) queued",
-        "DOCUMENTS_OVERDUE": "{count} document(s) past the review-time target — borrowers were told to expect an answer by now"
+        "DOCUMENTS_OVERDUE": "{count} document(s) past the review-time target — borrowers were told to expect an answer by now",
+        "UNCONFIRMED_DISBURSEMENTS": "{count} payout(s) the bank did not confirm — the loans are booked: reconcile them"
       },
       "outstanding": "Outstanding",
       "activeLoans": "{count} active loans",
@@ -1611,6 +1650,10 @@
           "AWAITING_DOCUMENTS": {
             "title": "Application saved",
             "body": "We are checking your documents and will text you as soon as they are approved. There is nothing more to do for now."
+          },
+          "UNCONFIRMED": {
+            "title": "We are confirming your loan with the bank",
+            "body": "The bank has not yet confirmed that {amount} reached your account. We will text you; if it did not arrive, nothing is owed."
           }
         },
         "range": "From {min} to {max}",
@@ -1741,7 +1784,8 @@
         "total": "Total",
         "aboutLoan": "About this loan",
         "loanNumber": "Loan number",
-        "noPayments": "No payments yet."
+        "noPayments": "No payments yet.",
+        "payoutUnconfirmed": "We are checking with the bank that this money reached your account ending {account}. If it did not, this loan will be cancelled and you will owe nothing."
       },
       "repay": {
         "title": "Repay from your wallet",

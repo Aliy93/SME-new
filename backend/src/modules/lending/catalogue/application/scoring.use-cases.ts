@@ -6,9 +6,12 @@ import {
 import type { Principal } from '#core/application/security/principal.js';
 import { ValidationError } from '#core/domain/errors/app-error.js';
 import {
+  dataSetChangeProblems,
   parseUpload,
+  readSampleColumns,
   UploadError,
   type DataSetDefinition,
+  type ModelRuleUse,
 } from '#modules/lending/domain/data-provisioning.js';
 import { ACTIVE_NAME_MESSAGE, hasActiveExtension } from '#core/domain/uploads.js';
 import { cleanFileName } from '#modules/lending/domain/document-files.js';
@@ -213,6 +216,98 @@ export class ScoringUseCases {
       details: definition,
     });
     return saved;
+  }
+
+  /** The rules of the provider's model, as far as the columns they read are concerned. */
+  private async modelRules(providerId: string): Promise<ModelRuleUse[]> {
+    return (await this.models.get(providerId)).flatMap((p) => p.rules);
+  }
+
+  /**
+   * Renames a data set or changes its columns (as Gebeya's data types are
+   * edited). Refused while the scoring model reads a column that would go,
+   * change type or lose a value a rule uses: that is a model change, which a
+   * second person approves. Rows already uploaded keep their values under the
+   * names they had until the next upload.
+   */
+  async updateDataSet(
+    principal: Principal,
+    id: string,
+    input: DataSetDefinition & { version: number },
+  ): Promise<DataSet> {
+    return this.tx.run(async () => {
+      const dataSet = await this.dataSets.findById(id);
+      if (!dataSet) throw new ApiError(404, 'Data set not found.');
+      assertWholeProvider(principal, dataSet.providerId, 'Data set');
+      if (!dataSet.assertVersion(input.version)) {
+        throw new ApiError(
+          409,
+          'Someone changed this data set in the meantime. Reload it and try again.',
+        );
+      }
+      const before = { name: dataSet.name, columns: [...dataSet.columns] };
+      dataSet.redefine({ name: input.name, columns: input.columns }, principal.userId);
+      if (await this.dataSets.nameTaken(dataSet.providerId, dataSet.name, dataSet.id)) {
+        throw new ApiError(409, 'A data set with this name already exists.', 'name');
+      }
+      const problems = dataSetChangeProblems(
+        before.columns,
+        dataSet.columns,
+        await this.modelRules(dataSet.providerId),
+      );
+      if (problems.length) throw new ApiError(409, problems.join(' '), 'columns');
+      const saved = await this.dataSets.update(dataSet);
+      await this.audit.record({
+        actorId: principal.userId,
+        actorName: principal.username,
+        action: 'DATA_CONFIG_UPDATED',
+        entity: 'DataProvisioningConfig',
+        entityId: saved.id,
+        details: { before, after: { name: saved.name, columns: saved.columns } },
+      });
+      return saved;
+    });
+  }
+
+  /** Deletes a data set with its rows; refused while the scoring model reads any of its columns. */
+  async deleteDataSet(principal: Principal, id: string): Promise<DataSet> {
+    return this.tx.run(async () => {
+      const dataSet = await this.dataSets.findById(id);
+      if (!dataSet) throw new ApiError(404, 'Data set not found.');
+      assertWholeProvider(principal, dataSet.providerId, 'Data set');
+      const problems = dataSetChangeProblems(
+        dataSet.columns,
+        null,
+        await this.modelRules(dataSet.providerId),
+      );
+      if (problems.length) throw new ApiError(409, problems.join(' '));
+      await this.dataSets.removeWithData(dataSet.id);
+      await this.audit.record({
+        actorId: principal.userId,
+        actorName: principal.username,
+        action: 'DATA_CONFIG_DELETED',
+        entity: 'DataProvisioningConfig',
+        entityId: dataSet.id,
+        details: { name: dataSet.name, columns: dataSet.columns, rows: dataSet.rowCount },
+      });
+      return dataSet;
+    });
+  }
+
+  /**
+   * The columns of a sample file, to start a data set from (as Gebeya does):
+   * names from the header row, types guessed from the first rows, the phone
+   * column as the identifier. Nothing is stored.
+   */
+  async sampleColumns(principal: Principal, providerId: string, file: UploadedFile) {
+    await this.assertProvider(principal, providerId);
+    if (hasActiveExtension(file.name)) throw new ApiError(400, ACTIVE_NAME_MESSAGE, 'file');
+    try {
+      return readSampleColumns(file.bytes, file.name, (b) => this.spreadsheets.rows(b));
+    } catch (error) {
+      if (error instanceof UploadError) throw new ApiError(400, error.message, 'file');
+      throw error;
+    }
   }
 
   /**

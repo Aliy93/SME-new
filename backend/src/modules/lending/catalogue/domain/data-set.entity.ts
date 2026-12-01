@@ -1,5 +1,6 @@
 import { BaseEntity, type EntityMetadata } from '#core/domain/base.entity.js';
 import {
+  cleanColumn,
   dataSetIssues,
   type DataColumn,
   type DataSetDefinition,
@@ -25,9 +26,22 @@ export interface DataSetProps {
   recentUploads: DataUploadSummary[];
 }
 
+/** The definition as it is kept (names and values trimmed), refused when anything is wrong with it. */
+function checked(definition: DataSetDefinition): DataSetDefinition {
+  const clean: DataSetDefinition = {
+    name: definition.name.trim(),
+    columns: definition.columns.map(cleanColumn),
+  };
+  const issues = new Issues();
+  issues.list.push(...dataSetIssues(clean));
+  issues.throwIfAny();
+  return clean;
+}
+
 /**
  * Borrower data a provider uploads for scoring: a declared set of columns,
- * one identifying the borrower by phone number, filled from spreadsheets.
+ * one identifying the borrower by phone number, filled from spreadsheets. A
+ * text column may list the values it holds (as Gebeya's data types do).
  */
 export class DataSet extends BaseEntity {
   private constructor(
@@ -37,14 +51,12 @@ export class DataSet extends BaseEntity {
     super(meta);
   }
 
-  static create(providerId: string, definition: DataSetDefinition, actorId: string | null): DataSet {
-    const clean: DataSetDefinition = {
-      name: definition.name.trim(),
-      columns: definition.columns.map((c) => ({ ...c, name: c.name.trim() })),
-    };
-    const issues = new Issues();
-    issues.list.push(...dataSetIssues(clean));
-    issues.throwIfAny();
+  static create(
+    providerId: string,
+    definition: DataSetDefinition,
+    actorId: string | null,
+  ): DataSet {
+    const clean = checked(definition);
     return new DataSet(BaseEntity.newMetadata(actorId), {
       providerId,
       name: clean.name,
@@ -56,6 +68,17 @@ export class DataSet extends BaseEntity {
 
   static reconstitute(meta: EntityMetadata, props: DataSetProps): DataSet {
     return new DataSet(meta, props);
+  }
+
+  /**
+   * New name and columns. Rows already uploaded keep their values under the
+   * names they were uploaded with until the next upload.
+   */
+  redefine(definition: DataSetDefinition, actorId: string | null): void {
+    const clean = checked(definition);
+    this.props.name = clean.name;
+    this.props.columns = clean.columns;
+    this.touch(actorId);
   }
 
   get providerId() {

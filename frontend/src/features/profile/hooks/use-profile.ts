@@ -19,15 +19,12 @@ export function useProfile() {
   });
 }
 
-/** Self-service update of display name and phone (optimistic concurrency via `version`). */
+/** Self-service update of the display name (optimistic concurrency via `version`). */
 export function useUpdateProfile() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (input: {
-      version: number;
-      fullName?: string;
-      phoneNumber?: string | null;
-    }) => (await apiFetch<UserProfile>('/api/profile', { method: 'PATCH', body: input })).data,
+    mutationFn: async (input: { version: number; fullName?: string }) =>
+      (await apiFetch<UserProfile>('/api/profile', { method: 'PATCH', body: input })).data,
     onSuccess: (profile) => {
       qc.setQueryData(profileKeys.me, profile);
       void qc.invalidateQueries({ queryKey: profileKeys.activityAll });

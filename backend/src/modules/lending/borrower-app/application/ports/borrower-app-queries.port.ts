@@ -36,6 +36,8 @@ export interface BorrowerAppQueries {
   application(borrowerId: string, id: string): Promise<BorrowerApplicationRow | null>;
   payment(borrowerId: string, transactionId: string): Promise<{ status: string; loanId: string; receiptNo: string | null } | null>;
   loanSummary(borrowerId: string): Promise<{ byStatus: Record<string, number>; borrowed: Cents }>;
+  /** Of these loans, the ones booked on a payout core banking has not confirmed (being reconciled). */
+  unconfirmedPayouts(loanIds: readonly string[]): Promise<Set<string>>;
   acceptedTerms(borrowerId: string): Promise<string[]>;
 }
 

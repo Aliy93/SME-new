@@ -870,9 +870,10 @@ export class PrismaReportQueries implements ReportQueries {
     documentsSentBefore: Date | null,
   ): Promise<DashboardCounts> {
     const pending = { status: 'PENDING', providerId: documentReviewer, borrower: borrowersIn(scope) };
-    const [submitted, unknown, queued, documents, overdue, lent, served, ledger] = await Promise.all([
+    const [submitted, unknown, unconfirmed, queued, documents, overdue, lent, served, ledger] = await Promise.all([
       this.db.loanApplication.count({ where: { status: 'SUBMITTED', ...scoped(scope) } }),
       this.db.disbursementAttempt.count({ where: { status: 'UNKNOWN', ...loanScoped(scope) } }),
+      this.db.disbursementAttempt.count({ where: { status: 'UNCONFIRMED', ...loanScoped(scope) } }),
       this.db.disbursementAttempt.count({
         where: { status: 'PENDING', loan: { status: 'PENDING_DISBURSEMENT', ...scoped(scope) } },
       }),
@@ -894,6 +895,7 @@ export class PrismaReportQueries implements ReportQueries {
     return {
       submittedApplications: submitted,
       unknownDisbursements: unknown,
+      unconfirmedDisbursements: unconfirmed,
       queuedDisbursements: queued,
       pendingDocuments: documents,
       overdueDocuments: overdue,

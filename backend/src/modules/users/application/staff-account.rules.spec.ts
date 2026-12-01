@@ -22,19 +22,22 @@ const principal = (permissions: string[], userId = 'p-1'): Principal =>
     authMethod: 'password',
   }) as unknown as Principal;
 
+const PHONE = '0911000100';
+
 const holding = (role: string) => principal(SYSTEM_ROLES[role]!.permissions);
 
 /** An account holding a role, as it is loaded from the database. */
 function account(
   role: string,
-  overrides: Partial<{ status: UserStatus; phoneNumber: string | null }> = {},
+  overrides: Partial<{ status: UserStatus; username: string }> = {},
 ): User {
   const created = User.create(
     {
-      username: 'target',
+      // Staff sign in with their mobile number; an older account may still have a username.
+      username: overrides.username ?? PHONE,
       email: 'target@nib.et',
       fullName: 'Target Person',
-      phoneNumber: overrides.phoneNumber ?? null,
+      phoneNumber: PHONE,
       passwordHash: 'h',
       branchCode: 'HQ',
       roleCodes: [role],
@@ -137,7 +140,7 @@ describe('a change that only takes access away', () => {
   const unchanged = {
     fullName: 'Target Person',
     email: 'TARGET@nib.et',
-    phoneNumber: null,
+    phoneNumber: PHONE,
     branchCode: 'HQ',
     roles: ['LOAN_OFFICER'],
   };
@@ -157,11 +160,17 @@ describe('a change that only takes access away', () => {
     ['enabling', { status: 'ACTIVE' as const }],
     ['a new e-mail address beside it', { status: 'DISABLED' as const, email: 'other@nib.et' }],
     ['a new name beside it', { status: 'DISABLED' as const, fullName: 'Someone Else' }],
-    ['a new phone beside it', { status: 'DISABLED' as const, phoneNumber: '+251911000111' }],
+    ['a new phone beside it', { status: 'DISABLED' as const, phoneNumber: '0911000111' }],
     ['a new branch beside it', { status: 'DISABLED' as const, branchCode: 'ADD01' }],
     ['a role beside it', { status: 'DISABLED' as const, roles: ['LOAN_OFFICER', 'FINANCE'] }],
   ])('is not %s', (_label, changes) => {
     expect(onlyTakesAccessAway(account('LOAN_OFFICER'), { ...unchanged, ...changes })).toBe(false);
+  });
+
+  it('is not giving an older account its number to sign in with beside it', () => {
+    const older = account('LOAN_OFFICER', { username: 'officer' });
+    expect(onlyTakesAccessAway(older, { ...unchanged, status: 'DISABLED' })).toBe(false);
+    expect(onlyTakesAccessAway(older, { status: 'DISABLED' })).toBe(true);
   });
 
   it('is not turning a disabled account into a locked one, which more people can unlock', () => {

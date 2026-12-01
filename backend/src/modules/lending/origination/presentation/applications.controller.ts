@@ -90,7 +90,9 @@ const PreviewSchema = z.strictObject({
 
 const APPROVED_MESSAGE: Record<string, string> = {
   SUCCEEDED: 'Approved and disbursed.',
-  FAILED: 'Approved, but core banking refused the transfer. The loan was closed with nothing owed.',
+  UNCONFIRMED:
+    'Approved. Core banking did not confirm the transfer, so the loan is booked until the payout is reconciled on the Disbursements page.',
+  FAILED: 'Approved, but the transfer failed. The loan was closed with nothing owed.',
   QUEUED: 'Approved. Disbursements are switched off, so the loan is queued.',
 };
 
@@ -320,10 +322,12 @@ export class ApplicationsController extends BaseController {
     @Body(zod(ResolveSchema)) body: z.infer<typeof ResolveSchema>,
     @ChangeReason() comment: string | null,
   ): Promise<ApiResult<string | ApprovalTicket>> {
+    // A payout the loan was booked on is reconciled: what approving does depends on it.
+    const booked = (await this.disbursements.find(id))?.status === 'UNCONFIRMED';
     const outcome = await this.approvals.submit({
       action: RESOLVE_DISBURSEMENT_ACTION,
       principal,
-      payload: { attemptId: id, ...body },
+      payload: { attemptId: id, ...body, booked },
       comment,
       execute: () => Promise.reject(new Error('Resolutions always need approval.')),
     });

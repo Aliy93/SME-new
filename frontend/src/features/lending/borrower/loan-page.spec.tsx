@@ -84,6 +84,7 @@ function detail(
       repaymentBehavior: null,
       createdAt: '2025-11-08T09:00:00Z',
       closedAt: null,
+      payoutUnconfirmed: false,
       ...overrides,
     },
     repayments: [],
@@ -117,6 +118,24 @@ describe('the borrower’s loan page', () => {
     mockApi({ 'GET /api/app/loans/loan-1': detail({ credit: 5_000 }) });
     renderApp(<BorrowerLoanPage id="loan-1" />);
     expect(await screen.findByText(/less .*50\.00 you overpaid before/)).toBeTruthy();
+  });
+
+  it('says the bank is still checking a payout it did not confirm, and that nothing is owed if it did not arrive', async () => {
+    mockApi({ 'GET /api/app/loans/loan-1': detail({ payoutUnconfirmed: true }) });
+    renderApp(<BorrowerLoanPage id="loan-1" />);
+    expect(
+      await screen.findByText(
+        /checking with the bank that this money reached your account ending 7890/,
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(/you will owe nothing/)).toBeTruthy();
+  });
+
+  it('says nothing of the kind once the payout is confirmed', async () => {
+    mockApi({ 'GET /api/app/loans/loan-1': detail() });
+    renderApp(<BorrowerLoanPage id="loan-1" />);
+    await screen.findByText(/6,316\.25 if you pay today/);
+    expect(screen.queryByText(/checking with the bank/)).toBeNull();
   });
 
   it('waits on a wallet payment still open on the loan instead of offering a new one', async () => {

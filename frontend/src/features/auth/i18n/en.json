@@ -2,8 +2,8 @@
   "auth": {
     "welcome": "Welcome back",
     "subtitle": "Use your {app} account",
-    "username": "Username",
-    "usernamePlaceholder": "Enter your username",
+    "username": "Phone number",
+    "usernamePlaceholder": "e.g. 0911223344",
     "password": "Password",
     "showPassword": "Show password",
     "hidePassword": "Hide password",
@@ -17,7 +17,7 @@
     "heroTitle": "Secure. Reliable. Built for NIB.",
     "heroText": "AppCore gives every NIB digital product enterprise-grade authentication, authorization and a consistent experience out of the box.",
     "validation": {
-      "usernameRequired": "Enter your username",
+      "usernameRequired": "Enter your phone number",
       "passwordRequired": "Enter your password"
     },
     "reasons": {
@@ -69,10 +69,10 @@
     "socialLabel": "NIB International Bank on social media",
     "forgot": {
       "title": "Forgot your password?",
-      "intro": "Enter your username or e-mail address and we will e-mail you a link to choose a new password.",
-      "identifier": "Username or e-mail",
-      "identifierPlaceholder": "Enter your username or e-mail",
-      "required": "Enter your username or e-mail address",
+      "intro": "Enter the phone number you sign in with, or the e-mail address of your account, and we will e-mail you a link to choose a new password.",
+      "identifier": "Phone number or e-mail",
+      "identifierPlaceholder": "Enter your phone number or e-mail",
+      "required": "Enter your phone number or e-mail address",
       "submit": "Send reset link",
       "sentTitle": "Check your e-mail",
       "sentBody": "If an account exists for {identifier}, a link to choose a new password is on its way to the e-mail address of that account.",

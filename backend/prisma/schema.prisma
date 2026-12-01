@@ -1140,7 +1140,8 @@ model DisbursementAttempt {
   loanId          String
   loan            Loan      @relation(fields: [loanId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   attemptNo       Int
-  /// PENDING | SENT | SUCCEEDED | FAILED | UNKNOWN | REVERSED
+  /// PENDING | SENT | SUCCEEDED | FAILED | UNKNOWN | UNCONFIRMED | REVERSED. UNCONFIRMED: the
+  /// bank refused or did not answer and the loan was booked anyway, until reconciliation.
   status          String    @default("PENDING")
   /// Idempotency key sent to core banking, so a retried call cannot pay twice.
   requestId       String    @unique

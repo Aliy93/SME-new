@@ -7,8 +7,10 @@ import {
 import { ConcurrencyError } from '#core/domain/errors/app-error.js';
 import { compareCodeUnits } from '#core/domain/strings.js';
 import { AuthorizationService } from '#modules/authorization/application/authorization.service.js';
+import { signInPhone } from '../domain/sign-in.js';
 import type { User } from '../domain/user.entity.js';
 import { USER_REPOSITORY, type UserRepository } from '../domain/user.repository.js';
+import { phoneTaken } from './create-user.use-case.js';
 import { DeleteUserUseCase } from './delete-user.use-case.js';
 import { assertManageable, assertRestrictable } from './staff-account.rules.js';
 import { UpdateUserUseCase, type UpdateUserInput } from './update-user.use-case.js';
@@ -53,13 +55,22 @@ export class UserApprovalHandlers implements OnModuleInit {
         assertManageable(this.authz, maker, user, UserPermissions.update);
         if (!user.assertVersion(p.version)) throw new ConcurrencyError('User', user.id, p.version);
         const before = userView(user);
+        const phone =
+          p.phoneNumber === undefined ? undefined : (signInPhone(p.phoneNumber) ?? p.phoneNumber);
+        // A number that signs someone else in is refused now, not only when approved.
+        if (phone !== undefined && phone !== user.username) {
+          const holder = await this.users.signInNameHolder(phone);
+          if (holder && holder.id !== user.id) throw phoneTaken(holder.deleted);
+        }
         const after = {
           ...before,
           ...Object.fromEntries(
             Object.entries({
+              // The number is the sign-in name: a new one is a new username.
+              username: phone,
               fullName: p.fullName,
               email: p.email?.toLowerCase(),
-              phoneNumber: p.phoneNumber,
+              phoneNumber: phone,
               branchCode: p.branchCode,
               status: p.status,
               roles: p.roles ? [...p.roles].sort(compareCodeUnits) : undefined,

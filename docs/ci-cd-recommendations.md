@@ -302,7 +302,7 @@ Also, NibTera's `/api` `Cache-Control: no-store` rule was added to `next.config.
    ```sh
    cd /home/getayet/appcore
    docker compose -f docker-compose.staging.yml exec backend node dist/cli/main.js users:create \
-     --username admin --email admin@nib.et --full-name "Administrator" --role SUPER_ADMIN \
+     --phone 0911223344 --email admin@nib.et --full-name "Administrator" --role SUPER_ADMIN \
      --operator "<your name>" --reason "initial setup" --yes
    ```
 

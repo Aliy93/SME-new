@@ -60,12 +60,15 @@ The backend CLI is part of the application (`backend/src/cli`). It starts the sa
 | `permissions:sync` | Loads the catalogue and standard roles into the database | yes |
 | `roles:list` | Roles with permissions and number of users | no |
 | `users:list`, `users:show` | Find users; account details | no |
-| `users:create` | Creates a user | yes |
+| `users:create` | Creates a user, who signs in with the `--phone` given | yes |
 | `users:unlock` | Unlocks a locked account | yes |
 | `users:reset-password` | Sets a temporary password and ends the user's sessions | yes |
 | `users:set-status` | Enables or disables an account | yes |
 | `users:roles` | Adds or removes roles | yes |
+| `users:phone` | Sets the mobile number a user signs in with (an account from before phone sign-in still has a username) | yes |
 | `users:revoke-sessions` | Signs a user out everywhere | yes |
+
+Staff sign in with their mobile number, so the commands name an account by it, written any way (`0911223344`, `+251 911 22 33 44`); an account that has no number yet is named by its old username.
 | `audit:status` | Size and head of the audit chain, latest checkpoints | no |
 | `audit:verify` | Recomputes the whole hash chain and checks the anchors | no |
 | `audit:anchor` | Records the chain head as an anchor | yes |
@@ -79,7 +82,7 @@ The backend CLI is part of the application (`backend/src/cli`). It starts the sa
 - **Audit.** Every change, failed attempt and refused bypass is written to the tamper-evident audit trail as `CLI_*`, with the operator, host, command, option names, reason and the field-level changes. Option values are never recorded.
 - **Production.** A command that changes data needs `--reason "<why>"` (for example the change ticket) and a confirmation. Without a terminal, pass `--yes`; otherwise the command is refused.
 - **Destructive commands** (`retention:run`, `permissions:sync --prune` / `--reset-roles`) ask for confirmation in every environment. `--dry-run` shows the effect without confirmation and without changing anything.
-- **Maker–checker.** A command whose action is under four-eyes control (`APPROVAL_ACTIONS`) is refused and the attempt is audited. `--break-glass` applies it directly and records that. `users:set-status` and `users:roles` map to `users.update`, which is under control by default.
+- **Maker–checker.** A command whose action is under four-eyes control (`APPROVAL_ACTIONS`) is refused and the attempt is audited. `--break-glass` applies it directly and records that. `users:set-status`, `users:roles` and `users:phone` map to `users.update`, which is under control by default.
 - **Secrets.** Passwords are never arguments. `users:create` and `users:reset-password` generate a temporary password and show it once, or read one from stdin with `--password-stdin`.
 
 ### Bootstrapping a new environment
@@ -89,7 +92,7 @@ The development seed refuses to run in production. Use the CLI instead:
 ```bash
 npx prisma migrate deploy
 node dist/cli/main.js permissions:sync --reason "initial setup" --yes
-node dist/cli/main.js users:create --username admin --email admin@example.com \
+node dist/cli/main.js users:create --phone 0911223344 --email admin@example.com \
   --full-name "Administrator" --role SUPER_ADMIN --reason "initial setup" --yes
 ```
 

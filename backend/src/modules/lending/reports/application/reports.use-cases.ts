@@ -458,6 +458,14 @@ export class ReportsUseCases {
       counts.unknownDisbursements > 0 && can('disbursements')
         ? { kind: 'UNKNOWN_DISBURSEMENTS', count: counts.unknownDisbursements, href: consolePages.disbursements('UNKNOWN') }
         : null,
+      // Booked although the bank did not confirm the payout: reconciliation decides.
+      counts.unconfirmedDisbursements > 0 && can('disbursements')
+        ? {
+            kind: 'UNCONFIRMED_DISBURSEMENTS',
+            count: counts.unconfirmedDisbursements,
+            href: consolePages.disbursements('UNCONFIRMED'),
+          }
+        : null,
       counts.queuedDisbursements > 0 && can('disbursements')
         ? { kind: 'QUEUED_DISBURSEMENTS', count: counts.queuedDisbursements, href: consolePages.disbursements('PENDING') }
         : null,

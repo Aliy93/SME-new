@@ -689,12 +689,18 @@ export class PrismaDataSetRepository
     return rows.map((r) => this.mapper.toDomain(r));
   }
 
-  async nameTaken(providerId: string, name: string): Promise<boolean> {
+  async nameTaken(providerId: string, name: string, exceptId?: string): Promise<boolean> {
     const clash = await this.db.dataProvisioningConfig.findFirst({
-      where: { providerId, name },
+      where: { providerId, name, ...(exceptId ? { id: { not: exceptId } } : {}) },
       select: { id: true },
     });
     return Boolean(clash);
+  }
+
+  async removeWithData(id: string): Promise<void> {
+    await this.db.borrowerDataRow.deleteMany({ where: { configId: id } });
+    await this.db.dataUpload.deleteMany({ where: { configId: id } });
+    await this.db.dataProvisioningConfig.delete({ where: { id } });
   }
 
   async recordUpload(upload: DataUploadRecord): Promise<string> {

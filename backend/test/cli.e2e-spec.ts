@@ -4,7 +4,7 @@ import { COMMAND_GROUPS, COMMANDS } from '../src/cli/commands/index.js';
 import { ExitCode } from '../src/cli/kernel/errors.js';
 import type { BootedApp } from '../src/cli/kernel/runner.js';
 import { runCli } from '../src/cli/kernel/runner.js';
-import { unique } from './support/api.js';
+import { unique, uniquePhone } from './support/api.js';
 
 // The operations CLI against the test database: every command through the
 // real kernel (parsing, production controls, audit), sharing one booted
@@ -88,21 +88,20 @@ describe('backend CLI', () => {
   });
 
   it('administers a user from creation to sign-out', async () => {
-    const username = unique('cli.');
+    // Staff sign in with their mobile number: it names the account in every command.
+    const username = uniquePhone();
     const create = await run(
       'users:create',
-      '--username',
-      username,
+      '--phone',
+      `+251${username.slice(1)}`,
       '--email',
-      `${username}@example.com`,
+      `${unique('cli.')}@example.com`,
       '--full-name',
       'CLI User',
       '--role',
       'USER',
       '--branch',
       'HQ',
-      '--phone',
-      '+251911000222',
       '--password-stdin',
       '--yes',
       '--reason',
@@ -128,7 +127,24 @@ describe('backend CLI', () => {
     ).toBe(ExitCode.OK);
     expect((await run('users:show', username)).stdout).toContain(username);
     expect((await run('users:show', username, '--json')).code).toBe(ExitCode.OK);
+    expect((await run('users:show', username.slice(1))).stdout).toContain(username);
     expect((await run('users:show', 'no.such.user')).code).not.toBe(ExitCode.OK);
+    expect(
+      (
+        await run(
+          'users:create',
+          '--phone',
+          '0111223344',
+          '--email',
+          'x@example.com',
+          '--full-name',
+          'X',
+          '--role',
+          'USER',
+          '--yes',
+        )
+      ).code,
+    ).toBe(ExitCode.USAGE);
 
     const yes = ['--yes', '--reason', 'API tests change'];
     // Account changes are under maker–checker control: only an emergency goes around it, on record.
@@ -150,6 +166,13 @@ describe('backend CLI', () => {
       ExitCode.OK,
     );
     expect((await run('users:revoke-sessions', username, ...yes)).code).toBe(ExitCode.OK);
+
+    // A new number is a new sign-in name.
+    const next = uniquePhone();
+    expect((await run('users:phone', username, next, ...urgent)).code).toBe(ExitCode.OK);
+    expect((await run('users:show', next)).stdout).toContain(next);
+    expect((await run('users:show', username)).code).not.toBe(ExitCode.OK);
+    expect((await run('users:phone', next, 'not-a-phone', ...urgent)).code).toBe(ExitCode.USAGE);
   });
 
   it('reports on, verifies and anchors the audit trail', async () => {

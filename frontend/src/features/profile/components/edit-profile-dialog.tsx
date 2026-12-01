@@ -5,6 +5,7 @@ import { Lock, UserPen } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
+import { spacedPhone } from '@/shared/lib/phone';
 import type { UserProfile } from '@/shared/types';
 import { Button } from '@/shared/ui/button';
 import {
@@ -22,14 +23,13 @@ import { useUpdateProfile } from '../hooks/use-profile';
 const schema = (t: (key: string) => string) =>
   z.object({
     fullName: z.string().trim().min(2, t('nameRequired')).max(160),
-    phoneNumber: z
-      .string()
-      .trim()
-      .refine((v) => v === '' || /^\+?\d{7,15}$/.test(v), t('invalidPhone')),
   });
 type Values = z.infer<ReturnType<typeof schema>>;
 
-/** Self-service: display name and phone. E-mail, branch and roles stay with administrators. */
+/**
+ * Self-service: the display name. The mobile number is the sign-in name, so
+ * it stays with administrators, like e-mail, branch and roles.
+ */
 export function EditProfileDialog({
   profile,
   open,
@@ -65,18 +65,16 @@ function EditForm({
   const update = useUpdateProfile();
   const form = useForm<Values>({
     resolver: zodResolver(schema(t)),
-    defaultValues: { fullName: profile.fullName, phoneNumber: profile.phoneNumber ?? '' },
+    defaultValues: { fullName: profile.fullName },
   });
 
   return (
     <Form
       form={form}
       onSubmit={async (values) => {
-        const phone = values.phoneNumber === '' ? null : values.phoneNumber;
         await update.mutateAsync({
           version: profile.version,
           ...(values.fullName !== profile.fullName ? { fullName: values.fullName } : {}),
-          ...(phone !== profile.phoneNumber ? { phoneNumber: phone } : {}),
         });
         toast.success(t('saved'));
         onDone();
@@ -84,19 +82,16 @@ function EditForm({
     >
       <FormGrid columns={1}>
         <TextField<Values> name="fullName" label={t('fullName')} required autoFocus />
-        <TextField<Values>
-          name="phoneNumber"
-          label={t('phone')}
-          placeholder="+2519…"
-          inputMode="tel"
-          description={t('phoneHint')}
-        />
       </FormGrid>
       <div className="flex items-start gap-2.5 rounded-control border border-dashed border-border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
         <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
         <span>
-          <span className="font-semibold text-foreground">{profile.email}</span> ·{' '}
-          {t('managedByAdmin')}
+          <span className="font-semibold text-foreground">
+            {[profile.phoneNumber ? spacedPhone(profile.phoneNumber) : null, profile.email]
+              .filter(Boolean)
+              .join(' · ')}
+          </span>{' '}
+          · {t('managedByAdmin')}
         </span>
       </div>
       <FormRootError />

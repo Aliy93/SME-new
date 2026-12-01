@@ -119,9 +119,11 @@ export class BorrowerAppUseCases {
       this.queries.applications(s.borrower.id, { statuses: OPEN_APPLICATION_STATUSES, take: 50 }),
       this.banking.accounts(s.borrower.id),
     ]);
+    const unconfirmed = await this.queries.unconfirmedPayouts(loans.map((row) => row.loan.id));
     const views = loans.map((row) => ({
       ...buildLoanView(row.loan, row),
       providerId: row.loan.providerId,
+      payoutUnconfirmed: unconfirmed.has(row.loan.id),
     }));
     return {
       providers: providers.map((p) => ({ ...p, openLoans: views.filter((l) => l.providerId === p.id).length })),
@@ -288,18 +290,29 @@ export class BorrowerAppUseCases {
     return this.applications.cancel(id, s.borrower);
   }
 
+  /** The borrower's loans; `payoutUnconfirmed`: the bank is still checking the money arrived. */
   async loans(s: BorrowerSession) {
-    return (await this.queries.loans(s.borrower.id, { take: 50 })).map((row) => buildLoanView(row.loan, row));
+    const rows = await this.queries.loans(s.borrower.id, { take: 50 });
+    const unconfirmed = await this.queries.unconfirmedPayouts(rows.map((row) => row.loan.id));
+    return rows.map((row) => ({
+      ...buildLoanView(row.loan, row),
+      payoutUnconfirmed: unconfirmed.has(row.loan.id),
+    }));
   }
 
   async loan(s: BorrowerSession, loanId: string) {
     const row = await this.queries.loan(s.borrower.id, loanId);
     if (!row) throw new ApiError(404, 'Loan not found.');
-    const [repayments, pendingPayment] = await Promise.all([
+    const [repayments, pendingPayment, unconfirmed] = await Promise.all([
       this.repayments.forLoan(row.loan.id),
       this.payments.pendingPayment(row.loan.id),
+      this.queries.unconfirmedPayouts([row.loan.id]),
     ]);
-    return { view: buildLoanView(row.loan, row), repayments, pendingPayment };
+    return {
+      view: { ...buildLoanView(row.loan, row), payoutUnconfirmed: unconfirmed.has(row.loan.id) },
+      repayments,
+      pendingPayment,
+    };
   }
 
   repay(s: BorrowerSession, loanId: string, amount: Cents) {

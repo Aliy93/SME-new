@@ -8,6 +8,7 @@ import { setupApp } from '#bootstrap/setup-app.js';
 import type { AppConfig } from '#config/app-config.js';
 import { APP_CONFIG } from '#config/config.module.js';
 import { SignatureHeaders, signRequest } from '#core/infrastructure/crypto/request-signature.js';
+import { demoSignIn } from '../../prisma/demo-accounts.js';
 import { AppModule } from '../../src/app.module.js';
 
 /**
@@ -135,8 +136,12 @@ export function useApi() {
     return { status: response.status, body, headers: response.headers };
   }
 
-  /** Signs in and returns a client bound to the access token. */
-  async function as(username: string, password = SEED_PASSWORD) {
+  /**
+   * Signs in and returns a client bound to the access token. A demo account is
+   * named ('admin', 'approver', …) and signs in with its phone number.
+   */
+  async function as(account: string, password = SEED_PASSWORD) {
+    const username = demoSignIn(account);
     const clientIp = freshIp();
     const login = await call<{
       status: string;
@@ -149,7 +154,8 @@ export function useApi() {
   }
 
   /** A new account's first sign-in: replaces the administrator's password, then signs in with the new one. */
-  async function signInFirstTime(username: string, temporary: string, password: string) {
+  async function signInFirstTime(account: string, temporary: string, password: string) {
+    const username = demoSignIn(account);
     const clientIp = freshIp();
     const first = await call<{ passwordChange?: { changeToken: string } }>('POST', '/api/v1/auth/login', {
       body: { username, password: temporary },
@@ -207,3 +213,15 @@ export type ApiClient = Awaited<ReturnType<ReturnType<typeof useApi>['as']>>;
 /** A unique suffix for records a test creates (codes, usernames, e-mails). */
 export const unique = (prefix = 't') =>
   `${prefix}${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`;
+
+let phones = 0;
+/**
+ * A mobile number no other account signs in with: staff sign in with their
+ * number. Safaricom's 07 range keeps clear of the seeded 09 demo numbers.
+ */
+export const uniquePhone = () => {
+  phones += 1;
+  const digits =
+    `${Date.now() % 1e6}`.padStart(6, '0').slice(-5) + `${phones % 1000}`.padStart(3, '0');
+  return `07${digits}`;
+};

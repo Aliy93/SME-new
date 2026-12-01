@@ -1,5 +1,12 @@
 import { createHash } from 'node:crypto';
-import { freshIp, unique, useApi, type ApiClient, type ApiReply } from './support/api.js';
+import {
+  freshIp,
+  unique,
+  uniquePhone,
+  useApi,
+  type ApiClient,
+  type ApiReply,
+} from './support/api.js';
 import { satisfyBankDocuments } from './support/lending.js';
 
 // Applying while documents are still being checked: the application waits,
@@ -179,10 +186,16 @@ beforeAll(async () => {
   products.small = await product(`${code}S`, { maxAmount: '10000' });
 
   // The provider's own reviewer: provider documents are theirs to decide.
-  const username = unique('wa.officer.');
+  const username = uniquePhone(); // staff sign in with their mobile number
   const created = await admin.post<{ id: string }>(
     '/api/v1/users',
-    { username, email: `${username}@example.com`, fullName: 'Waiting Officer', password: FIRST_PASSWORD, roles: ['LOAN_OFFICER'] },
+    {
+      phoneNumber: username,
+      email: `${unique('wa.officer.')}@example.com`,
+      fullName: 'Waiting Officer',
+      password: FIRST_PASSWORD,
+      roles: ['LOAN_OFFICER'],
+    },
     { 'idempotency-key': crypto.randomUUID() },
   );
   expect(created.status, JSON.stringify(created.body.error)).toBe(201);

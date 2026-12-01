@@ -36,6 +36,7 @@ const maintenance: CliCommand = {
           ['Payments expired', summary.expiredPayments],
           ['Disbursements sent', summary.disbursements?.attempted ?? 0],
           ['Marked unknown', summary.disbursements?.markedUnknown ?? 0],
+          ['Booked, payout to reconcile', summary.disbursements?.bookedUnconfirmed ?? 0],
           ['Loans accrued', summary.accrual?.processed ?? 0],
           ['Accrual failures', summary.accrual?.failed ?? 0],
           ['Due reminders', summary.reminders ?? 'not due'],

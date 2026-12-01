@@ -7,13 +7,13 @@ import { USER_REPOSITORY, type UserRepository } from '../domain/user.repository.
 export interface UpdateMyProfileInput {
   version: number;
   fullName?: string;
-  phoneNumber?: string | null;
 }
 
 /**
  * Self-service profile update: the signed-in user may correct their display
- * name and phone number. E-mail (needs verification), branch, roles and status
- * stay with administrators (and maker–checker where configured).
+ * name. The mobile number is the sign-in name (and where SMS codes go), so it
+ * stays with administrators, like e-mail (needs verification), branch, roles
+ * and status (and maker–checker where configured).
  */
 @Injectable()
 export class UpdateMyProfileUseCase {
@@ -25,10 +25,7 @@ export class UpdateMyProfileUseCase {
       throw new ConcurrencyError('User', user.id, input.version);
     }
     user.updateProfile(
-      {
-        ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
-        ...(input.phoneNumber !== undefined ? { phoneNumber: input.phoneNumber } : {}),
-      },
+      { ...(input.fullName !== undefined ? { fullName: input.fullName } : {}) },
       principal.userId,
     );
     return this.users.update(user);

@@ -558,6 +558,130 @@ describe('a payout the bank returned', () => {
   });
 });
 
+describe('a payout core banking does not confirm', () => {
+  // Simulated core banking refuses an amount ending in .41 and leaves one ending in .42 unanswered.
+  const cash = async () =>
+    Number(
+      (
+        await prisma.client.ledgerAccount.findUniqueOrThrow({
+          where: { providerId_systemKey: { providerId, systemKey: 'CASH' } },
+        })
+      ).balance,
+    );
+  const attemptOf = async (id: string) => {
+    const list = await admin.get<Array<{ id: string; status: string; errorMessage: string | null; loan: { id: string } }>>(
+      '/api/v1/lending/disbursements?status=UNCONFIRMED&pageSize=100',
+    );
+    return list.body.data.find((a) => a.loan.id === id);
+  };
+  const resolve = (attemptId: string, body: Record<string, unknown>) =>
+    admin.post<{ approvalId: string }>(`/api/v1/lending/disbursements/${attemptId}/resolve`, body);
+  // Its own product: a product lends a borrower one loan at a time, and a confirmed one stays open.
+  let product = '';
+  beforeAll(async () => {
+    const productCode = unique('UNC').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 20);
+    await makeAndCheck('/api/v1/lending/products', {
+      ...PRODUCT,
+      providerId,
+      code: productCode,
+      name: `Unconfirmed payouts ${productCode}`,
+    });
+    const products = await admin.get<Array<{ id: string; code: string }>>('/api/v1/lending/products');
+    product = products.body.data.find((p) => p.code === productCode)!.id;
+    await makeAndCheck(`/api/v1/lending/products/${product}/status`, { status: 'ACTIVE' });
+  });
+  const appLoan = async (id: string) =>
+    (await borrower<{ loan: { status: string; payoutUnconfirmed: boolean } }>('GET', `/loans/${id}`)).body.data.loan;
+  let refused = '';
+
+  it('books the loan when the bank refused the payout: the money may still have arrived', async () => {
+    const before = await cash();
+    const reply = await borrower<{ loanId: string; status: string; disbursement: string }>('POST', '/applications', {
+      productId: product,
+      amount: '1800.41',
+      accountNumber,
+    });
+    expect(reply.status, JSON.stringify(reply.body.error)).toBe(200);
+    expect(reply.body.data).toMatchObject({ status: 'DISBURSED', disbursement: 'UNCONFIRMED' });
+    refused = reply.body.data.loanId;
+
+    const booked = await loan(refused);
+    expect(booked.view.status).toBe('ACTIVE');
+    expect(booked.view.outstanding.principal).toBe(180_041);
+    expect(booked.disbursements[0]!.status).toBe('UNCONFIRMED');
+    expect(await cash()).toBeCloseTo(before - 1_800.41, 2);
+    expect((await attemptOf(refused))?.errorMessage).toMatch(/refused/);
+    // The borrower sees the bank is still checking, and is told so by SMS.
+    expect(await appLoan(refused)).toMatchObject({ status: 'ACTIVE', payoutUnconfirmed: true });
+    let texted = false;
+    for (let i = 0; i < 20 && !texted; i++) {
+      const logs = await admin.get<Array<{ entityId: string | null }>>(
+        '/api/v1/lending/notifications/logs?template=DISBURSEMENT_UNCONFIRMED&pageSize=100',
+      );
+      texted = !!logs.body.data?.some((l) => l.entityId === refused);
+      if (!texted) await new Promise((r) => setTimeout(r, 250));
+    }
+    expect(texted).toBe(true);
+  });
+
+  it('is not found "not received" once the borrower has repaid on it', async () => {
+    await makeAndCheck(`/api/v1/lending/loans/${refused}/repayments`, {
+      amount: '100',
+      reference: ref('SLIP'),
+      source: 'CASH',
+      paidOn: dayAgo(4),
+    });
+    const attempt = (await attemptOf(refused))!;
+    const asked = await resolve(attempt.id, { resolution: 'FAIL', note: 'Not on the statement of the day' });
+    expect(asked.status).toBe(409);
+    expect(asked.body.error?.message).toMatch(/repaid/);
+  });
+
+  it('is reversed with every charge when reconciliation finds the money did not arrive', async () => {
+    const [repayment] = await posted(refused);
+    await makeAndCheck(`/api/v1/lending/repayments/${repayment!.id}/reverse`, { reason: 'Recorded on the wrong loan' });
+    await admin.post('/api/v1/lending/accounting/accruals');
+    const before = await cash();
+    const attempt = (await attemptOf(refused))!;
+
+    await makeAndCheck(`/api/v1/lending/disbursements/${attempt.id}/resolve`, {
+      resolution: 'FAIL',
+      note: 'Not on the statement of the day',
+    });
+    const after = await loan(refused);
+    expect(after.view).toMatchObject({ status: 'REVERSED', outstanding: { total: 0 } });
+    expect(after.disbursements[0]!.status).toBe('FAILED');
+    expect(await cash()).toBeCloseTo(before + 1_800.41, 2);
+    const lines = await prisma.client.ledgerLine.groupBy({
+      by: ['accountId'],
+      where: { loanId: refused },
+      _sum: { debit: true, credit: true },
+    });
+    for (const l of lines) expect(Number(l._sum.debit) - Number(l._sum.credit)).toBeCloseTo(0, 2);
+    expect(await appLoan(refused)).toMatchObject({ status: 'REVERSED', payoutUnconfirmed: false });
+    expect(await attemptOf(refused)).toBeUndefined();
+  });
+
+  it('carries on as booked when reconciliation finds the money arrived', async () => {
+    const id = await newLoan('2000.42', product);
+    const attempt = (await attemptOf(id))!;
+    expect(attempt.errorMessage).toMatch(/503/);
+    // The bank's reference proves the transfer: asked for when the request is made.
+    expect((await resolve(attempt.id, { resolution: 'CONFIRM', note: 'Seen on the statement' })).status).toBe(400);
+
+    const reference = ft();
+    await makeAndCheck(`/api/v1/lending/disbursements/${attempt.id}/resolve`, {
+      resolution: 'CONFIRM',
+      reference,
+      note: 'Seen on the statement',
+    });
+    const after = await loan(id);
+    expect(after.view.status).toBe('ACTIVE');
+    expect(after.disbursements[0]).toMatchObject({ status: 'SUCCEEDED' });
+    expect(await appLoan(id)).toMatchObject({ status: 'ACTIVE', payoutUnconfirmed: false });
+  });
+});
+
 describe('several people at once', () => {
   it('a deadlock between two transactions is not shown to either', async () => {
     const tx = api.app.get<TransactionManager>(TRANSACTION_MANAGER);

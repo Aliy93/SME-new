@@ -9,6 +9,7 @@ import { parseRequiredDocuments } from '#modules/lending/domain/document-files.j
 import { parseDocumentTypeIds } from '#modules/lending/domain/document-requirements.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
 import { LendingAuditTrail } from '#modules/lending/kernel/application/lending-audit-trail.js';
+import { signInPhone } from '#modules/users/domain/sign-in.js';
 import {
   ADOPTION_STORE,
   type AdoptionStore,
@@ -177,7 +178,7 @@ export class SmeAdoption {
       }
       const sameEmail = await this.store.userByEmail(legacy.email.toLowerCase());
       const role = await this.ensureRole(legacy.role, options.dryRun);
-      const username = sameEmail?.username ?? (await this.freeUsername(legacy.email));
+      const username = sameEmail?.username ?? (await this.signInNameFor(legacy));
       lines.push({
         email: legacy.email,
         username,
@@ -188,7 +189,8 @@ export class SmeAdoption {
       });
       if (options.dryRun || !role.id) continue;
       await this.store.moveStaff({
-        legacy,
+        // The number in the form staff sign in with (as it was when it is not a mobile number).
+        legacy: { ...legacy, phoneNumber: signInPhone(legacy.phoneNumber) ?? legacy.phoneNumber },
         existingUserId: sameEmail?.id ?? null,
         username,
         roleId: role.id,
@@ -234,6 +236,17 @@ export class SmeAdoption {
       );
     }
     return { id, code, created: true };
+  }
+
+  /**
+   * Staff sign in with their mobile number. One whose number is missing, is not
+   * a mobile number or already signs someone in keeps a name from their e-mail
+   * until an administrator gives them a number.
+   */
+  private async signInNameFor(legacy: LegacyStaff): Promise<string> {
+    const phone = signInPhone(legacy.phoneNumber);
+    if (phone && !(await this.store.usernameTaken(phone))) return phone;
+    return this.freeUsername(legacy.email);
   }
 
   private async freeUsername(email: string): Promise<string> {

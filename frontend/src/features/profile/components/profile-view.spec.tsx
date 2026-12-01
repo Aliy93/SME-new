@@ -11,10 +11,11 @@ vi.mock('next/navigation', async () => (await import('@/testing/render')).nextNa
 
 const profile = (overrides: Partial<UserProfile> = {}): UserProfile => ({
   id: 'u1',
-  username: 'ada',
+  // Staff sign in with their mobile number.
+  username: '0911000000',
   email: 'ada@example.com',
   fullName: 'Ada Lovelace',
-  phoneNumber: '+251911000000',
+  phoneNumber: '0911000000',
   branchCode: 'HQ',
   roles: ['SUPER_ADMIN', 'auditor'],
   permissions: ['*'],
@@ -150,12 +151,19 @@ describe('ProfileView', () => {
     routes();
     show();
     expect(await screen.findAllByText('Ada Lovelace')).toBeTruthy();
-    expect(screen.getByText('@ada')).toBeTruthy();
+    expect(screen.getAllByText('0911 00 00 00').length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Super admin|SUPER ADMIN|Super Admin/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText('HQ').length).toBeGreaterThan(0);
     expect(screen.getAllByText('2-step verified').length).toBeGreaterThan(0);
     fireEvent.click(screen.getAllByRole('button', { name: /Edit profile/ })[0]!);
     expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+
+  it('shows an account from before phone sign-in by its username, and that it needs a number', async () => {
+    routes({ 'GET /api/profile': profile({ username: 'ada', phoneNumber: null }) });
+    show();
+    expect((await screen.findAllByText('@ada')).length).toBeGreaterThan(0);
+    expect(screen.getByText('Signs in with a mobile number')).toBeTruthy();
   });
 
   it('flags a profile without two-step verification or branch', async () => {
