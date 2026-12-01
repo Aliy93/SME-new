@@ -14,6 +14,11 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   // pino uses worker threads / dynamic requires — keep it out of the bundle.
   serverExternalPackages: ['pino', 'pino-pretty'],
+  experimental: {
+    // proxy.ts buffers every request body, 10MB by default: uploads travel as
+    // base64 JSON, and the backend takes up to BODY_LIMIT (16mb), so this matches it.
+    proxyClientMaxBodySize: '16mb',
+  },
   // SME console pages that AppCore now provides (links inside the lending screens still use them).
   async redirects() {
     return [

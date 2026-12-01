@@ -32,19 +32,19 @@ export function BorrowerShell({ children }: Readonly<{ children: ReactNode }>) {
   const tab = MINI_TABS.find((item) => item.href === pathname);
   return (
     <FormatValuesProvider value={branding.data?.formats ?? NO_FORMAT_VALUES}>
-    <div className="mini-app flex min-h-dvh flex-col">
-      {me.data?.isTest ? (
-        <p
-          role="note"
-          className="flex items-center justify-center gap-1.5 bg-amber-100 px-4 py-1.5 text-center text-xs font-semibold text-amber-900"
-        >
-          <FlaskConical className="size-3.5 shrink-0" aria-hidden />
-          {t('testSession')}
-        </p>
-      ) : null}
-      <div className="flex flex-1 flex-col">{children}</div>
-      {tab ? <MiniTabBar active={tab.key} alert={alert} /> : null}
-    </div>
+      <div className="mini-app flex min-h-dvh flex-col">
+        {me.data?.isTest ? (
+          <p
+            role="note"
+            className="flex items-center justify-center gap-1.5 bg-amber-100 px-4 py-1.5 text-center text-xs font-semibold text-amber-900"
+          >
+            <FlaskConical className="size-3.5 shrink-0" aria-hidden />
+            {t('testSession')}
+          </p>
+        ) : null}
+        <div className="flex flex-1 flex-col">{children}</div>
+        {tab ? <MiniTabBar active={tab.key} alert={alert} /> : null}
+      </div>
     </FormatValuesProvider>
   );
 }

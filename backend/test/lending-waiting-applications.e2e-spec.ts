@@ -318,6 +318,29 @@ describe('a waiting application the borrower no longer wants', () => {
 
   beforeAll(() => borrower.signIn());
 
+  it('takes a document file of nearly a megabyte (over 1 MB as base64 JSON)', async () => {
+    // A bank document no product of this size asks for, so it touches no other test.
+    const name = unique('Scanned ID').slice(0, 60);
+    await makeAndCheck('/api/v1/lending/document-types', {
+      scope: 'GLOBAL',
+      name,
+      kind: 'FILE',
+      askAboveAmount: '1000000000',
+    });
+    const types = await admin.get<Array<{ id: string; name: string }>>('/api/v1/lending/document-types');
+    const typeId = types.body.data.find((t) => t.name === name)!.id;
+    const pdf = Buffer.concat([
+      Buffer.from('%PDF-1.4\n'),
+      Buffer.from(`%${'x'.repeat(900 * 1024)}\n`),
+      Buffer.from('%%EOF\n'),
+    ]);
+    const sent = await borrower.call<{ id: string }>('POST', '/documents', {
+      documentTypeId: typeId,
+      file: { name: 'National ID.pdf', content: pdf.toString('base64') },
+    });
+    expect(sent.status, JSON.stringify(sent.body.error)).toBe(200);
+  });
+
   it('can be withdrawn, with POST as the app sends it, or with DELETE', async () => {
     await borrower.sendText(licenceTypeId, unique('DOC'));
     await borrower.sendText(statementTypeId, unique('DOC'));

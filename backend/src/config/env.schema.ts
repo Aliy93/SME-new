@@ -80,7 +80,12 @@ const envFields = z.object({
   API_PREFIX: z.string().min(1).default('api'),
   API_DEFAULT_VERSION: z.string().min(1).default('1'),
   TRUST_PROXY: z.string().default('loopback'),
-  BODY_LIMIT: z.string().default('1mb'),
+  /**
+   * Uploads (borrower documents up to 5 MB, customer lists, data sets) travel
+   * as base64 JSON, a third larger than the file: an install without the
+   * setting must still take them.
+   */
+  BODY_LIMIT: z.string().default('16mb'),
   /** Browser-facing URL of the product (links in e-mails). */
   PUBLIC_APP_URL: z.url().default('http://localhost:3000'),
   /** Sender address of every e-mail (the display name comes from the "mail.fromName" setting). */

@@ -27,6 +27,8 @@ describe('envSchema', () => {
     expect(env.SERVICE_CLIENTS.get('bff')).toHaveLength(32);
     expect(env.PAYLOAD_ENCRYPTION_KEYS.get('k1')).toHaveLength(32);
     expect(env.CORS_ORIGINS).toEqual([]);
+    // A 5 MB document is about 6.7 MB as base64 JSON: the default must take it.
+    expect(env.BODY_LIMIT).toBe('16mb');
   });
 
   it('parses booleans, lists and an empty audit key', () => {
