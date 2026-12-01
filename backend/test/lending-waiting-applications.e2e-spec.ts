@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { freshIp, unique, useApi, type ApiClient, type ApiReply } from './support/api.js';
 import { satisfyBankDocuments } from './support/lending.js';
 
@@ -339,6 +340,50 @@ describe('a waiting application the borrower no longer wants', () => {
       file: { name: 'National ID.pdf', content: pdf.toString('base64') },
     });
     expect(sent.status, JSON.stringify(sent.body.error)).toBe(200);
+  });
+
+  it('takes a document sent in pieces, no request over 300 KB', async () => {
+    const name = unique('Scanned licence').slice(0, 60);
+    await makeAndCheck('/api/v1/lending/document-types', {
+      scope: 'GLOBAL',
+      name,
+      kind: 'FILE',
+      askAboveAmount: '1000000000',
+    });
+    const types = await admin.get<Array<{ id: string; name: string }>>('/api/v1/lending/document-types');
+    const typeId = types.body.data.find((t) => t.name === name)!.id;
+    const pdf = Buffer.concat([
+      Buffer.from('%PDF-1.4\n'),
+      Buffer.from(`%${'y'.repeat(889 * 1024)}\n`),
+      Buffer.from('%%EOF\n'),
+    ]);
+
+    const started = await borrower.call<{ uploadId: string; partBytes: number; parts: number }>('POST', '/uploads', {
+      fileName: 'National ID.pdf',
+      size: pdf.length,
+      sha256: createHash('sha256').update(pdf).digest('hex'),
+    });
+    expect(started.status, JSON.stringify(started.body.error)).toBe(200);
+    const { uploadId, partBytes, parts } = started.body.data;
+    expect(parts).toBe(Math.ceil(pdf.length / partBytes));
+    for (let index = 0; index < parts; index++) {
+      const body = { index, content: pdf.subarray(index * partBytes, (index + 1) * partBytes).toString('base64') };
+      expect(JSON.stringify(body).length).toBeLessThan(300 * 1024);
+      const part = await borrower.call('POST', `/uploads/${uploadId}/parts`, body);
+      expect(part.status, JSON.stringify(part.body.error)).toBe(200);
+    }
+
+    const sent = await borrower.call<{ id: string; version: number }>('POST', '/documents', { documentTypeId: typeId, uploadId });
+    expect(sent.status, JSON.stringify(sent.body.error)).toBe(200);
+    const stored = await admin.get<{ document: { sizeBytes: number; sha256: string } }>(
+      `/api/v1/lending/documents/${sent.body.data.id}`,
+    );
+    expect(stored.body.data.document.sizeBytes).toBe(pdf.length);
+    expect(stored.body.data.document.sha256).toBe(createHash('sha256').update(pdf).digest('hex'));
+
+    // Used once: the pieces are gone with the document stored.
+    const again = await borrower.call('POST', '/documents', { documentTypeId: typeId, uploadId });
+    expect(again.status).toBe(404);
   });
 
   it('can be withdrawn, with POST as the app sends it, or with DELETE', async () => {

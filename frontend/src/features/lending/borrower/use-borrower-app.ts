@@ -139,7 +139,8 @@ export const useSubmitDocument = () =>
     'POST /lending/app/documents',
     {
       documentTypeId: string;
-      file?: { name: string; content: string } | null;
+      /** A file sent in pieces (send-in-pieces.ts). */
+      uploadId?: string | null;
       value?: string | null;
       expiresOn?: string | null;
     }

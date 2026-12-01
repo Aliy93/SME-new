@@ -1517,7 +1517,8 @@
           "EXPIRING": "በቅርቡ ያበቃል",
           "REPLACEMENT_PENDING": "አዲስ ስሪት ግምገማ በመጠበቅ ላይ"
         },
-        "reviewTime": "ብዙውን ጊዜ በ{hours} ሰዓት ውስጥ ይገመገማል።"
+        "reviewTime": "ብዙውን ጊዜ በ{hours} ሰዓት ውስጥ ይገመገማል።",
+        "sending": "ፋይሉ በመላክ ላይ… {percent}%"
       },
       "home": {
         "noLenders": "በአሁኑ ጊዜ ክፍት አበዳሪ የለም። እባክዎ ቆይተው ይመልከቱ።",

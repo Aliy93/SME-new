@@ -1517,7 +1517,8 @@
           "EXPIRING": "Expires soon",
           "REPLACEMENT_PENDING": "New version waiting for review"
         },
-        "reviewTime": "Usually checked within {hours, plural, one {# hour} other {# hours}}."
+        "reviewTime": "Usually checked within {hours, plural, one {# hour} other {# hours}}.",
+        "sending": "Sending the file… {percent}%"
       },
       "home": {
         "noLenders": "No lender is open for business right now. Please check back later.",

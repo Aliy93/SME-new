@@ -30,6 +30,10 @@ export const RATE_LIMITS = {
   loanApplication: { limit: 5, windowMs: 10 * 60_000 },
   /** Document uploads. */
   documentUpload: { limit: 30, windowMs: 10 * 60_000 },
+  /** Starting a file sent in pieces: one per document. */
+  uploadStart: { limit: 30, windowMs: 10 * 60_000 },
+  /** Pieces of files: a 5 MB document is 27 of them. */
+  uploadPart: { limit: 600, windowMs: 10 * 60_000 },
   /** Starting a wallet repayment. */
   paymentInitiation: { limit: 10, windowMs: 5 * 60_000 },
   /** Gateway callbacks. High, because a gateway legitimately retries. */

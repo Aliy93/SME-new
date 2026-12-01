@@ -2,16 +2,17 @@
 
 import { CheckCircle2, Clock, FileUp, Loader2, XCircle } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ApiSchemas } from '@/shared/api';
+import { ApiClientError } from '@/shared/errors/api-client-error';
 import { describeError } from '@/shared/errors/error-messages';
 import { cn } from '@/shared/lib/cn';
 import { FileUpload } from '@/shared/ui/file-upload';
 import { toast } from '@/shared/ui/toaster';
-import { fileToUpload } from '../hooks/lending-api';
 import { useUploadLabels } from '../components/shared/use-upload-labels';
 import { useBorrowerDate } from './borrower-format';
 import { btn, card, MiniSheet, Notice, ToneIcon, type Tone } from './mini/ui';
+import { sendInPieces } from './send-in-pieces';
 import { useSubmitDocument } from './use-borrower-app';
 
 type Item = ApiSchemas['LendingBorrowerDocumentItem'];
@@ -96,6 +97,18 @@ export function DocumentList({ items }: Readonly<{ items: Item[] }>) {
   );
 }
 
+/** The upload is no longer usable (expired, incomplete, damaged): the file must be sent again. */
+const uploadLost = (error: unknown) =>
+  error instanceof ApiClientError &&
+  !Array.isArray(error.details) &&
+  error.details?.field === 'uploadId';
+
+/**
+ * Giving one document. A file goes in pieces small enough for any network on
+ * the way, with its progress shown; the document is then submitted with the
+ * upload. If that submission is refused for another reason (an expiry date),
+ * sending again reuses the pieces already sent.
+ */
 function GiveDocument({ item, onClose }: Readonly<{ item: Item | null; onClose: () => void }>) {
   const t = useTranslations('lending.app.documents');
   const tc = useTranslations('common');
@@ -106,6 +119,9 @@ function GiveDocument({ item, onClose }: Readonly<{ item: Item | null; onClose: 
   const [value, setValue] = useState('');
   const [expiresOn, setExpiresOn] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const sent = useRef<{ file: File; uploadId: string } | null>(null);
+  const busy = submit.isPending || progress !== null;
   const typed = item?.kind === 'TEXT';
   const ready =
     (typed ? value.trim().length > 0 : files.length > 0) && (!item?.requiresExpiry || !!expiresOn);
@@ -114,42 +130,53 @@ function GiveDocument({ item, onClose }: Readonly<{ item: Item | null; onClose: 
     setValue('');
     setExpiresOn('');
     setError(null);
+    setProgress(null);
+    sent.current = null;
     onClose();
   };
   const send = async () => {
     if (!item) return;
     setError(null);
     try {
+      let uploadId: string | null = null;
+      if (!typed) {
+        const file = files[0]!;
+        if (sent.current?.file === file) {
+          uploadId = sent.current.uploadId;
+        } else {
+          setProgress(0);
+          uploadId = await sendInPieces(file, setProgress);
+          sent.current = { file, uploadId };
+        }
+      }
+      setProgress(null);
       const result = await submit.mutateAsync({
         documentTypeId: item.typeId,
-        file: typed ? null : await fileToUpload(files[0]!),
+        uploadId,
         value: typed ? value.trim() : null,
         expiresOn: expiresOn || null,
       });
       toast.success(result.message ?? t('sent'));
       close();
     } catch (e) {
+      setProgress(null);
+      if (uploadLost(e)) sent.current = null;
       setError(describeError(e, te).message);
     }
   };
   return (
     <MiniSheet
       open={!!item}
-      onOpenChange={(open) => (!open && !submit.isPending ? close() : undefined)}
+      onOpenChange={(open) => (!open && !busy ? close() : undefined)}
       title={item?.name ?? ''}
       description={item?.description || undefined}
       footer={
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" className={btn.outline} disabled={submit.isPending} onClick={close}>
+          <button type="button" className={btn.outline} disabled={busy} onClick={close}>
             {tc('cancel')}
           </button>
-          <button
-            type="button"
-            className={btn.primary}
-            disabled={!ready || submit.isPending}
-            onClick={send}
-          >
-            {submit.isPending ? (
+          <button type="button" className={btn.primary} disabled={!ready || busy} onClick={send}>
+            {busy ? (
               <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />
             ) : null}
             {t('send')}
@@ -193,6 +220,19 @@ function GiveDocument({ item, onClose }: Readonly<{ item: Item | null; onClose: 
               value={expiresOn}
               onChange={(e) => setExpiresOn(e.target.value)}
             />
+          </div>
+        ) : null}
+        {progress !== null ? (
+          <div role="status" className="space-y-1.5">
+            <p className="text-[13px] font-medium text-stone-600">
+              {t('sending', { percent: Math.round(progress * 100) })}
+            </p>
+            <div className="h-2 overflow-hidden rounded-full bg-stone-100">
+              <div
+                className="h-full rounded-full bg-gold-deep transition-[width]"
+                style={{ width: `${Math.round(progress * 100)}%` }}
+              />
+            </div>
           </div>
         ) : null}
         {error ? (

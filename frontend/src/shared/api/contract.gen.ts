@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Hash of the contract this file was generated from. */
-export const CONTRACT_HASH = 'ab999dedc1ddff3f';
+export const CONTRACT_HASH = '55d672a19cc47394';
 
 export interface ApprovalPolicyEntry {
   action: string;
@@ -2780,6 +2780,18 @@ export interface LendingUnbookedPayment {
   transactionId: string;
 }
 
+export interface LendingUploadPart {
+  index: number;
+  parts: number;
+}
+
+export interface LendingUploadStarted {
+  expiresAt: string;
+  partBytes: number;
+  parts: number;
+  uploadId: string;
+}
+
 export interface LookupOption {
   active: boolean;
   attributes: Record<string, string | number | boolean | null | null>;
@@ -3187,6 +3199,8 @@ export interface ApiSchemas {
   LendingTax: LendingTax;
   LendingTrialBalanceRow: LendingTrialBalanceRow;
   LendingUnbookedPayment: LendingUnbookedPayment;
+  LendingUploadPart: LendingUploadPart;
+  LendingUploadStarted: LendingUploadStarted;
   LookupOption: LookupOption;
   Notification: Notification;
   NotificationPreference: NotificationPreference;
@@ -3889,6 +3903,7 @@ export interface ApiOperations {
         content: string;
         name: string;
       } | null;
+      uploadId?: string | null;
       value?: string | null;
     };
     data: LendingDocumentSubmitted;
@@ -4004,6 +4019,29 @@ export interface ApiOperations {
     query: never;
     body: never;
     data: LendingProviderCredit;
+    paginated: false;
+  };
+  "POST /lending/app/uploads": {
+    /** Start sending a file in pieces (each small enough for any network on the way); then POST each part, then the document with uploadId */
+    params: never;
+    query: never;
+    body: {
+      fileName: string;
+      sha256?: string | null;
+      size: number;
+    };
+    data: LendingUploadStarted;
+    paginated: false;
+  };
+  "POST /lending/app/uploads/{id}/parts": {
+    /** One piece of a file being sent in pieces (base64) */
+    params: { id: string };
+    query: never;
+    body: {
+      content: string;
+      index: number;
+    };
+    data: LendingUploadPart;
     paginated: false;
   };
   "GET /lending/applications": {

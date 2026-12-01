@@ -35,6 +35,10 @@ import {
   DocumentItemDto,
   DocumentSubmittedDto,
   DocumentUploadSchema,
+  UploadPartDto,
+  UploadPartSchema,
+  UploadStartedDto,
+  UploadStartSchema,
   HomeDto,
   MeDto,
   OffersChoiceSchema,
@@ -408,10 +412,12 @@ export class BorrowerAppController extends BaseController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<ApiResult<ApiDto<typeof DocumentSubmittedDto>>> {
     await enforceLimit(this.limits, res, 'documentUpload', ctx.borrower.id);
+    const sendsFile = Boolean(body.file ?? body.uploadId);
     const result = await this.app.submitDocument(session(ctx), {
       documentTypeId: body.documentTypeId,
       file: body.file ?? null,
-      value: body.file ? null : (body.value?.trim() ?? null),
+      uploadId: body.uploadId ?? null,
+      value: sendsFile ? null : (body.value?.trim() ?? null),
       expiresOn: body.expiresOn || null,
     });
     return this.ok(
@@ -420,6 +426,44 @@ export class BorrowerAppController extends BaseController {
         ? 'Sent for review. Your approved document stays in use until this one is approved.'
         : 'Sent for review. We will let you know by SMS.',
     );
+  }
+
+  @Post('uploads')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Start sending a file in pieces (each small enough for any network on the way); then POST each part, then the document with uploadId',
+  })
+  @ApiZodBody(UploadStartSchema)
+  @ApiEnvelope(200, 'Started', UploadStartedDto)
+  async startUpload(
+    @CurrentBorrower() ctx: BorrowerContext,
+    @Body(zod(UploadStartSchema)) body: z.infer<typeof UploadStartSchema>,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<ApiResult<ApiDto<typeof UploadStartedDto>>> {
+    await enforceLimit(this.limits, res, 'uploadStart', ctx.borrower.id);
+    const started = await this.app.startUpload(session(ctx), {
+      fileName: body.fileName,
+      size: body.size,
+      sha256: body.sha256 ?? null,
+    });
+    return this.ok({ ...started, expiresAt: started.expiresAt.toISOString() });
+  }
+
+  @Post('uploads/:id/parts')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'One piece of a file being sent in pieces (base64)' })
+  @ApiZodBody(UploadPartSchema)
+  @ApiEnvelope(200, 'Received', UploadPartDto)
+  async uploadPart(
+    @CurrentBorrower() ctx: BorrowerContext,
+    @Param('id', zod(z.uuid())) id: string,
+    @Body(zod(UploadPartSchema)) body: z.infer<typeof UploadPartSchema>,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<ApiResult<ApiDto<typeof UploadPartDto>>> {
+    await enforceLimit(this.limits, res, 'uploadPart', ctx.borrower.id);
+    const { parts } = await this.app.uploadPart(session(ctx), id, body.index, body.content);
+    return this.ok({ index: body.index, parts });
   }
 
   @Get('accounts')

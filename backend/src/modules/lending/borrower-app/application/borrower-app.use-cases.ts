@@ -12,6 +12,7 @@ import {
   type DocumentSubmission,
 } from '#modules/lending/borrowers/application/borrower-documents.service.js';
 import { BorrowerIdentity } from '#modules/lending/borrowers/application/borrower-identity.service.js';
+import { BorrowerUploads } from '#modules/lending/borrowers/application/borrower-uploads.service.js';
 import {
   accountInUse,
   type BorrowerAccountRecord,
@@ -75,6 +76,7 @@ export class BorrowerAppUseCases {
     private readonly payments: WalletPayments,
     private readonly settings: LendingSettings,
     private readonly environment: LendingEnvironment,
+    private readonly uploads: BorrowerUploads,
   ) {}
 
   /** What the sign-in screen and app chrome show (public). */
@@ -320,8 +322,26 @@ export class BorrowerAppUseCases {
     return (await this.documents.profileChecklist(s.borrower.id)).map(borrowerView);
   }
 
-  submitDocument(s: BorrowerSession, input: DocumentSubmission) {
-    return this.documents.submit(s.borrower, input);
+  /**
+   * A document: a typed value, a file sent whole (older app copies), or a file
+   * sent in pieces (`uploadId`), put together and checked first. The pieces are
+   * dropped once the document is stored; a refused submission keeps them, so
+   * it can be sent again without the file.
+   */
+  async submitDocument(s: BorrowerSession, input: DocumentSubmission & { uploadId: string | null }) {
+    const { uploadId, ...submission } = input;
+    const file = uploadId ? await this.uploads.assemble(s.borrower.id, uploadId) : submission.file;
+    const result = await this.documents.submit(s.borrower, { ...submission, file, value: file ? null : submission.value });
+    if (uploadId) await this.uploads.discard(s.borrower.id, uploadId);
+    return result;
+  }
+
+  startUpload(s: BorrowerSession, input: { fileName: string; size: number; sha256: string | null }) {
+    return this.uploads.start(s.borrower.id, input);
+  }
+
+  uploadPart(s: BorrowerSession, uploadId: string, index: number, content: string) {
+    return this.uploads.putPart(s.borrower.id, uploadId, index, content);
   }
 
   accounts(s: BorrowerSession) {

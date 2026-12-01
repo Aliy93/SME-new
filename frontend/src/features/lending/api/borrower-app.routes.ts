@@ -39,6 +39,9 @@ export const borrowerDocuments = borrowerRoute('GET /lending/app/documents');
 export const borrowerSubmitDocument = borrowerRoute('POST /lending/app/documents', {
   timeoutMs: 60_000,
 });
+// A file goes in pieces small enough for any network on the way (see send-in-pieces.ts).
+export const borrowerStartUpload = borrowerRoute('POST /lending/app/uploads');
+export const borrowerUploadPart = borrowerRoute('POST /lending/app/uploads/{id}/parts');
 export const borrowerAccounts = borrowerRoute('GET /lending/app/accounts');
 export const borrowerRefreshAccounts = borrowerRoute('POST /lending/app/accounts/refresh');
 export const borrowerChooseAccount = borrowerRoute('POST /lending/app/accounts/chosen');

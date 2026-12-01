@@ -3,6 +3,8 @@ import { apiSchema, isoDateTime } from '#core/presentation/openapi/api-schema.js
 import { ELIGIBILITY_REASON_CODES } from '#modules/lending/origination/domain/eligibility.js';
 import { LoanViewSchema } from '#modules/lending/servicing/presentation/servicing.dto.js';
 import { amountText, LendingId } from '#modules/lending/kernel/presentation/lending-dto.js';
+import { MAX_PART_BASE64, SHA256_HEX } from '#modules/lending/borrowers/domain/upload.js';
+import { MAX_DOCUMENT_BYTES } from '#modules/lending/domain/document-files.js';
 
 export const Money = z.int();
 
@@ -263,15 +265,43 @@ export const ApplySchema = z.strictObject({
   accountNumber: z.string().trim().min(1, 'Choose the account to receive the loan.').max(34),
   acceptedTermsId: LendingId.nullish(),
 });
+/** A file to be sent in pieces: its name, size and (when the app can work it out) SHA-256. */
+export const UploadStartSchema = z.strictObject({
+  fileName: z.string().trim().min(1).max(255),
+  size: z.int().min(1).max(MAX_DOCUMENT_BYTES),
+  sha256: z.string().trim().regex(SHA256_HEX, 'A SHA-256 is 64 hexadecimal characters.').nullish(),
+});
+/** One piece, as base64; `index` from 0. */
+export const UploadPartSchema = z.strictObject({
+  index: z.int().min(0).max(1000),
+  content: z.string().min(1).max(MAX_PART_BASE64),
+});
+
+export const UploadStartedDto = apiSchema(
+  'LendingUploadStarted',
+  z.object({
+    uploadId: z.string(),
+    /** Bytes per piece (the last one holds what is left). */
+    partBytes: z.int(),
+    parts: z.int(),
+    expiresAt: isoDateTime(),
+  }),
+);
+
+export const UploadPartDto = apiSchema('LendingUploadPart', z.object({ index: z.int(), parts: z.int() }));
+
 export const ChooseAccountSchema = z.strictObject({
   accountNumber: z.string().trim().min(1, 'Choose one of your accounts.').max(34),
 });
 export const DocumentUploadSchema = z.strictObject({
   documentTypeId: LendingId,
+  /** The file whole, as base64: older app copies. The app sends `uploadId` instead. */
   file: z
     .object({ name: z.string().trim().min(1).max(255), content: z.string().max(8_000_000) })
     .transform((f) => ({ name: f.name, bytes: new Uint8Array(Buffer.from(f.content, 'base64')) }))
     .nullish(),
+  /** A file sent in pieces (POST /uploads, then its parts). */
+  uploadId: z.uuid().nullish(),
   value: z.string().max(1000).nullish(),
   expiresOn: z.string().trim().max(10).nullish(),
 });
