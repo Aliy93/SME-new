@@ -498,7 +498,9 @@
       "previewFit": "Fit to the page",
       "pdfPage": "{name}, page {page} of {total}",
       "pdfMorePages": "Showing the first {shown} of {total} pages: download the file for the rest.",
-      "pdfFailed": "This PDF could not be shown (it may be damaged or password-protected): download it to open it."
+      "pdfFailed": "This PDF could not be shown (it may be damaged or password-protected): download it to open it.",
+      "previewShow": "Show the file",
+      "previewHide": "Hide the file"
     },
     "providers": {
       "title": "Providers",

@@ -15,14 +15,37 @@ vi.mock('./pdf-pages', () => ({
 }));
 
 const FILE = 'GET /api/lending/documents/doc-1/file';
+const fileCalls = (api: ReturnType<typeof mockApi>) =>
+  api.calls.filter((c) => c.path === '/api/lending/documents/doc-1/file');
+const show = () => fireEvent.click(screen.getByRole('button', { name: 'Show the file' }));
 
 describe('a document’s preview', () => {
-  it('shows a photo in the page, and switches to its actual size', async () => {
+  it('stays closed, and fetches nothing, until the reviewer opens it', async () => {
     const api = mockApi({ [FILE]: 'png bytes' });
     renderApp(<DocumentPreview documentId="doc-1" mimeType="image/png" fileName="licence.png" />);
+    const toggle = screen.getByRole('button', { name: 'Show the file' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByAltText('licence.png, as the borrower sent it')).toBeNull();
+    expect(fileCalls(api)).toHaveLength(0);
+
+    show();
+    expect(await screen.findByAltText('licence.png, as the borrower sent it')).toBeTruthy();
+    expect(fileCalls(api)).toHaveLength(1);
+
+    // Closed again: the file is let go of.
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the file' }));
+    expect(screen.queryByAltText('licence.png, as the borrower sent it')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Show the file' }).getAttribute('aria-expanded'),
+    ).toBe('false');
+  });
+
+  it('shows a photo in the page, and switches to its actual size', async () => {
+    mockApi({ [FILE]: 'png bytes' });
+    renderApp(<DocumentPreview documentId="doc-1" mimeType="image/png" fileName="licence.png" />);
+    show();
     const image = await screen.findByAltText('licence.png, as the borrower sent it');
     expect(image.getAttribute('src')).toMatch(/^blob:/);
-    expect(api.calls.filter((c) => c.path === '/api/lending/documents/doc-1/file')).toHaveLength(1);
 
     const zoom = screen.getByRole('button', { name: /licence\.png/ });
     expect(zoom.getAttribute('aria-pressed')).toBe('false');
@@ -35,8 +58,10 @@ describe('a document’s preview', () => {
     renderApp(
       <DocumentPreview documentId="doc-1" mimeType="application/pdf" fileName="licence.pdf" />,
     );
+    expect(fileCalls(api)).toHaveLength(0);
+    show();
     expect(await screen.findByText(/pages of licence\.pdf: \d+ bytes/)).toBeTruthy();
-    expect(api.calls.filter((c) => c.path === '/api/lending/documents/doc-1/file')).toHaveLength(1);
+    expect(fileCalls(api)).toHaveLength(1);
   });
 
   it('shows nothing for a file it cannot draw, and does not fetch it', () => {
@@ -54,6 +79,7 @@ describe('a document’s preview', () => {
       [FILE]: () => (fail ? new ApiFailure(404, 'NOT_FOUND', 'Document not found.') : 'png bytes'),
     });
     renderApp(<DocumentPreview documentId="doc-1" mimeType="image/jpeg" fileName="id.jpg" />);
+    show();
     expect(await screen.findByText(/The file could not be shown\./)).toBeTruthy();
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));

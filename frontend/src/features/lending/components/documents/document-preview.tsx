@@ -1,8 +1,8 @@
 'use client';
 
-import { ImageOff, RefreshCw } from 'lucide-react';
+import { Eye, EyeOff, ImageOff, RefreshCw } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { fileBytes, fileObjectUrl } from '@/infrastructure/api/download';
 import { describeError } from '@/shared/errors/error-messages';
 import { cn } from '@/shared/lib/cn';
@@ -24,8 +24,9 @@ type Loaded = { url: string } | { pdf: Uint8Array } | { error: string } | null;
 
 /**
  * The document as the borrower sent it, so a reviewer can read it without
- * downloading it. Loaded once per visit (each load is recorded as a view, as
- * a download is); a click switches between fitting the page and actual size.
+ * downloading it. Closed until the reviewer opens it: nothing is fetched, and
+ * no view is recorded, before that (each opening is recorded as a view, as a
+ * download is). Closing it lets go of the file.
  */
 export function DocumentPreview({
   documentId,
@@ -33,15 +34,45 @@ export function DocumentPreview({
   fileName,
 }: Readonly<{ documentId: string; mimeType: string | null; fileName: string }>) {
   const t = useTranslations('lending.documents');
+  const [open, setOpen] = useState(false);
+  const area = useId();
+  if (mimeType === null || !(PHOTOS.has(mimeType) || mimeType === PDF)) return null;
+  return (
+    <div className="space-y-3">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-expanded={open}
+        aria-controls={open ? area : undefined}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {open ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+        {open ? t('previewHide') : t('previewShow')}
+      </Button>
+      {open ? (
+        <div id={area}>
+          <FilePreview documentId={documentId} mimeType={mimeType} fileName={fileName} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** The opened file: fetched when shown, let go of when closed. A click switches a photo between fitting the page and actual size. */
+function FilePreview({
+  documentId,
+  mimeType,
+  fileName,
+}: Readonly<{ documentId: string; mimeType: string; fileName: string }>) {
+  const t = useTranslations('lending.documents');
   const te = useTranslations('errors');
-  const photo = mimeType !== null && PHOTOS.has(mimeType);
-  const shown = photo || mimeType === PDF;
+  const photo = PHOTOS.has(mimeType);
   const [loaded, setLoaded] = useState<Loaded>(null);
   const [attempt, setAttempt] = useState(0);
   const [actualSize, setActualSize] = useState(false);
 
   useEffect(() => {
-    if (!shown || !mimeType) return;
     const controller = new AbortController();
     let url: string | null = null;
     setLoaded(null);
@@ -63,9 +94,8 @@ export function DocumentPreview({
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [documentId, mimeType, photo, shown, attempt, te]);
+  }, [documentId, mimeType, photo, attempt, te]);
 
-  if (!shown) return null;
   if (loaded === null) {
     return <Skeleton className="h-72 w-full" aria-label={t('previewLoading')} />;
   }
