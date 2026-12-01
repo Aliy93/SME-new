@@ -225,6 +225,13 @@ configured, the connection refused) still cancels the loan at once, as no
 money can have moved. Interrupted calls (a request left `SENT`) are booked
 the same way by the maintenance pass.
 
+A payout now waits up to 45 s for core banking's answer
+(`CBS_DISBURSEMENT_TIMEOUT_MS`, at most 55 s, below the 60 s the app and the
+console wait), so fewer slow answers end up to reconcile; account lookups keep
+`CBS_TIMEOUT_MS` (20 s). Set them in each server's `.env`.
+`CORE_BANKING_TIMEOUT_MS` is AppCore's generic integration and does not
+apply to the lending module.
+
 1. No migration (the payout status is free text; `UNCONFIRMED` is new).
 2. Settings › Lending: *Keep the loan when core banking does not confirm the
    payout* is on by default. Off, a refused payout cancels the loan at once

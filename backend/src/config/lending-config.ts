@@ -90,6 +90,13 @@ export const lendingEnvFields = {
     .optional()
     .transform((v) => (v === 'local' ? 'local' : 'international')),
   CBS_TIMEOUT_MS: clamped(20_000, 1_000, 120_000),
+  /**
+   * How long a payout waits for core banking's answer. An unanswered payout is
+   * booked "not confirmed" until reconciliation, so it gets longer than a
+   * lookup: at most 55 s, below the 60 s the borrower app and the console wait
+   * for an application to be paid out.
+   */
+  CBS_DISBURSEMENT_TIMEOUT_MS: clamped(45_000, 5_000, 55_000),
   /** Customer information and statements, read in the background: a first statement takes minutes. */
   CBS_STATEMENT_TIMEOUT_MS: clamped(180_000, 5_000, 600_000),
   /** Borrowers whose bank records are read at the same time, per instance. */
@@ -141,7 +148,10 @@ export interface LendingConfig {
     username: string | null;
     password: string | null;
     phoneFormat: 'local' | 'international';
+    /** Account lookups and customer information. */
     timeoutMs: number;
+    /** Payouts: an unanswered one is booked "not confirmed" until reconciliation. */
+    disbursementTimeoutMs: number;
     /** Customer information and statements, read in the background. */
     statementTimeoutMs: number;
     statementWorkers: number;
@@ -227,6 +237,7 @@ export function buildLendingConfig(
       password: env.CBS_API_PASSWORD ?? env.EXTERNAL_API_PASSWORD ?? null,
       phoneFormat: env.CBS_PHONE_FORMAT,
       timeoutMs: env.CBS_TIMEOUT_MS,
+      disbursementTimeoutMs: env.CBS_DISBURSEMENT_TIMEOUT_MS,
       statementTimeoutMs: env.CBS_STATEMENT_TIMEOUT_MS,
       statementWorkers: env.CBS_STATEMENT_WORKERS,
     },

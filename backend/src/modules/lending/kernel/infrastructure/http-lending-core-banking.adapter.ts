@@ -67,7 +67,8 @@ export class HttpLendingCoreBankingAdapter implements LendingCoreBanking {
         factory.create({
           name: `cbs-${operation}`,
           baseUrl: url,
-          timeoutMs: this.cbs.timeoutMs,
+          // A payout waits longer than a lookup: unanswered, it is booked "not confirmed".
+          timeoutMs: operation === 'disbursement' ? this.cbs.disbursementTimeoutMs : this.cbs.timeoutMs,
           defaultHeaders: auth ? { authorization: auth } : undefined,
           retry: { maxAttempts: 1 },
           circuitBreaker: { failureThreshold: 5, resetTimeoutMs: 30_000 },

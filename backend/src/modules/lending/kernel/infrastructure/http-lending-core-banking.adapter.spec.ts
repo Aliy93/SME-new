@@ -11,12 +11,12 @@ const PAYOUT = {
   loanNumber: 'LN-1',
 };
 
-function adapter() {
+function adapter(factory = new ExternalApiClientFactory()) {
   return new HttpLendingCoreBankingAdapter(
     {
       lending: {
         coreBanking: {
-          accountsUrl: null,
+          accountsUrl: 'https://bank.test/accounts',
           disbursementUrl: 'https://bank.test/disburse',
           customerInfoUrl: null,
           statementUrl: null,
@@ -24,14 +24,25 @@ function adapter() {
           password: null,
           phoneFormat: 'local',
           timeoutMs: 1000,
+          disbursementTimeoutMs: 4500,
           statementTimeoutMs: 1000,
           statementWorkers: 3,
         },
       },
     } as unknown as AppConfig,
-    new ExternalApiClientFactory(),
+    factory,
   );
 }
+
+describe('how long core banking may take', () => {
+  it('gives a payout its own, longer wait than a lookup: unanswered, it is booked "not confirmed"', () => {
+    const factory = new ExternalApiClientFactory();
+    const create = vi.spyOn(factory, 'create');
+    adapter(factory);
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: 'cbs-disbursement', timeoutMs: 4500 }));
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: 'cbs-accounts', timeoutMs: 1000 }));
+  });
+});
 
 /** Answers every call with one response, through the real HTTP client. */
 function bankAnswers(status: number, body: string, contentType = 'application/json') {
