@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   inRange,
+  installmentsCovered,
   isDueSoon,
   keypadInput,
   mostUrgentLoan,
@@ -8,6 +9,47 @@ import {
   repaidSoFar,
   typedAmount,
 } from './borrower-logic';
+
+describe('the installments a payment covers', () => {
+  // ETB 9,000 in three: the first overdue, ETB 316.25 of charges owed today.
+  const row = (number: number, principalPaid = 0, penalty = 0) => ({
+    number,
+    principalDue: 300_000,
+    principalPaid,
+    penaltyAccrued: penalty,
+    penaltyPaid: 0,
+  });
+  const loan = (installments = [row(1), row(2), row(3)]) => {
+    const principal = installments.reduce((sum, i) => sum + i.principalDue - i.principalPaid, 0);
+    return { outstanding: { principal, total: principal + 31_625 }, installments };
+  };
+
+  it('goes to the oldest open installment first, charges included', () => {
+    expect(installmentsCovered(loan(), 331_625)).toEqual({ from: 1, to: 1, of: 3 });
+    // Only the charges: still the first installment's money.
+    expect(installmentsCovered(loan(), 10_000)).toEqual({ from: 1, to: 1, of: 3 });
+  });
+
+  it('runs on into the next installments as far as the loan part reaches', () => {
+    expect(installmentsCovered(loan(), 331_626)).toEqual({ from: 1, to: 2, of: 3 });
+    expect(installmentsCovered(loan(), 931_625)).toEqual({ from: 1, to: 3, of: 3 });
+  });
+
+  it('starts after the installments already paid, and at one with only a penalty left', () => {
+    expect(installmentsCovered(loan([row(1, 300_000), row(2), row(3)]), 50_000)).toEqual({
+      from: 2,
+      to: 2,
+      of: 3,
+    });
+    expect(installmentsCovered(loan([row(1, 300_000, 2_000), row(2), row(3)]), 50_000)?.from).toBe(
+      1,
+    );
+  });
+
+  it('says nothing for a loan repaid in one payment', () => {
+    expect(installmentsCovered(loan([row(1)]), 331_625)).toBeNull();
+  });
+});
 
 interface LoanFixture {
   id: string;

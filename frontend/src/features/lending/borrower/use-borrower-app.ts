@@ -34,6 +34,8 @@ export const useProfile = () =>
   useLendingData<'GET /lending/app/profile'>('/profile', undefined, B);
 /** While the bank's records are being read, the answer is asked for again this often. */
 export const BANK_CHECK_INTERVAL_MS = 5_000;
+/** While a wallet payment waits on a loan (one this device is not watching), the loan is read again this often. */
+export const PENDING_PAYMENT_CHECK_MS = 5_000;
 export const isBankChecking = (answer: { reasonCode?: string } | null | undefined): boolean =>
   answer?.reasonCode === 'BANK_CHECKING';
 
@@ -68,7 +70,13 @@ export const useEligibility = (productId: string) =>
 export const useBorrowerLoans = () =>
   useLendingData<'GET /lending/app/loans'>('/loans', undefined, B);
 export const useBorrowerLoan = (id: string) =>
-  useLendingData<'GET /lending/app/loans/{id}'>(`/loans/${seg(id)}`, undefined, B);
+  useLendingData<'GET /lending/app/loans/{id}'>(`/loans/${seg(id)}`, undefined, {
+    ...B,
+    refetchInterval: (data) =>
+      (data as { pendingPayment?: unknown } | undefined)?.pendingPayment
+        ? PENDING_PAYMENT_CHECK_MS
+        : false,
+  });
 export const useBorrowerApplications = () =>
   useLendingData<'GET /lending/app/applications'>('/applications', undefined, B);
 export const useBorrowerApplication = (id: string) =>
@@ -79,7 +87,8 @@ export const useBorrowerAccounts = () =>
   useLendingData<'GET /lending/app/accounts'>('/accounts', undefined, B);
 /**
  * A wallet payment while it waits for the customer's PIN: polled every two
- * seconds until it settles or `until` (ms since epoch) passes.
+ * seconds until it is confirmed or `until` (ms since epoch) passes. A reported
+ * failure is polled on too: a confirmation can still overtake it.
  */
 export const usePaymentStatus = (transactionId: string | null, until = Number.POSITIVE_INFINITY) =>
   useLendingData<'GET /lending/app/payments/{transactionId}'>(
@@ -89,8 +98,7 @@ export const usePaymentStatus = (transactionId: string | null, until = Number.PO
       ...B,
       enabled: !!transactionId,
       refetchInterval: (data) => {
-        const status = (data as { status?: string } | undefined)?.status;
-        if (status && status !== 'PENDING') return false;
+        if ((data as { status?: string } | undefined)?.status === 'COMPLETED') return false;
         return Date.now() < until ? 2_000 : false;
       },
       background: true,

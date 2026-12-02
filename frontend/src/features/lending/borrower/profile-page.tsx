@@ -15,6 +15,7 @@ import { DocumentList } from './document-list';
 import { MiniHeader, MiniMain } from './mini/mini-shell';
 import { AccountChooser } from './account-chooser';
 import { btn, card, MiniQueryError, Pill, SectionHeading, Skeleton, ToneIcon } from './mini/ui';
+import { clearPendingPayment } from './payment-watch';
 import { useLogout, useOffersChoice, useMe, useProfile } from './use-borrower-app';
 
 /** "Abebe Kebede" → "AK": the borrower's avatar. */
@@ -225,6 +226,8 @@ export function BorrowerProfilePage({
             disabled={logout.isPending}
             onClick={async () => {
               await logout.mutateAsync().catch(() => undefined);
+              // The next borrower on this phone must not see this one's payment.
+              clearPendingPayment();
               window.location.replace('/connect?test=1');
             }}
           >

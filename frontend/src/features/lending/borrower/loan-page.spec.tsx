@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApiSchemas } from '@/shared/api';
 import { mockApi, renderApp, setLocation } from '@/testing/render';
 import { BorrowerLoanPage } from './loan-page';
-import { resetPaymentWatch } from './payment-watch';
+import { PaymentWatcher, resetPaymentWatch } from './payment-watch';
 
 vi.mock('next/navigation', async () => (await import('@/testing/render')).nextNavigationModule());
 
@@ -157,12 +157,28 @@ describe('the borrower’s loan page', () => {
 
 describe('repaying from the loan page', () => {
   afterEach(() => {
+    cleanup();
     setLocation('/');
     resetPaymentWatch();
   });
   const amountField = () => screen.getByLabelText('Amount to pay') as HTMLInputElement;
   const press = (...keys: string[]) =>
     keys.forEach((key) => fireEvent.click(screen.getByRole('button', { name: key })));
+  /** The loan page in the app's frame, which raises the payment's own screen. */
+  const renderInApp = () =>
+    renderApp(
+      <>
+        <BorrowerLoanPage id="loan-1" />
+        <PaymentWatcher />
+      </>,
+    );
+  const started = (transactionId: string) => ({
+    status: 'PENDING',
+    transactionId,
+    paymentToken: `token-${transactionId}`,
+    expiresAt: new Date(Date.now() + 2 * 60_000).toISOString(),
+    receiptNo: null,
+  });
 
   it('opens the sheet from a Repay link, with what is due now filled in', async () => {
     setLocation('/loans/loan-1', 'pay=1');
@@ -175,6 +191,20 @@ describe('repaying from the loan page', () => {
     press('5', '0', '0');
     expect(amountField().value).toBe('500');
     expect(screen.getByText(/Left after this payment: .*8,816\.25/)).toBeTruthy();
+  });
+
+  it('says which installments the amount pays before it is paid', async () => {
+    setLocation('/loans/loan-1', 'pay=1');
+    mockApi({ 'GET /api/app/loans/loan-1': detail() });
+    renderApp(<BorrowerLoanPage id="loan-1" />);
+    await screen.findByLabelText('Amount to pay');
+    // What is due now: the charges, then the overdue first installment's loan part.
+    expect(screen.getByText('For installment 1 of 3')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Everything / }));
+    expect(screen.getByText('For installments 1–3 of 3')).toBeTruthy();
+    // Less than the charges: it still goes to the oldest open installment.
+    press('5', '0', '0');
+    expect(screen.getByText('For installment 1 of 3')).toBeTruthy();
   });
 
   it('opens it from the bar at the bottom, and refuses more than is owed', async () => {
@@ -191,38 +221,42 @@ describe('repaying from the loan page', () => {
     expect((screen.getByRole('button', { name: 'Pay' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('starts a wallet payment, hands the token to the super app and follows it on the page', async () => {
+  it('raises the waiting screen, and only then hands the token to the super app', async () => {
     setLocation('/loans/loan-1', 'pay=1');
-    const postMessage = vi.fn();
+    // The PIN prompt opens over whatever is on screen when the token arrives: it must be the wait.
+    let onScreen = '';
+    const postMessage = vi.fn(() => {
+      onScreen = document.body.textContent ?? '';
+    });
     vi.stubGlobal('myJsChannel', { postMessage });
-    const expiresAt = new Date(Date.now() + 2 * 60_000).toISOString();
     const api = mockApi({
       'GET /api/app/loans/loan-1': detail(),
-      'POST /api/app/loans/loan-1/repay': {
-        status: 'PENDING',
-        transactionId: 'tx-9',
-        paymentToken: 'token-9',
-        expiresAt,
-        receiptNo: null,
-      },
+      'POST /api/app/loans/loan-1/repay': started('tx-9'),
       'GET /api/app/payments/tx-9': { status: 'PENDING', loanId: 'loan-1', receiptNo: null },
     });
-    renderApp(<BorrowerLoanPage id="loan-1" />);
+    renderInApp();
     fireEvent.click(await screen.findByRole('button', { name: /^Pay .*3,316\.25$/ }));
-    expect(await screen.findByText(/Paying .*3,316\.25 from your wallet/)).toBeTruthy();
-    expect(postMessage).toHaveBeenCalledWith(JSON.stringify({ token: 'token-9' }));
+    const wait = await screen.findByRole('dialog', { name: 'Waiting for your wallet…' });
+    await waitFor(() =>
+      expect(postMessage).toHaveBeenCalledWith(JSON.stringify({ token: 'token-tx-9' })),
+    );
+    expect(onScreen).toContain('Waiting for your wallet…');
+    // What is being paid, for which loan and which installment.
+    expect(wait.textContent).toContain('Quick Advance 90 · Nile Microcredit');
+    expect(wait.textContent).toContain('LN-000184');
+    expect(wait.textContent).toContain('Installment 1 of 3');
+    expect(wait.textContent).toMatch(/3,316\.25/);
     expect(api.calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
       { amount: '3316.25' },
     ]);
-    // The sheet has closed and the bar is gone: no second payment while this one waits.
+    // The sheet has closed, and nothing dismisses the wait before there is an answer.
     expect(screen.queryByLabelText('Amount to pay')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Repay this loan' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
   });
 
-  it('keeps checking after the customer stops waiting, and shows the payment when it lands', async () => {
+  it('shows the payment received, with its receipt, and the loan read again', async () => {
     setLocation('/loans/loan-1', 'pay=1');
     vi.stubGlobal('myJsChannel', { postMessage: vi.fn() });
-    const expiresAt = new Date(Date.now() + 2 * 60_000).toISOString();
     // The gateway's callback lands between the first and the second check.
     let checks = 0;
     const landed = () => checks > 1;
@@ -244,13 +278,7 @@ describe('repaying from the loan page', () => {
     mockApi({
       'GET /api/app/loans/loan-1': () =>
         landed() ? { ...detail(), repayments: [paid] } : detail(),
-      'POST /api/app/loans/loan-1/repay': {
-        status: 'PENDING',
-        transactionId: 'tx-7',
-        paymentToken: 'token-7',
-        expiresAt,
-        receiptNo: null,
-      },
+      'POST /api/app/loans/loan-1/repay': started('tx-7'),
       'GET /api/app/payments/tx-7': () => {
         checks += 1;
         return landed()
@@ -258,13 +286,34 @@ describe('repaying from the loan page', () => {
           : { status: 'PENDING', loanId: 'loan-1', receiptNo: null };
       },
     });
-    renderApp(<BorrowerLoanPage id="loan-1" />);
+    renderInApp();
     fireEvent.click(await screen.findByRole('button', { name: /^Pay .*3,316\.25$/ }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Stop waiting' }));
-    expect(screen.getByText(/We stopped waiting/)).toBeTruthy();
-    // The PIN is entered after all: the page says so and lists the payment, without a reload.
-    expect(await screen.findByText('Payment received', undefined, { timeout: 6_000 })).toBeTruthy();
-    await waitFor(() => expect(screen.getAllByText('RCP-7')).toHaveLength(2));
-    expect(screen.queryByText(/We stopped waiting/)).toBeNull();
+    const done = await screen.findByRole(
+      'dialog',
+      { name: 'Payment received' },
+      { timeout: 6_000 },
+    );
+    expect(done.textContent).toContain('RCP-7');
+    expect(done.textContent).toContain('Installment 1 of 3');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Back on the loan, the payment is listed: read again without a reload.
+    await waitFor(() => expect(screen.getByRole('button', { name: /RCP-7/ })).toBeTruthy());
   }, 15_000);
+
+  it('ends the wait at once when the wallet cannot be opened', async () => {
+    setLocation('/loans/loan-1', 'pay=1');
+    vi.stubGlobal('myJsChannel', undefined);
+    mockApi({
+      'GET /api/app/loans/loan-1': detail(),
+      'POST /api/app/loans/loan-1/repay': started('tx-5'),
+      'GET /api/app/payments/tx-5': { status: 'PENDING', loanId: 'loan-1', receiptNo: null },
+    });
+    renderInApp();
+    fireEvent.click(await screen.findByRole('button', { name: /^Pay .*3,316\.25$/ }));
+    const failed = await screen.findByRole('dialog', { name: 'The payment did not go through' });
+    expect(failed.textContent).toMatch(/could not be opened, so nothing was taken/);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });

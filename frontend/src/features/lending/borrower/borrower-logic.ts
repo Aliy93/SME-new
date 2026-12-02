@@ -80,6 +80,48 @@ export function typedAmount(text: string): string {
   return `${whole}.${fraction}`;
 }
 
+interface Schedule {
+  outstanding: { total: number; principal: number };
+  installments: ReadonlyArray<{
+    number: number;
+    principalDue: number;
+    principalPaid: number;
+    penaltyAccrued: number;
+    penaltyPaid: number;
+  }>;
+}
+
+/** The installments a payment reaches, of how many: "installment 2 of 3", "installments 1–2 of 3". */
+export interface InstallmentsCovered {
+  from: number;
+  to: number;
+  of: number;
+}
+
+/**
+ * Which installments a payment of `amount` (minor units) goes to, in the
+ * order the loan engine applies it: penalties, fees, interest and tax first,
+ * then the loan itself, oldest installment first. The first one is always the
+ * oldest still open; the last, where the loan part runs out. Null for a loan
+ * in one payment, where the number would say nothing.
+ */
+export function installmentsCovered(loan: Schedule, amount: number): InstallmentsCovered | null {
+  if (loan.installments.length < 2) return null;
+  const open = [...loan.installments]
+    .sort((a, b) => a.number - b.number)
+    .filter((i) => i.principalDue > i.principalPaid || i.penaltyAccrued > i.penaltyPaid);
+  const first = open[0];
+  if (!first) return null;
+  let loanPart = amount - (loan.outstanding.total - loan.outstanding.principal);
+  let to = first.number;
+  for (const installment of open) {
+    if (loanPart <= 0) break;
+    to = installment.number;
+    loanPart -= installment.principalDue - installment.principalPaid;
+  }
+  return { from: first.number, to, of: loan.installments.length };
+}
+
 /** Days before a due date when the navigation starts showing "Due". */
 export const DUE_SOON_DAYS = 3;
 

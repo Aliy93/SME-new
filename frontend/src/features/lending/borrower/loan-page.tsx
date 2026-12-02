@@ -12,11 +12,10 @@ import {
   Loader2,
   ReceiptText,
   Wallet,
-  XCircle,
 } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import type { ApiSchemas } from '@/shared/api';
 import { describeError } from '@/shared/errors/error-messages';
 import { cn } from '@/shared/lib/cn';
@@ -30,7 +29,7 @@ import {
   useBorrowerDateTime,
   useBorrowerTime,
 } from './borrower-format';
-import { keypadInput, repaidSoFar, typedAmount } from './borrower-logic';
+import { installmentsCovered, keypadInput, repaidSoFar, typedAmount } from './borrower-logic';
 import { BorrowerStatus } from './borrower-status';
 import { ActionBar, MiniHeader, MiniMain } from './mini/mini-shell';
 import {
@@ -44,31 +43,23 @@ import {
   Row,
   Skeleton,
   statusTone,
-  SuccessMark,
   ToneIcon,
 } from './mini/ui';
-import { paymentSettled, watchPayment } from './payment-watch';
+import { abortPendingPayment, nextPaint, startPendingPayment } from './payment-watch';
 import { requestWalletApproval } from './superapp-bridge';
-import { useBorrowerLoan, useKnownLenders, usePaymentStatus, useRepay } from './use-borrower-app';
+import { useBorrowerLoan, useKnownLenders, useRepay } from './use-borrower-app';
 
 type Detail = ApiSchemas['LendingBorrowerLoanDetail'];
 type Loan = Detail['loan'];
 type Repayment = Detail['repayments'][number];
-type PendingPayment = NonNullable<Detail['pendingPayment']>;
 type Started = ApiSchemas['LendingRepaymentStarted'];
-
-/**
- * How long the page waits for a PIN when the server gives no expiry: the
- * server's own default (PAYMENT_WINDOW_MINUTES). The server normally says when
- * the payment expires, so both always wait as long.
- */
-const WAIT_MS = 2 * 60_000;
 
 /**
  * One loan, laid out like gebeya-new's loan details: what is left to pay and
  * where the loan stands, the next payment, what makes up the total, the
  * schedule and the payments made (each with its receipt). Repaying opens a
- * sheet with a keypad; the wallet payment is then followed on the page.
+ * sheet with a keypad; the wallet payment is then followed on a screen of its
+ * own, raised by the app's frame (payment-watch).
  */
 export function BorrowerLoanPage({ id }: Readonly<{ id: string }>) {
   const t = useTranslations('lending.app.loans');
@@ -97,32 +88,30 @@ export function BorrowerLoanPage({ id }: Readonly<{ id: string }>) {
   return (
     <>
       {header}
-      <LoanView detail={detail.data} updatedAt={detail.dataUpdatedAt} />
+      <LoanView detail={detail.data} />
     </>
   );
 }
 
-function LoanView({ detail, updatedAt }: Readonly<{ detail: Detail; updatedAt: number }>) {
+function LoanView({ detail }: Readonly<{ detail: Detail }>) {
   const t = useTranslations('lending.app.loans');
   const tr = useTranslations('lending.app.repay');
   const date = useBorrowerDate();
+  const time = useBorrowerTime();
   const money = useMoney();
   const params = useSearchParams();
   const lenders = useKnownLenders();
   const { loan, repayments, pendingPayment } = detail;
   const color = lenders.find((p) => p.name === loan.providerName)?.colorHex;
-  const wallet = useWalletRepayment(loan, pendingPayment, updatedAt);
   const [paying, setPaying] = useState(false);
+  const wallet = useWalletRepayment(loan, () => setPaying(false));
   const [receipt, setReceipt] = useState<Repayment | null>(null);
   // Every figure below is worked out by the server (overdue principal, charges and credit included).
   const next = loan.nextInstallment;
   const active = loan.status === 'ACTIVE';
-  // Nothing is repaid while the bank checks the money arrived (the server refuses it too).
-  const canPay =
-    active &&
-    !loan.payoutUnconfirmed &&
-    loan.outstanding.total > 0 &&
-    (wallet.phase === 'idle' || wallet.phase === 'completed');
+  // Nothing is repaid while the bank checks the money arrived (the server refuses it too),
+  // nor while a payment already waits for its PIN (it would be refused as well).
+  const canPay = active && !loan.payoutUnconfirmed && loan.outstanding.total > 0 && !pendingPayment;
 
   // "Repay" on the list or the home screen opens the sheet on arrival, when the
   // loan can take a payment then (not later, when a waiting one settles).
@@ -135,11 +124,6 @@ function LoanView({ detail, updatedAt }: Readonly<{ detail: Detail; updatedAt: n
     url.searchParams.delete('pay');
     window.history.replaceState(null, '', url.pathname + url.search);
   }, [canPay]);
-
-  // Once a payment is under way (or already done), the sheet has done its part.
-  useEffect(() => {
-    if (wallet.phase === 'waiting' || wallet.phase === 'completed') setPaying(false);
-  }, [wallet.phase]);
 
   const parts: Array<[string, number]> = [
     [t('parts.principal'), loan.outstanding.principal],
@@ -204,7 +188,15 @@ function LoanView({ detail, updatedAt }: Readonly<{ detail: Detail; updatedAt: n
           ) : null}
         </section>
 
-        <WalletStatus wallet={wallet} loan={loan} color={color} onRetry={() => setPaying(true)} />
+        {pendingPayment ? (
+          // Started elsewhere, or before the app was reopened: it is checked again until it settles.
+          <Notice tone="blue" role="status" icon={<Wallet />}>
+            {tr('pending', {
+              amount: money(pendingPayment.amount, loan.currency),
+              time: time(pendingPayment.expiresAt),
+            })}
+          </Notice>
+        ) : null}
 
         {next ? (
           <section
@@ -420,316 +412,67 @@ function LoanView({ detail, updatedAt }: Readonly<{ detail: Detail; updatedAt: n
 
 // ── Paying from the wallet ──────────────────────────────────────────────────
 
-/** The payment being waited on: one this page started (with its token), or one found pending on the loan. */
-interface Waiting {
-  transactionId: string;
-  amount: number;
-  token: string | null;
-  startedAt: number;
-  until: number;
-}
-
-interface Completed {
-  amount: number;
-  receiptNo: string | null;
-  at: number;
-}
-
-type Phase = 'idle' | 'waiting' | 'failed' | 'stopped' | 'completed';
-
-function resumeOf(pending: PendingPayment | null): Waiting | null {
-  return pending
-    ? {
-        transactionId: pending.transactionId,
-        amount: pending.amount,
-        token: null,
-        startedAt: Date.now(),
-        until: Date.parse(pending.expiresAt),
-      }
-    : null;
-}
+/**
+ * How long a payment waits for its PIN when the server gives no expiry: the
+ * server's own default (PAYMENT_WINDOW_MINUTES). The server normally says when
+ * the payment expires, so both always wait as long.
+ */
+const WAIT_MS = 2 * 60_000;
 
 /**
- * Repaying from the wallet: the backend asks the gateway for a payment, the
- * super app raises the customer's PIN prompt with the token, and the page
- * watches the payment until the gateway's callback settles it. The customer
- * can raise the prompt again or stop waiting, a payment already pending on the
- * loan is picked up instead of refused, and the figures refresh when it lands.
+ * Repaying from the wallet, in GuessLow's order: the backend asks the gateway
+ * for a payment; the waiting screen is raised (payment-watch) with the loan,
+ * the installments and the amount on it, and drawn; only then does the token
+ * go to the super app, whose PIN prompt opens over it. The app's frame follows
+ * the payment from there, whichever screen the borrower comes back to.
  */
-function useWalletRepayment(loan: Loan, pending: PendingPayment | null, updatedAt: number) {
+function useWalletRepayment(loan: Loan, onStarted: () => void) {
   const te = useTranslations('errors');
+  const tr = useTranslations('lending.app.repay');
   const qc = useQueryClient();
   const repay = useRepay();
-  const [waiting, setWaiting] = useState<Waiting | null>(() => resumeOf(pending));
-  const [completed, setCompleted] = useState<Completed | null>(null);
-  const [stopped, setStopped] = useState(false);
-  const [handoffFailed, setHandoffFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-  // Checked until its window closes, also after the customer stops waiting: a
-  // PIN entered later still pays, and the page then says so.
-  const status = usePaymentStatus(waiting?.transactionId ?? null, waiting?.until);
-  const state = status.data?.status;
-
-  // The app's frame watches it too, so the figures refresh when it lands even
-  // if the customer has left this page by then.
-  useEffect(() => {
-    if (waiting) watchPayment(waiting.transactionId, waiting.until);
-  }, [waiting]);
-
-  // On every fresh read of the loan, a payment still open on it is waited on
-  // instead of being shown as an error: say, after a second Pay was refused
-  // because of it. "Try again" does not read the loan, so it shows the form;
-  // the next refused Pay reads it and picks the payment up.
-  const pendingId = pending?.transactionId ?? null;
-  useEffect(() => {
-    if (!pending || stopped || waiting) return;
-    setError(null);
-    setWaiting(resumeOf(pending));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on each new read of the loan, not on local state
-  }, [pendingId, updatedAt]);
-
-  // A ticking clock while waiting, so the customer sees the page is alive.
-  useEffect(() => {
-    if (!waiting || stopped) return;
-    const timer = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, [waiting, stopped]);
-
-  // The payment landed: record it and refresh every figure on the page.
-  useEffect(() => {
-    if (state !== 'COMPLETED' || !waiting) return;
-    setCompleted({
-      amount: waiting.amount,
-      receiptNo: status.data?.receiptNo ?? null,
-      at: Date.now(),
-    });
-    setWaiting(null);
-    setStopped(false);
-    paymentSettled(qc, waiting.transactionId);
-  }, [state, waiting, status.data?.receiptNo, qc]);
-
-  const handOff = (token: string) => setHandoffFailed(!requestWalletApproval(token).delivered);
-
-  const phase: Phase = waiting
-    ? state === 'FAILED' || state === 'EXPIRED'
-      ? 'failed'
-      : stopped || now >= waiting.until
-        ? 'stopped'
-        : 'waiting'
-    : completed
-      ? 'completed'
-      : 'idle';
 
   /** Starts a payment of the typed amount; a second tap while one starts does nothing. */
   const start = async (amountText: string) => {
     if (repay.isPending) return;
     setError(null);
-    setHandoffFailed(false);
+    let started: Started;
     try {
-      const res = await repay.mutateAsync({ loanId: loan.id, amount: cleanAmount(amountText) });
-      const started = res.data as Started;
-      const paid = Math.round(parseAmount(amountText) * 100);
-      if (started.status === 'COMPLETED') {
-        setCompleted({ amount: paid, receiptNo: started.receiptNo, at: Date.now() });
-        paymentSettled(qc, started.transactionId);
-        return;
-      }
-      const startedAt = Date.now();
-      setCompleted(null);
-      setNow(startedAt);
-      setWaiting({
-        transactionId: started.transactionId,
-        amount: paid,
-        token: started.paymentToken,
-        startedAt,
-        // The server's timeout (a setting), not a guess.
-        until: started.expiresAt ? Date.parse(started.expiresAt) : startedAt + WAIT_MS,
-      });
-      if (started.paymentToken) handOff(started.paymentToken);
+      started = (await repay.mutateAsync({ loanId: loan.id, amount: cleanAmount(amountText) }))
+        .data as Started;
     } catch (e) {
       setError(describeError(e, te).message);
-      // A payment already waiting on this loan: pick it up instead.
+      // A payment already waiting on this loan: the page reads it and says so.
       void qc.invalidateQueries({ queryKey: lendingKeys.borrowerApp });
+      return;
+    }
+    const amount = Math.round(parseAmount(amountText) * 100);
+    onStarted();
+    startPendingPayment(
+      {
+        transactionId: started.transactionId,
+        loanId: loan.id,
+        amount,
+        currency: loan.currency,
+        productName: loan.productName,
+        providerName: loan.providerName,
+        loanNumber: loan.loanNumber,
+        installments: installmentsCovered(loan, amount),
+        // The server's timeout (a setting), not a guess.
+        until: started.expiresAt ? Date.parse(started.expiresAt) : Date.now() + WAIT_MS,
+      },
+      started.paymentToken,
+    );
+    // A test session is paid at once: the first check finds it done.
+    if (started.status === 'COMPLETED') return;
+    await nextPaint();
+    if (!started.paymentToken || !requestWalletApproval(started.paymentToken).delivered) {
+      abortPendingPayment(started.transactionId, tr('walletUnavailable'));
     }
   };
 
-  /** Back to the form after a failure, or after the customer stopped waiting. */
-  const reset = () => {
-    setStopped(false);
-    setWaiting(null);
-  };
-
-  return {
-    phase,
-    waiting,
-    completed,
-    error,
-    handoffFailed,
-    now,
-    starting: repay.isPending,
-    updatedAt,
-    start,
-    reset,
-    stop: () => setStopped(true),
-    handOff,
-  };
-}
-
-type Wallet = ReturnType<typeof useWalletRepayment>;
-
-/** Where the wallet payment stands, on the page under the loan's figures. */
-function WalletStatus({
-  wallet,
-  loan,
-  color,
-  onRetry,
-}: Readonly<{ wallet: Wallet; loan: Loan; color?: string; onRetry: () => void }>) {
-  const t = useTranslations('lending.app.repay');
-  const money = useMoney();
-  const time = useBorrowerTime();
-  const { phase, waiting, completed } = wallet;
-  const retry = () => {
-    wallet.reset();
-    onRetry();
-  };
-
-  if (phase === 'completed' && completed) {
-    return (
-      <section
-        role="status"
-        className={cn(card, 'mini-rise flex flex-col items-center p-6 text-center')}
-      >
-        <SuccessMark />
-        <h2 className="mt-4 text-xl font-extrabold tracking-tight text-stone-900">{t('done')}</h2>
-        <p className="mt-1.5 max-w-sm text-sm text-stone-600">
-          {t('doneHelp', { amount: money(completed.amount) })}{' '}
-          {wallet.updatedAt > completed.at
-            ? t('doneBalance', { balance: money(loan.outstanding.total, loan.currency) })
-            : null}
-        </p>
-        {completed.receiptNo ? (
-          <p className="mt-2 font-mono text-xs text-stone-500">{completed.receiptNo}</p>
-        ) : null}
-      </section>
-    );
-  }
-  if (phase === 'failed') {
-    return (
-      <Notice
-        tone="red"
-        role="alert"
-        icon={<XCircle />}
-        title={t('failed')}
-        action={
-          <button type="button" className={cn(btn.soft, 'h-9 bg-white')} onClick={retry}>
-            {t('tryAgain')}
-          </button>
-        }
-      >
-        {t('failedHelp')}
-      </Notice>
-    );
-  }
-  if (phase === 'stopped') {
-    return (
-      <Notice
-        tone="blue"
-        role="status"
-        icon={<Wallet />}
-        action={
-          <button type="button" className={cn(btn.soft, 'h-9 bg-white')} onClick={retry}>
-            {t('tryAgain')}
-          </button>
-        }
-      >
-        {t('stopped')}
-      </Notice>
-    );
-  }
-  if (phase === 'waiting' && waiting) {
-    const seconds = Math.max(0, Math.floor((wallet.now - waiting.startedAt) / 1000));
-    const elapsed = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-    const resumed = !waiting.token;
-    return (
-      <section role="status" aria-live="polite" className={cn(card, 'mini-rise space-y-4 p-5')}>
-        <div className="flex items-center gap-3">
-          <ToneIcon tone="brand">
-            <Wallet />
-          </ToneIcon>
-          <p className="text-[15px] font-semibold text-stone-900">
-            {t('paying', { amount: money(waiting.amount) })}
-          </p>
-        </div>
-        <ol className="space-y-3">
-          <Step done>{t('steps.sent')}</Step>
-          <Step active>
-            {t('steps.approve')}
-            <span className="mt-0.5 block text-xs font-normal text-stone-500">
-              {resumed
-                ? t('pending', { amount: money(waiting.amount), time: time(waiting.until) })
-                : t('waitingFor', { time: elapsed })}
-            </span>
-          </Step>
-          <Step>{t('steps.applied')}</Step>
-        </ol>
-        {wallet.handoffFailed ? <Notice tone="amber">{t('openWallet')}</Notice> : null}
-        <div className="grid gap-2">
-          {waiting.token ? (
-            <button
-              type="button"
-              className={cn(btn.primary, 'w-full')}
-              style={fillOf(color)}
-              onClick={() => wallet.handOff(waiting.token!)}
-            >
-              {t('showAgain')}
-            </button>
-          ) : null}
-          <button type="button" className={cn(btn.ghost, 'w-full')} onClick={wallet.stop}>
-            {t('stopWaiting')}
-          </button>
-        </div>
-        <p className="text-[13px] leading-snug text-stone-500">{t('reassure')}</p>
-      </section>
-    );
-  }
-  return null;
-}
-
-function Step({
-  done,
-  active,
-  children,
-}: Readonly<{ done?: boolean; active?: boolean; children: ReactNode }>) {
-  return (
-    <li
-      className={cn(
-        'flex gap-3 text-sm',
-        done || active ? 'font-semibold text-stone-900' : 'text-stone-500',
-      )}
-    >
-      <span
-        aria-hidden
-        className={cn(
-          'flex size-6 shrink-0 items-center justify-center rounded-full',
-          done
-            ? 'bg-emerald-600 text-white'
-            : active
-              ? 'bg-gold text-stone-900'
-              : 'bg-stone-200 text-stone-500',
-        )}
-      >
-        {done ? (
-          <Check className="size-3.5" strokeWidth={3} />
-        ) : active ? (
-          <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
-        ) : (
-          <span className="size-1.5 rounded-full bg-current" />
-        )}
-      </span>
-      <span className="min-w-0 pt-0.5">{children}</span>
-    </li>
-  );
+  return { start, starting: repay.isPending, error };
 }
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'back'] as const;
@@ -775,6 +518,8 @@ function RepaySheet({
   const value = parseAmount(amount);
   const minor = Number.isFinite(value) ? Math.round(value * 100) : Number.NaN;
   const valid = Number.isFinite(value) && value >= 1 && minor <= total;
+  // Which installments this amount pays, said before paying, as the waiting screen says it after.
+  const covered = valid ? installmentsCovered(loan, minor) : null;
   const pick = (minorUnits: number) => {
     setAmount(minorToInput(minorUnits));
     setPrefilled(true);
@@ -880,6 +625,13 @@ function RepaySheet({
             ? t('leftAfter', { amount: money(total - minor, loan.currency) })
             : t('invalid', { max: money(total) })}
         </p>
+        {covered ? (
+          <p className="mt-1 text-[13px] font-semibold text-stone-800">
+            {covered.from === covered.to
+              ? t('forInstallment', { number: covered.from, count: covered.of })
+              : t('forInstallments', { from: covered.from, to: covered.to, count: covered.of })}
+          </p>
+        ) : null}
       </div>
 
       <details className="mt-4 rounded-2xl bg-stone-50 p-3.5 text-[13px]">
