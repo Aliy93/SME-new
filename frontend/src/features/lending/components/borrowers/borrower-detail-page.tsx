@@ -17,6 +17,7 @@ import {
 import { useLoans } from '../../hooks/use-servicing';
 import { displayPhone } from '../../lib/format';
 import { lp } from '../../permissions';
+import { documentHref } from '../documents/document-link';
 import { ActionDialog } from '../shared/action-dialog';
 import { LendingStatus } from '../shared/lending-status';
 import { Money } from '../shared/money';
@@ -296,7 +297,7 @@ export function BorrowerDetailPage({ id }: Readonly<{ id: string }>) {
                 header: tf('type'),
                 cell: (d) => (
                   <Link
-                    href={`/admin/documents/${d.id}`}
+                    href={documentHref(d.id, `/admin/borrowers/${id}`)}
                     className="text-primary-text hover:underline"
                   >
                     {d.typeName} · v{d.version}

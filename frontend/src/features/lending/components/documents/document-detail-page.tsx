@@ -2,6 +2,7 @@
 
 import { ArrowLeft, Check, X } from 'lucide-react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { usePermissions } from '@/features/auth/components/permissions-provider';
 import { formatDate, formatDateTime } from '@/shared/lib/format';
@@ -12,6 +13,7 @@ import { useBorrowerDocument, useDecideBorrowerDocument } from '../../hooks/use-
 import { lp } from '../../permissions';
 import { ActionDialog } from '../shared/action-dialog';
 import { DownloadButton } from '../shared/download-button';
+import { documentHref, documentOrigin } from './document-link';
 import { DocumentPreview } from './document-preview';
 import { LendingStatus } from '../shared/lending-status';
 import { QueryError } from '../shared/query-error';
@@ -30,13 +32,15 @@ const size = (bytes: number | null) =>
  * its history, and any other borrower who sent the very same file (a warning
  * sign, found by the file's fingerprint, which is kept but not shown). The
  * reviewer approves — giving the expiry date when the type has one — or
- * rejects with a reason the borrower is sent.
+ * rejects with a reason the borrower is sent. Opened from an application or a
+ * borrower, the back arrow returns there.
  */
 export function DocumentDetailPage({ id }: Readonly<{ id: string }>) {
   const t = useTranslations('lending.documents');
   const tf = useTranslations('lending.fields');
   const locale = useLocale();
   const { can } = usePermissions();
+  const origin = documentOrigin(useSearchParams().get('from'));
   const detail = useBorrowerDocument(id);
   const decide = useDecideBorrowerDocument();
 
@@ -54,8 +58,8 @@ export function DocumentDetailPage({ id }: Readonly<{ id: string }>) {
         title={
           <span className="flex flex-wrap items-center gap-2">
             <Link
-              href="/admin/documents"
-              aria-label={t('back')}
+              href={origin?.href ?? '/admin/documents'}
+              aria-label={t(origin?.label ?? 'back')}
               className="text-muted-foreground hover:text-foreground"
             >
               <ArrowLeft className="size-4" aria-hidden />
@@ -208,7 +212,7 @@ export function DocumentDetailPage({ id }: Readonly<{ id: string }>) {
                     <span className="font-semibold">v{h.version}</span>
                   ) : (
                     <Link
-                      href={`/admin/documents/${h.id}`}
+                      href={documentHref(h.id, origin?.href)}
                       className="text-primary-text hover:underline"
                     >
                       v{h.version}

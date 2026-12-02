@@ -459,6 +459,8 @@
       "empty": "የሚዛመድ ሰነድ የለም።",
       "emptyPending": "ግምገማ የሚጠብቅ ነገር የለም።",
       "back": "ወደ ሰነዶች ተመለስ",
+      "backToApplication": "ወደ ማመልከቻው ተመለስ",
+      "backToBorrower": "ወደ ተበዳሪው ተመለስ",
       "document": "ሰነድ",
       "owner": "የሚገመግመው",
       "bank": "ባንክ",

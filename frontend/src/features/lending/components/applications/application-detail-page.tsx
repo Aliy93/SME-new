@@ -17,6 +17,7 @@ import {
 } from '../../hooks/use-origination';
 import { displayPhone } from '../../lib/format';
 import { lp } from '../../permissions';
+import { documentHref } from '../documents/document-link';
 import { ActionDialog } from '../shared/action-dialog';
 import { DownloadButton } from '../shared/download-button';
 import { LendingStatus } from '../shared/lending-status';
@@ -225,7 +226,7 @@ export function ApplicationDetailPage({ id }: Readonly<{ id: string }>) {
                           <>
                             {' · '}
                             <Link
-                              href={`/admin/documents/${versionId}`}
+                              href={documentHref(versionId, `/admin/applications/${id}`)}
                               className="text-primary-text hover:underline"
                             >
                               {t('openDocument')}

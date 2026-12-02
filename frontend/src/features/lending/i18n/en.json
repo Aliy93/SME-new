@@ -459,6 +459,8 @@
       "empty": "No documents match.",
       "emptyPending": "Nothing waiting for review.",
       "back": "Back to documents",
+      "backToApplication": "Back to the application",
+      "backToBorrower": "Back to the borrower",
       "document": "Document",
       "owner": "Reviewed by",
       "bank": "Bank",
