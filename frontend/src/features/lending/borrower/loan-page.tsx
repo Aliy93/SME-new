@@ -28,6 +28,7 @@ import {
   useBorrowerDate,
   useBorrowerDateTime,
   useBorrowerTime,
+  useInstallmentsText,
 } from './borrower-format';
 import { installmentsCovered, keypadInput, repaidSoFar, typedAmount } from './borrower-logic';
 import { BorrowerStatus } from './borrower-status';
@@ -501,6 +502,7 @@ function RepaySheet({
 }>) {
   const t = useTranslations('lending.app.repay');
   const tl = useTranslations('lending.app.loans');
+  const installmentsText = useInstallmentsText();
   const money = useMoney();
   const total = loan.outstanding.total;
   const next = loan.nextInstallment;
@@ -627,9 +629,7 @@ function RepaySheet({
         </p>
         {covered ? (
           <p className="mt-1 text-[13px] font-semibold text-stone-800">
-            {covered.from === covered.to
-              ? t('forInstallment', { number: covered.from, count: covered.of })
-              : t('forInstallments', { from: covered.from, to: covered.to, count: covered.of })}
+            {installmentsText(covered, { lead: true })}
           </p>
         ) : null}
       </div>

@@ -25,8 +25,15 @@ import type { ApiSchemas } from '@/shared/api';
 import { cn } from '@/shared/lib/cn';
 import { ProviderIcon } from '../components/shared/provider-icon';
 import { useMoney } from '../hooks/use-money';
-import { daysBetween, lastFour, useBorrowerDate, usePriceText, useReason } from './borrower-format';
-import { DUE_SOON_DAYS, mostUrgentLoan } from './borrower-logic';
+import {
+  daysBetween,
+  lastFour,
+  useBorrowerDate,
+  useInstallmentsText,
+  usePriceText,
+  useReason,
+} from './borrower-format';
+import { DUE_SOON_DAYS, mostUrgentLoan, nextPaymentInstallments } from './borrower-logic';
 import { MiniHeader, MiniMain } from './mini/mini-shell';
 import {
   brandColor,
@@ -261,10 +268,13 @@ function NextPayment({ loan, color }: Readonly<{ loan: HomeLoan; color?: string 
   const t = useTranslations('lending.app.home');
   const money = useMoney();
   const date = useBorrowerDate();
+  const installmentsText = useInstallmentsText();
   const next = loan.nextInstallment;
   const overdue = loan.daysPastDue > 0;
   const amount = overdue ? loan.amountDueNow : (next?.amount ?? 0);
   const days = next ? daysBetween(loan.asOf, next.dueDate) : 0;
+  // Which installments the amount is for, as the Repay sheet and the payment screen say it.
+  const covered = nextPaymentInstallments(loan);
   // Worked out by the server: everything due by then (overdue principal included), with the charges so far.
   const today = next?.payToday ?? amount;
   if (amount <= 0) return null;
@@ -285,6 +295,9 @@ function NextPayment({ loan, color }: Readonly<{ loan: HomeLoan; color?: string 
             className="mt-1 block text-[28px] leading-tight font-extrabold text-stone-900"
           />
           <p className="mt-0.5 text-[13px] text-stone-600">
+            {covered ? (
+              <span className="font-semibold text-stone-800">{installmentsText(covered)} · </span>
+            ) : null}
             {!overdue && next
               ? t('payBy', { date: date(next.dueDate), product: loan.productName })
               : loan.productName}

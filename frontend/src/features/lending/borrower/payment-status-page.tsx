@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { cn } from '@/shared/lib/cn';
 import { useMoney } from '../hooks/use-money';
+import { useInstallmentsText } from './borrower-format';
 import { btn, card, Row, SuccessMark } from './mini/ui';
 import type { PendingPayment } from './payment-watch';
 
@@ -45,6 +46,7 @@ export function PaymentStatusPage({
 }>) {
   const t = useTranslations('lending.app.repay');
   const money = useMoney();
+  const installmentsText = useInstallmentsText();
   const settled = status !== 'waiting';
   const { installments } = payment;
 
@@ -135,17 +137,7 @@ export function PaymentStatusPage({
                 {installments ? (
                   <Row
                     label={t('for')}
-                    value={
-                      <span className="font-semibold">
-                        {installments.from === installments.to
-                          ? t('installment', { number: installments.from, count: installments.of })
-                          : t('installments', {
-                              from: installments.from,
-                              to: installments.to,
-                              count: installments.of,
-                            })}
-                      </span>
-                    }
+                    value={<span className="font-semibold">{installmentsText(installments)}</span>}
                   />
                 ) : null}
                 <Row

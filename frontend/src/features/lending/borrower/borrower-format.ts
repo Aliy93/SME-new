@@ -66,6 +66,24 @@ export function useBorrowerDate(): (value: string | null | undefined) => string 
   );
 }
 
+/**
+ * Which installments a payment is for: "Installment 2 of 3", "Installments
+ * 1–2 of 3" — or, with `lead`, "For installment 2 of 3" as a line on its own.
+ */
+export function useInstallmentsText(): (
+  covered: { from: number; to: number; of: number },
+  options?: { lead?: boolean },
+) => string {
+  const t = useTranslations('lending.app.repay');
+  return useCallback(
+    ({ from, to, of }, { lead = false } = {}) =>
+      from === to
+        ? t(lead ? 'forInstallment' : 'installment', { number: from, count: of })
+        : t(lead ? 'forInstallments' : 'installments', { from, to, count: of }),
+    [t],
+  );
+}
+
 /** A moment (a payment's arrival): the borrower date and the time of day. */
 export function useBorrowerDateTime(): (value: string | null | undefined) => string {
   const locale = useLocale();

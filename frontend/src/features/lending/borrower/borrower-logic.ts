@@ -102,11 +102,10 @@ export interface InstallmentsCovered {
  * Which installments a payment of `amount` (minor units) goes to, in the
  * order the loan engine applies it: penalties, fees, interest and tax first,
  * then the loan itself, oldest installment first. The first one is always the
- * oldest still open; the last, where the loan part runs out. Null for a loan
- * in one payment, where the number would say nothing.
+ * oldest still open; the last, where the loan part runs out. A loan in one
+ * payment is "installment 1 of 1"; null only when nothing is open.
  */
 export function installmentsCovered(loan: Schedule, amount: number): InstallmentsCovered | null {
-  if (loan.installments.length < 2) return null;
   const open = [...loan.installments]
     .sort((a, b) => a.number - b.number)
     .filter((i) => i.principalDue > i.principalPaid || i.penaltyAccrued > i.penaltyPaid);
@@ -120,6 +119,28 @@ export function installmentsCovered(loan: Schedule, amount: number): Installment
     loanPart -= installment.principalDue - installment.principalPaid;
   }
   return { from: first.number, to, of: loan.installments.length };
+}
+
+/**
+ * The installments the home screen's "next payment" is for. Overdue, it is
+ * what is due now: the overdue installments, worked out as a payment of that
+ * amount today. Otherwise it is the amount that keeps the loan on track at the
+ * next due date — from the oldest open installment up to that one — whose
+ * charges run to that date, so it is read off the schedule, not worked out
+ * from today's charges.
+ */
+export function nextPaymentInstallments(
+  loan: Schedule & {
+    daysPastDue: number;
+    amountDueNow: number;
+    nextInstallment: { number: number } | null;
+  },
+): InstallmentsCovered | null {
+  if (loan.daysPastDue > 0) return installmentsCovered(loan, loan.amountDueNow);
+  const next = loan.nextInstallment;
+  if (!next) return null;
+  const firstOpen = installmentsCovered(loan, 0)?.from ?? next.number;
+  return { from: Math.min(firstOpen, next.number), to: next.number, of: loan.installments.length };
 }
 
 /** Days before a due date when the navigation starts showing "Due". */

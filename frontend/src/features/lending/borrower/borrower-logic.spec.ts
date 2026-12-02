@@ -5,6 +5,7 @@ import {
   isDueSoon,
   keypadInput,
   mostUrgentLoan,
+  nextPaymentInstallments,
   quickPicks,
   repaidSoFar,
   typedAmount,
@@ -46,8 +47,50 @@ describe('the installments a payment covers', () => {
     );
   });
 
-  it('says nothing for a loan repaid in one payment', () => {
-    expect(installmentsCovered(loan([row(1)]), 331_625)).toBeNull();
+  it('numbers a loan repaid in one payment too, and says nothing once nothing is open', () => {
+    expect(installmentsCovered(loan([row(1)]), 331_625)).toEqual({ from: 1, to: 1, of: 1 });
+    expect(installmentsCovered(loan([row(1, 300_000)]), 10_000)).toBeNull();
+  });
+});
+
+describe('the installments the next payment is for', () => {
+  const row = (number: number, principalPaid = 0) => ({
+    number,
+    principalDue: 300_000,
+    principalPaid,
+    penaltyAccrued: 0,
+    penaltyPaid: 0,
+  });
+  const loan = (
+    over: { daysPastDue?: number; amountDueNow?: number; next?: number | null } = {},
+    installments = [row(1), row(2), row(3)],
+  ) => {
+    const principal = installments.reduce((sum, i) => sum + i.principalDue - i.principalPaid, 0);
+    return {
+      outstanding: { principal, total: principal + 31_625 },
+      installments,
+      daysPastDue: over.daysPastDue ?? 0,
+      amountDueNow: over.amountDueNow ?? 0,
+      nextInstallment: over.next === null ? null : { number: over.next ?? 1 },
+    };
+  };
+
+  it('is the next installment when nothing is overdue, however far its charges run', () => {
+    expect(nextPaymentInstallments(loan({ next: 2 }, [row(1, 300_000), row(2), row(3)]))).toEqual({
+      from: 2,
+      to: 2,
+      of: 3,
+    });
+  });
+
+  it('is what is overdue when something is', () => {
+    expect(
+      nextPaymentInstallments(loan({ daysPastDue: 5, amountDueNow: 331_625, next: 2 })),
+    ).toEqual({ from: 1, to: 1, of: 3 });
+  });
+
+  it('is nothing when no installment is coming', () => {
+    expect(nextPaymentInstallments(loan({ next: null }))).toBeNull();
   });
 });
 
