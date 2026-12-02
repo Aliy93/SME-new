@@ -48,14 +48,25 @@ describe('the accrual run', () => {
 });
 
 describe('the payment callback', () => {
-  it('returns the answer for the gateway, refusing a call without authorization', async () => {
+  it('returns the answer for the gateway, booking nothing for a payment it does not know', async () => {
     for (const path of ['/api/v1/lending/payment/callback', '/api/v1/lending/payment-callback']) {
       const reply = await api.call<{ httpStatus: number; message: string }>('POST', path, {
         body: { txnRef: 'x' },
         clientIp: freshIp(),
       });
       expect(reply.status).toBe(200);
-      expect(reply.body.data).toEqual({ httpStatus: 401, message: 'Authorization header is missing.' });
+      expect(reply.body.data).toEqual({
+        httpStatus: 200,
+        message: 'Transaction reference not found or already processed.',
+      });
     }
+  });
+
+  it('asks for a reference', async () => {
+    const reply = await api.call<{ httpStatus: number; message: string }>('POST', '/api/v1/lending/payment/callback', {
+      body: { paidAmount: '100' },
+      clientIp: freshIp(),
+    });
+    expect(reply.body.data).toEqual({ httpStatus: 400, message: 'txnRef is required.' });
   });
 });

@@ -149,6 +149,21 @@ async function startPayment(amount: string, id = loanId) {
   return reply.body.data;
 }
 
+/**
+ * A wallet payment started straight at the service: the borrower's request
+ * limit (ten in five minutes) is used up by the tests that go through the API.
+ */
+async function startAtService(amountCents: number) {
+  const { borrowerId } = await prisma.client.loan.findUniqueOrThrow({ where: { id: loanId }, select: { borrowerId: true } });
+  return api.app.get(WalletPayments).start({
+    borrower: { id: borrowerId, phoneNumber: phone },
+    superAppToken: TOKEN,
+    isTest: false,
+    loanId,
+    amount: amountCents,
+  });
+}
+
 const intentOf = (transactionId: string) =>
   prisma.client.paymentIntent.findUniqueOrThrow({ where: { transactionId } });
 
@@ -160,10 +175,10 @@ async function outlive(transactionId: string) {
   });
 }
 
-/** The gateway's confirmation, signed as the gateway signs it. */
-async function confirm(transactionId: string, paidAmount: string, bankReference?: string) {
+/** The gateway's confirmation body, signed as the gateway signs it. */
+async function signedConfirmation(transactionId: string, paidAmount: string, bankReference?: string) {
   const intent = await intentOf(transactionId);
-  const body = {
+  return {
     accountNo: gateway.accountNo,
     paidAmount,
     paidByNumber: phone,
@@ -182,14 +197,21 @@ async function confirm(transactionId: string, paidAmount: string, bankReference?
       transactionTime: intent.transactionTime,
     }),
   };
+}
+
+/** Posts a callback as the BFF forwards it: the gateway's Authorization header, if any, as x-lending-authorization. */
+async function callback(body: Record<string, unknown>, authorization: string | null = `Bearer ${TOKEN}`) {
   const reply = await api.call<{ httpStatus: number; message: string }>('POST', '/api/v1/lending/payment/callback', {
     body,
     clientIp: freshIp(),
-    headers: { 'x-lending-authorization': `Bearer ${TOKEN}` },
+    headers: authorization ? { 'x-lending-authorization': authorization } : {},
   });
   expect(reply.status, JSON.stringify(reply.body)).toBe(200);
   return reply.body.data;
 }
+
+const confirm = async (transactionId: string, paidAmount: string, bankReference?: string) =>
+  callback(await signedConfirmation(transactionId, paidAmount, bankReference));
 
 async function newLoan(amount: string, product = productId): Promise<string> {
   const reply = await borrower<{ loanId: string | null; status: string }>('POST', '/applications', {
@@ -291,6 +313,64 @@ describe('a wallet payment', () => {
       channel: 'SUPERAPP',
       amount: 15_000,
     });
+  });
+
+  it('is confirmed by the gateway’s signature, whatever its Authorization header says', async () => {
+    // Without the header, with a token the super app refuses, or wrapped in JSON: gebeya-new takes all three.
+    const cases: Array<[string, string | null]> = [
+      ['120', null],
+      ['130', 'Bearer not-a-token-the-super-app-knows'],
+      ['140', `Bearer {"token":"${TOKEN}"}`],
+    ];
+    for (const [amount, authorization] of cases) {
+      const payment = await startAtService(Number(amount) * 100);
+      const answer = await callback(await signedConfirmation(payment.transactionId, `${amount}.00`), authorization);
+      expect(answer.message, String(authorization)).toBe('Payment confirmed.');
+      expect((await intentOf(payment.transactionId)).status).toBe('COMPLETED');
+    }
+  });
+
+  it('is found under whichever field carries our reference, snake_case included', async () => {
+    const payment = await startAtService(16_000);
+    const reference = ft();
+    const signed = await signedConfirmation(payment.transactionId, '160.00');
+    const { txnRef: _ours, transactionId: _bank, paidAmount, ...rest } = signed;
+    const answer = await callback({
+      ...rest,
+      txn_ref: reference,
+      transaction_id: payment.transactionId,
+      paid_amount: paidAmount,
+    });
+    expect(answer.message).toBe('Payment confirmed.');
+    expect((await posted()).find((r) => r.externalReference === reference)).toMatchObject({ amount: 16_000 });
+  });
+
+  it('without a signature that verifies is refused, recorded with what it carried, and still waits', async () => {
+    const payment = await startAtService(17_000);
+    const { Signature: _signature, ...unsigned } = await signedConfirmation(payment.transactionId, '170.00');
+    const refused = await callback({ ...unsigned, Signature: 'f'.repeat(64) });
+    expect(refused).toEqual({ httpStatus: 401, message: 'Invalid signature.' });
+    expect((await intentOf(payment.transactionId)).status).toBe('PENDING');
+
+    const entry = await prisma.client.auditLog.findFirst({
+      where: { action: 'PAYMENT_CALLBACK_REJECTED', resourceId: loanId },
+      orderBy: { occurredAt: 'desc' },
+    });
+    const recorded = JSON.parse(entry?.metadata ?? '{}') as Record<string, unknown>;
+    expect(recorded).toMatchObject({
+      txnRef: payment.transactionId,
+      strict: true,
+      signaturePresent: true,
+      reason: 'signature does not verify',
+      // What the gateway sent, to read its format off.
+      payload: { paidAmount: '170.00', txnRef: payment.transactionId, accountNo: gateway.accountNo },
+    });
+    // Never the token or the signature.
+    expect(entry?.metadata).not.toContain(TOKEN);
+    expect(entry?.metadata).not.toContain('f'.repeat(64));
+
+    // The genuine confirmation that follows is applied.
+    expect((await confirm(payment.transactionId, '170.00')).message).toBe('Payment confirmed.');
   });
 
   it('is not booked twice when staff recorded the same money by hand first', async () => {

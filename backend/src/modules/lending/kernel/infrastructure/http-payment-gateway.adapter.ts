@@ -49,6 +49,14 @@ const text = (value: unknown): string =>
     ? String(value)
     : '';
 
+/** An amount as written, and in the other common form ("1000" and "1000.00"). */
+const amountForms = (value: unknown): string[] => {
+  const written = text(value).trim();
+  if (!written) return [];
+  const n = Number(written);
+  return Number.isFinite(n) ? [written, n.toFixed(2), String(n)] : [written];
+};
+
 /**
  * The super-app payment gateway (PAYMENT_*, or the NIB_PAYMENT_* names SME
  * used). Calls go through AppCore's external client; initiation is a POST and
@@ -187,9 +195,10 @@ export class HttpPaymentGatewayAdapter implements PaymentGateway {
 
   /**
    * The callback does not echo back exactly what we signed: `transactionId`
-   * may be the bank's reference while ours arrives as `txnRef`, the time may
-   * be cut to a date, the token may be JSON-wrapped. Every arrangement tried
-   * is keyed on the merchant key, so this widens the search, not the trust.
+   * may be the bank's reference while ours arrives as `txnRef` (or snake_case,
+   * as gebeya-new reads it), the time may be cut to a date, the token may be
+   * JSON-wrapped, the amount written "1000" or "1000.00". Every arrangement
+   * tried is keyed on the merchant key, so this widens the search, not the trust.
    */
   verifyCallback(
     body: Record<string, unknown>,
@@ -218,6 +227,8 @@ export class HttpPaymentGatewayAdapter implements PaymentGateway {
       claims?.transactionId,
       body.transactionId,
       body.txnRef,
+      body.transaction_id,
+      body.txn_ref,
     )) {
       for (const transactionTime of pick(
         context.transactionTime,
@@ -226,7 +237,11 @@ export class HttpPaymentGatewayAdapter implements PaymentGateway {
       )) {
         for (const token of pick(bareToken, rawToken)) {
           // The amount never comes from the token claims: the signature attests the sum that moved.
-          for (const amount of pick(body.paidAmount, body.amount)) {
+          for (const amount of pick(
+            ...amountForms(body.paidAmount),
+            ...amountForms(body.paid_amount),
+            ...amountForms(body.amount),
+          )) {
             const digest = buildSignature({
               accountNo: text(body.accountNo) || config.accountNo,
               amount,

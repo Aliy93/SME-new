@@ -326,8 +326,13 @@ describe('payments', () => {
     });
 
   it('a confirmation without the gateway’s authorization books nothing', async () => {
+    // Unsigned and unknown: answered like any reference it cannot apply (an unsigned one
+    // for a real payment is refused: lending-payments.e2e-spec.ts).
     const reply = await callback({ transactionId: randomUUID(), status: 'SUCCESS', amount: '1000' });
-    expect(reply.body.data.httpStatus).toBe(401);
+    expect(reply.body.data).toEqual({
+      httpStatus: 200,
+      message: 'Transaction reference not found or already processed.',
+    });
   });
 
   it('a confirmation of a payment nobody started books nothing', async () => {
@@ -335,7 +340,11 @@ describe('payments', () => {
       { transactionId: randomUUID(), paidByNumber: '251911223344', paidAmount: '1000' },
       { authorization: 'Bearer made-up', 'x-lending-authorization': 'Bearer made-up' },
     );
-    expect(reply.body.data.httpStatus).toBeGreaterThanOrEqual(400);
+    // The same answer as for one already applied: nothing to probe references with.
+    expect(reply.body.data).toEqual({
+      httpStatus: 200,
+      message: 'Transaction reference not found or already processed.',
+    });
   });
 
   it('the scheduler endpoint refuses a caller without its secret', async () => {

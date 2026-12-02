@@ -64,14 +64,22 @@ export interface CallbackResult {
 
 const GATEWAY: LendingActor = { id: 'GATEWAY', name: 'Payment gateway', type: 'EXTERNAL' };
 
-function redact(body: Record<string, unknown>): string {
+/** A callback as kept: every field, its token and signature masked. */
+function masked(body: Record<string, unknown>): Record<string, unknown> {
   const copy: Record<string, unknown> = { ...body };
   for (const key of ['token', 'Signature', 'signature']) if (key in copy) copy[key] = '***';
-  return JSON.stringify(copy).slice(0, 8000);
+  return copy;
+}
+
+function redact(body: Record<string, unknown>): string {
+  return JSON.stringify(masked(body)).slice(0, 8000);
 }
 
 const textOf = (value: unknown): string =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+
+/** Where a callback may carry our reference and the bank's (gebeya-new reads all four). */
+const REFERENCE_FIELDS = ['txnRef', 'txn_ref', 'transactionId', 'transaction_id'] as const;
 
 /**
  * Wallet repayments through the super-app gateway: the borrower starts a
@@ -352,67 +360,135 @@ export class WalletPayments {
     });
   }
 
+  /** The payment a callback is about: ours may arrive in any of its reference fields. */
+  private async intentFor(references: string[]): Promise<PaymentIntentRecord | null> {
+    for (const reference of references) {
+      const intent = await this.intents.byTransactionId(reference);
+      if (intent) return intent;
+    }
+    return null;
+  }
+
   /**
-   * Applies a gateway callback. In order: a valid bearer token, a known
-   * transaction, a verified signature, a matching amount — then the intent is
+   * Whether a callback is the gateway's; null when it is, else the refusal.
+   *
+   * Its signature, keyed with the merchant key, is the one proof a borrower
+   * cannot produce: a callback it verifies is applied whatever its
+   * Authorization header says (missing, reshaped, or a token the super app no
+   * longer accepts — all of which gebeya-new lets through). The bearer token
+   * is an ordinary customer token, so it counts only when the signature is
+   * not checked (PAYMENT_CALLBACK_STRICT=false, while the signature format is
+   * confirmed on a live gateway); the super app then has to accept it, as
+   * gebeya-new asks. Every refusal and every unverified callback applied is
+   * recorded with what the callback carried (token and signature masked), so
+   * the gateway's format can be read off a real one.
+   */
+  private async authenticate(
+    intent: PaymentIntentRecord,
+    body: Record<string, unknown>,
+    authorization: string | null,
+    meta: { ipAddress?: string | null },
+  ): Promise<CallbackResult | null> {
+    // Verified against the account this payment was signed for.
+    const { config, missing } = this.gateway.configFor(intent.collectionAccountNo);
+    const check = config
+      ? this.gateway.verifyCallback(body, config, {
+          transactionId: intent.transactionId,
+          transactionTime: intent.transactionTime,
+        })
+      : null;
+    if (check?.valid) return null;
+    if (!config) this.logger.error({ missing }, 'Cannot verify a callback signature');
+
+    const strict = this.gateway.strictCallbacks;
+    const details = {
+      txnRef: intent.transactionId,
+      strict,
+      signaturePresent: Boolean(body.Signature ?? body.signature),
+      authorizationPresent: Boolean(authorization),
+      payload: masked(body),
+    };
+    if (strict) {
+      await this.rejected(
+        'PAYMENT_CALLBACK_REJECTED',
+        {
+          ...details,
+          reason: config ? 'signature does not verify' : `cannot verify the signature: ${missing.join(', ')} not set`,
+        },
+        meta.ipAddress,
+        intent.loanId,
+      );
+      return config
+        ? { httpStatus: 401, message: 'Invalid signature.' }
+        : { httpStatus: 503, message: 'Payment verification is not available.' };
+    }
+
+    const bearer = unwrapSuperAppToken(authorization?.replace(/^Bearer\s+/i, ''));
+    if (!bearer || !(await this.superApp.acceptsToken(`Bearer ${bearer}`))) {
+      await this.rejected(
+        'PAYMENT_CALLBACK_REJECTED',
+        {
+          ...details,
+          reason: bearer
+            ? 'signature does not verify, and the super app did not accept the token'
+            : 'signature does not verify, and there is no token',
+        },
+        meta.ipAddress,
+        intent.loanId,
+      );
+      return bearer
+        ? { httpStatus: 401, message: 'Authentication failed.' }
+        : { httpStatus: 401, message: 'Authorization header is missing.' };
+    }
+    await this.rejected('PAYMENT_CALLBACK_SIGNATURE_MISMATCH', details, meta.ipAddress, intent.loanId);
+    return null;
+  }
+
+  /**
+   * Applies a gateway callback. In order: a known transaction (found under any
+   * field that carries our reference, as gebeya-new looks it up), proof it is
+   * the gateway's (see `authenticate`), a matching amount — then the intent is
    * claimed in the transaction that posts the repayment, so a replayed or
-   * concurrent callback applies it exactly once.
+   * concurrent callback applies it exactly once. A callback refused for one of
+   * our payments is recorded in the audit trail with why and what it carried;
+   * one that names no payment of ours, in the log.
    */
   async callback(
     body: Record<string, unknown>,
     authorization: string | null,
     meta: { ipAddress?: string | null },
   ): Promise<CallbackResult> {
-    const bearer = unwrapSuperAppToken(authorization?.replace(/^Bearer\s+/i, ''));
-    if (!bearer) return { httpStatus: 401, message: 'Authorization header is missing.' };
-    try {
-      await this.superApp.validateToken(`Bearer ${bearer}`);
-    } catch (error) {
-      await this.rejected(
-        'PAYMENT_CALLBACK_REJECTED',
-        { reason: 'token validation failed', detail: error instanceof Error ? error.message : 'unknown' },
-        meta.ipAddress,
-      );
-      return { httpStatus: 401, message: 'Authentication failed.' };
+    const references = [
+      ...new Set(REFERENCE_FIELDS.map((field) => textOf(body[field]).trim()).filter(Boolean)),
+    ];
+    // Nothing ties these two to a payment, so they go to the log, not the audit
+    // trail anyone on the internet could fill.
+    if (!references.length) {
+      this.logger.warn({ fields: Object.keys(body), ip: meta.ipAddress }, 'Payment callback without a reference');
+      return { httpStatus: 400, message: 'txnRef is required.' };
     }
 
-    const txnRef = textOf(body.txnRef) || textOf(body.transactionId);
-    if (!txnRef) return { httpStatus: 400, message: 'txnRef is required.' };
-
-    const intent = await this.intents.byTransactionId(txnRef);
+    const intent = await this.intentFor(references);
+    if (!intent) {
+      this.logger.warn(
+        { references, fields: Object.keys(body), ip: meta.ipAddress },
+        'Payment callback for a reference no payment has',
+      );
+    }
     // The same answer for unknown and already-applied: no probing of references.
     if (!intent || !['PENDING', 'EXPIRED'].includes(intent.status) || intent.channel !== 'SUPERAPP') {
       return { httpStatus: 200, message: 'Transaction reference not found or already processed.' };
     }
+    const txnRef = intent.transactionId;
 
-    // Verified against the account this payment was signed for.
-    const { config, missing } = this.gateway.configFor(intent.collectionAccountNo);
-    const strict = this.gateway.strictCallbacks;
-    if (!config) {
-      this.logger.error({ missing }, 'Cannot verify a callback signature');
-      if (strict) return { httpStatus: 503, message: 'Payment verification is not available.' };
-    } else {
-      const check = this.gateway.verifyCallback(body, config, {
-        transactionId: intent.transactionId,
-        transactionTime: intent.transactionTime,
-      });
-      if (!check.valid) {
-        await this.rejected(
-          strict ? 'PAYMENT_CALLBACK_REJECTED' : 'PAYMENT_CALLBACK_SIGNATURE_MISMATCH',
-          { txnRef, strict, signaturePresent: Boolean(body.Signature ?? body.signature) },
-          meta.ipAddress,
-          intent.loanId,
-        );
-        if (strict) return { httpStatus: 401, message: 'Invalid signature.' };
-      }
-    }
+    const refused = await this.authenticate(intent, body, authorization, meta);
+    if (refused) return refused;
 
     // The bank's own reference, when the callback carries one besides ours.
-    const bankId = textOf(body.transactionId);
-    const gatewayReference = bankId && bankId !== txnRef ? bankId : null;
+    const gatewayReference = references.find((reference) => reference !== txnRef) ?? null;
 
     const expected = intent.amount;
-    const reported = textOf(body.paidAmount ?? body.amount).trim();
+    const reported = textOf(body.paidAmount ?? body.paid_amount ?? body.amount).trim();
     if (reported) {
       let reportedCents: Cents | null;
       try {

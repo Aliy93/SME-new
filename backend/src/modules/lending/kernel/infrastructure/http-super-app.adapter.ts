@@ -57,4 +57,16 @@ export class HttpSuperAppAdapter implements SuperApp {
     if (typeof phone !== 'string' && typeof phone !== 'number') throw new ApiError(401, NOT_VERIFIED);
     return { phone: String(phone) };
   }
+
+  async acceptsToken(authorization: string): Promise<boolean> {
+    if (!this.client || !authorization.startsWith('Bearer ') || authorization.length < 16) return false;
+    try {
+      await this.client.request({ method: 'GET', path: '', headers: { authorization } });
+      return true;
+    } catch (error) {
+      const failure = describeExternalFailure(error);
+      this.logger.warn({ status: failure.status, code: failure.code }, 'Token not accepted');
+      return false;
+    }
+  }
 }
