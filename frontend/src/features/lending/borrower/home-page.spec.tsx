@@ -113,6 +113,89 @@ describe('the borrower’s home', () => {
     expect(within(card).getByText('ETB 50,000.00')).toBeTruthy();
   });
 
+  it('says which installment the next payment is for', async () => {
+    const row = (number: number, dueDate: string, principalPaid: number, status: string) => ({
+      number,
+      dueDate,
+      principalDue: 300_000,
+      principalPaid,
+      penaltyAccrued: 0,
+      penaltyPaid: 0,
+      status,
+    });
+    const zero = 0;
+    stub(ONE, {
+      'GET /api/app/home': {
+        providers: [
+          {
+            id: 'p-1',
+            name: 'Nile Microcredit',
+            colorHex: '#1D4ED8',
+            icon: 'Landmark',
+            openLoans: 1,
+          },
+        ],
+        pending: [],
+        accounts: ONE,
+        loans: [
+          {
+            id: 'loan-1',
+            loanNumber: 'LN-000184',
+            status: 'ACTIVE',
+            productName: 'Quick Advance 90',
+            providerName: 'Nile Microcredit',
+            currency: 'ETB',
+            principal: 900_000,
+            asOf: '2025-12-13',
+            daysPastDue: 0,
+            amountDueNow: 0,
+            overduePrincipal: 0,
+            credit: 0,
+            payoutUnconfirmed: false,
+            outstanding: {
+              principal: 600_000,
+              interest: 0,
+              fee: 0,
+              penalty: 0,
+              tax: 0,
+              total: 600_000,
+            },
+            lifetime: {
+              interestAccrued: zero,
+              feeCharged: zero,
+              penaltyAccrued: zero,
+              taxAccrued: zero,
+              principalPaid: 300_000,
+              interestPaid: zero,
+              feePaid: zero,
+              penaltyPaid: zero,
+              taxPaid: zero,
+              writtenOff: zero,
+            },
+            nextInstallment: {
+              number: 2,
+              dueDate: '2026-01-07',
+              amount: 325_000,
+              payToday: 310_000,
+              principal: 300_000,
+              principalDueBy: 300_000,
+              charges: 25_000,
+            },
+            installments: [
+              row(1, '2025-12-08', 300_000, 'PAID'),
+              row(2, '2026-01-07', 0, 'UPCOMING'),
+              row(3, '2026-02-06', 0, 'UPCOMING'),
+            ],
+          },
+        ],
+      },
+    });
+    renderApp(<BorrowerHomePage />);
+    const next = await screen.findByRole('region', { name: 'Next payment · Nile Microcredit' });
+    expect(within(next).getByText(/Installment 2 of 3/)).toBeTruthy();
+    expect(next.textContent).toMatch(/Installment 2 of 3 · by .* · Quick Advance 90/);
+  });
+
   it('offers Apply on a plan the borrower qualifies for, and says why not on another', async () => {
     stub();
     renderApp(<BorrowerHomePage />);
