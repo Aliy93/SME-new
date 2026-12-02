@@ -8,6 +8,7 @@ import { FormatValuesProvider } from '@/features/settings/hooks/use-settings';
 import type { SettingValue } from '@/features/settings/types';
 import { isDueSoon } from './borrower-logic';
 import { MINI_TABS, MiniTabBar } from './mini/mini-shell';
+import { PaymentWatcher } from './payment-watch';
 import { useBranding, useHome, useMe } from './use-borrower-app';
 
 /** Until the branding arrives the money format's defaults apply. */
@@ -44,6 +45,8 @@ export function BorrowerShell({ children }: Readonly<{ children: ReactNode }>) {
         ) : null}
         <div className="flex flex-1 flex-col">{children}</div>
         {tab ? <MiniTabBar active={tab.key} alert={alert} /> : null}
+        {/* A wallet payment refreshes the figures when it lands, whichever screen is open. */}
+        <PaymentWatcher />
       </div>
     </FormatValuesProvider>
   );

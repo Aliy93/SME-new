@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApiSchemas } from '@/shared/api';
 import { mockApi, renderApp, setLocation } from '@/testing/render';
 import { BorrowerLoanPage } from './loan-page';
+import { resetPaymentWatch } from './payment-watch';
 
 vi.mock('next/navigation', async () => (await import('@/testing/render')).nextNavigationModule());
 
@@ -155,7 +156,10 @@ describe('the borrower’s loan page', () => {
 });
 
 describe('repaying from the loan page', () => {
-  afterEach(() => setLocation('/'));
+  afterEach(() => {
+    setLocation('/');
+    resetPaymentWatch();
+  });
   const amountField = () => screen.getByLabelText('Amount to pay') as HTMLInputElement;
   const press = (...keys: string[]) =>
     keys.forEach((key) => fireEvent.click(screen.getByRole('button', { name: key })));
@@ -214,4 +218,53 @@ describe('repaying from the loan page', () => {
     expect(screen.queryByLabelText('Amount to pay')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Repay this loan' })).toBeNull();
   });
+
+  it('keeps checking after the customer stops waiting, and shows the payment when it lands', async () => {
+    setLocation('/loans/loan-1', 'pay=1');
+    vi.stubGlobal('myJsChannel', { postMessage: vi.fn() });
+    const expiresAt = new Date(Date.now() + 2 * 60_000).toISOString();
+    // The gateway's callback lands between the first and the second check.
+    let checks = 0;
+    const landed = () => checks > 1;
+    const paid = {
+      id: 'rp-7',
+      receiptNo: 'RCP-7',
+      amount: 331_625,
+      valueDate: '2025-12-13',
+      receivedAt: '2025-12-13T10:00:00Z',
+      status: 'POSTED',
+      channel: 'SUPERAPP',
+      principal: 300_000,
+      interest: 17_500,
+      fee: 2_500,
+      penalty: 7_500,
+      tax: 4_125,
+      excess: 0,
+    };
+    mockApi({
+      'GET /api/app/loans/loan-1': () =>
+        landed() ? { ...detail(), repayments: [paid] } : detail(),
+      'POST /api/app/loans/loan-1/repay': {
+        status: 'PENDING',
+        transactionId: 'tx-7',
+        paymentToken: 'token-7',
+        expiresAt,
+        receiptNo: null,
+      },
+      'GET /api/app/payments/tx-7': () => {
+        checks += 1;
+        return landed()
+          ? { status: 'COMPLETED', loanId: 'loan-1', receiptNo: 'RCP-7' }
+          : { status: 'PENDING', loanId: 'loan-1', receiptNo: null };
+      },
+    });
+    renderApp(<BorrowerLoanPage id="loan-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Pay .*3,316\.25$/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop waiting' }));
+    expect(screen.getByText(/We stopped waiting/)).toBeTruthy();
+    // The PIN is entered after all: the page says so and lists the payment, without a reload.
+    expect(await screen.findByText('Payment received', undefined, { timeout: 6_000 })).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText('RCP-7')).toHaveLength(2));
+    expect(screen.queryByText(/We stopped waiting/)).toBeNull();
+  }, 15_000);
 });

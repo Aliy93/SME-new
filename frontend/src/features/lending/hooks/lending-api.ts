@@ -64,6 +64,13 @@ export interface LendingQueryOptions {
 }
 
 const base = (options?: { borrower?: boolean }) => (options?.borrower ? BORROWER_BASE : STAFF_BASE);
+/**
+ * The borrower app's screens show what the server has now, as gebeya-new's
+ * server-rendered pages do: read again on each visit and whenever the app comes
+ * back to the front (from the super app's PIN prompt, say). A query may ask for longer.
+ */
+const staleTimeOf = (options: LendingQueryOptions) =>
+  options.staleTime ?? (options.borrower ? 0 : undefined);
 const keyOf = (path: string, query: LendingQuery | undefined, options?: { borrower?: boolean }) =>
   options?.borrower
     ? ([...lendingKeys.borrowerApp, path, cleanQuery(query)] as const)
@@ -86,7 +93,7 @@ export function useLendingData<K extends Operation>(
         })
       ).data,
     enabled: options.enabled,
-    staleTime: options.staleTime,
+    staleTime: staleTimeOf(options),
     refetchInterval: intervalOf(options.refetchInterval),
     meta: options.background ? { backgroundErrorToast: false } : undefined,
   });
@@ -117,7 +124,7 @@ export function useLendingPage<K extends Operation>(
       ),
     placeholderData: keepPreviousData,
     enabled: options.enabled,
-    staleTime: options.staleTime,
+    staleTime: staleTimeOf(options),
     refetchInterval: options.refetchInterval,
   });
 }

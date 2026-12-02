@@ -47,6 +47,7 @@ import {
   SuccessMark,
   ToneIcon,
 } from './mini/ui';
+import { paymentSettled, watchPayment } from './payment-watch';
 import { requestWalletApproval } from './superapp-bridge';
 import { useBorrowerLoan, useKnownLenders, usePaymentStatus, useRepay } from './use-borrower-app';
 
@@ -465,11 +466,16 @@ function useWalletRepayment(loan: Loan, pending: PendingPayment | null, updatedA
   const [handoffFailed, setHandoffFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const status = usePaymentStatus(
-    stopped ? null : (waiting?.transactionId ?? null),
-    waiting?.until,
-  );
+  // Checked until its window closes, also after the customer stops waiting: a
+  // PIN entered later still pays, and the page then says so.
+  const status = usePaymentStatus(waiting?.transactionId ?? null, waiting?.until);
   const state = status.data?.status;
+
+  // The app's frame watches it too, so the figures refresh when it lands even
+  // if the customer has left this page by then.
+  useEffect(() => {
+    if (waiting) watchPayment(waiting.transactionId, waiting.until);
+  }, [waiting]);
 
   // On every fresh read of the loan, a payment still open on it is waited on
   // instead of being shown as an error: say, after a second Pay was refused
@@ -499,7 +505,8 @@ function useWalletRepayment(loan: Loan, pending: PendingPayment | null, updatedA
       at: Date.now(),
     });
     setWaiting(null);
-    void qc.invalidateQueries({ queryKey: lendingKeys.borrowerApp });
+    setStopped(false);
+    paymentSettled(qc, waiting.transactionId);
   }, [state, waiting, status.data?.receiptNo, qc]);
 
   const handOff = (token: string) => setHandoffFailed(!requestWalletApproval(token).delivered);
@@ -525,7 +532,7 @@ function useWalletRepayment(loan: Loan, pending: PendingPayment | null, updatedA
       const paid = Math.round(parseAmount(amountText) * 100);
       if (started.status === 'COMPLETED') {
         setCompleted({ amount: paid, receiptNo: started.receiptNo, at: Date.now() });
-        void qc.invalidateQueries({ queryKey: lendingKeys.borrowerApp });
+        paymentSettled(qc, started.transactionId);
         return;
       }
       const startedAt = Date.now();
