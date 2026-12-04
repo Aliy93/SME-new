@@ -1799,7 +1799,6 @@
           "MANUAL": "At the branch",
           "TEST": "Test"
         },
-        "lessCredit": "less {credit} you overpaid before",
         "scheduleOverdue": "{amount} loan, plus charges",
         "dueToday": "Due today",
         "dueOn": "Due {date}",

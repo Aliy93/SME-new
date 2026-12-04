@@ -219,7 +219,6 @@ function LoanView({ detail }: Readonly<{ detail: Detail }>) {
                   principal: money(next.principalDueBy),
                   charges: money(next.charges),
                 })}
-                {loan.credit > 0 ? ` ${t('lessCredit', { credit: money(loan.credit) })}` : null}
               </p>
               {next.payToday > 0 && next.payToday < next.amount ? (
                 <p className="text-[13px] font-medium text-emerald-700">

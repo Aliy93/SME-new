@@ -485,6 +485,16 @@ export class LoanBook {
       await this.locks.acquire(lockNames.loan(header.loanId));
       const repayment = await this.findRepayment(repaymentId);
       if (repayment.status !== 'POSTED') throw new ApiError(409, 'This repayment has already been reversed.');
+      // The days before today are charged on what was owed then, payment
+      // included, whether or not the nightly run has reached them yet; the
+      // loan owes the money again from today. (Charged after the reversal, they
+      // would fall on the restored balance — and the loan's history, worked
+      // out again for a payment dated back, would no longer lead to it.)
+      const day = today();
+      const current = await this.find(repayment.loanId);
+      if (current.status === 'ACTIVE' && current.accruedThrough !== null && current.accruedThrough < day) {
+        await this.accrue(current.id, day, actor);
+      }
       const loan = await this.find(repayment.loanId);
       const before = stateOf(loan);
       let after: LoanState;

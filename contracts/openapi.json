@@ -37638,7 +37638,7 @@
             "description": "Internal error"
           }
         },
-        "summary": "Start a wallet repayment (credit on the loan is applied first)",
+        "summary": "Start a wallet repayment, up to what the loan owes today",
         "tags": [
           "Lending — Borrower app"
         ]

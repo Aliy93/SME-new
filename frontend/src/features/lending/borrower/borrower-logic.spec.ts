@@ -89,6 +89,14 @@ describe('the installments the next payment is for', () => {
     ).toEqual({ from: 1, to: 1, of: 3 });
   });
 
+  // Installment 1 overdue on the day installment 2 falls due: what is due now
+  // (worked out by the server) carries both, and the card says so.
+  it('takes in an installment falling due today when one is overdue', () => {
+    expect(
+      nextPaymentInstallments(loan({ daysPastDue: 30, amountDueNow: 631_625, next: 2 })),
+    ).toEqual({ from: 1, to: 2, of: 3 });
+  });
+
   it('is nothing when no installment is coming', () => {
     expect(nextPaymentInstallments(loan({ next: null }))).toBeNull();
   });

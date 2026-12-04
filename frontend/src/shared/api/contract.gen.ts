@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Hash of the contract this file was generated from. */
-export const CONTRACT_HASH = '85104444545453e6';
+export const CONTRACT_HASH = 'e826eb46dd6c017e';
 
 export interface ApprovalPolicyEntry {
   action: string;
@@ -3998,7 +3998,7 @@ export interface ApiOperations {
     paginated: false;
   };
   "POST /lending/app/loans/{id}/repay": {
-    /** Start a wallet repayment (credit on the loan is applied first) */
+    /** Start a wallet repayment, up to what the loan owes today */
     params: { id: string };
     query: never;
     body: {

@@ -1799,7 +1799,6 @@
           "MANUAL": "በቅርንጫፍ",
           "TEST": "ሙከራ"
         },
-        "lessCredit": "ቀደም ብለው ትርፍ የከፈሉት {credit} ተቀንሶ",
         "scheduleOverdue": "{amount} ብድር፣ ከወለድና ቅጣት ጋር",
         "dueToday": "ዛሬ የሚከፈል",
         "dueOn": "የሚከፈልበት {date}",

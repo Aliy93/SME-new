@@ -115,10 +115,14 @@ describe('the borrower’s loan page', () => {
     expect(count(/6,891\.25/g)).toBe(1);
   });
 
-  it('takes credit held on the loan off the amount, and says so', async () => {
+  // An overpayment is held for refund: no payment draws on it, so the amount
+  // to pay is not said to be less by it.
+  it('shows credit held on the loan as kept, apart from the amount to pay', async () => {
     mockApi({ 'GET /api/app/loans/loan-1': detail({ credit: 5_000 }) });
     renderApp(<BorrowerLoanPage id="loan-1" />);
-    expect(await screen.findByText(/less .*50\.00 you overpaid before/)).toBeTruthy();
+    expect(await screen.findByText(/50\.00 overpaid — kept for you/)).toBeTruthy();
+    expect(screen.queryByText(/you overpaid before/)).toBeNull();
+    expect(screen.getByText(/6,316\.25 if you pay today/)).toBeTruthy();
   });
 
   it('says the bank is still checking a payout it did not confirm, and that nothing is owed if it did not arrive', async () => {

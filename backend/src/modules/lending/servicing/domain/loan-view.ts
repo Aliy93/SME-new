@@ -51,14 +51,19 @@ export interface LoanView {
   };
   daysPastDue: number;
   overduePrincipal: Cents;
-  /** What must be paid today to clear all arrears (overdue principal plus every charge owed). */
+  /**
+   * When the loan is overdue, what must be paid today for nothing to be late
+   * tomorrow: the principal of every installment due by today (the overdue
+   * ones, and one falling due today) plus every charge owed. Zero when
+   * nothing is overdue (then `nextInstallment` says what is due and when).
+   */
   amountDueNow: Cents;
   /**
    * The next installment and what keeps the loan on track by its due date.
    * Payments clear charges before principal, so every figure counts them:
    *
    * - `amount`: everything to pay by the due date — `principalDueBy` plus
-   *   every charge accrued to that day (`charges`), less credit held.
+   *   every charge accrued to that day (`charges`).
    * - `payToday`: the same, paid today — less interest has built up.
    * - `principalDueBy`: unpaid principal of every installment due by then
    *   (any overdue ones and this one).
@@ -83,9 +88,13 @@ export interface LoanView {
 /**
  * What must be paid by `targetDay` for no installment due by then to be
  * left short: the unpaid principal of every installment due on or before it,
- * plus all charges accrued to that day, less credit held on the loan. `today`
- * is the same paid on `asOfDay` instead, with the charges accrued so far.
- * Null when the loan is not active.
+ * plus all charges accrued to that day. `today` is the same paid on
+ * `asOfDay` instead, with the charges accrued so far. Null when the loan is
+ * not active.
+ *
+ * Credit held on the loan is not taken off: it is an overpayment held for
+ * refund, and no payment draws on it, so an amount that counted on it would
+ * leave the installment short by that much.
  */
 export function amountDueBy(
   loan: LoanRecord,
@@ -102,8 +111,8 @@ export function amountDueBy(
   const chargesOf = (s: LoanState) => s.interest + s.fee + s.penalty + s.tax;
   const charges = chargesOf(at);
   return {
-    total: Math.max(0, principal + charges - at.credit),
-    today: Math.max(0, principal + chargesOf(now) - now.credit),
+    total: principal + charges,
+    today: principal + chargesOf(now),
     principal,
     charges,
   };
@@ -147,6 +156,11 @@ export function buildLoanView(
   });
   const arrears = state ? delinquency(state, asOfDay) : { daysPastDue: 0, overduePrincipal: 0 };
   const charges = state ? state.interest + state.fee + state.penalty + state.tax : 0;
+  // Overdue on the day another installment falls due: that one is due now too,
+  // or it is late (and charged) tomorrow although the borrower paid what was asked.
+  const principalDueByToday = (state?.installments ?? [])
+    .filter((i) => i.dueDay <= asOfDay)
+    .reduce((sum, i) => sum + Math.max(0, i.principalDue - i.principalPaid), 0);
   const next =
     state?.status === 'ACTIVE'
       ? state.installments.find((i) => i.principalPaid < i.principalDue && i.dueDay >= asOfDay)
@@ -188,7 +202,7 @@ export function buildLoanView(
     },
     daysPastDue: arrears.daysPastDue,
     overduePrincipal: arrears.overduePrincipal,
-    amountDueNow: arrears.overduePrincipal + (arrears.overduePrincipal > 0 ? charges : 0),
+    amountDueNow: arrears.overduePrincipal > 0 ? principalDueByToday + charges : 0,
     nextInstallment:
       next && dueByNext
         ? {

@@ -436,6 +436,13 @@ export function applyPayment(
  * Undoes a payment's allocation. Accruals already charged since are not
  * recomputed: a reversal restores what is owed from today on, it does not
  * rewrite history the ledger has already recorded.
+ *
+ * The principal still paid after it stays on the oldest installments, as
+ * every payment puts it. Taking it back from the installments this payment
+ * happened to reach would, when a later payment exists, leave an older
+ * installment unpaid (overdue, and charged penalties) while a later one shows
+ * paid — although the money still paid covers the older one first. Penalty
+ * goes back to the installment it was charged on.
  */
 export function reversePayment(input: LoanState, allocation: PaymentAllocation): LoanState {
   if (input.status === 'WRITTEN_OFF') {
@@ -449,15 +456,24 @@ export function reversePayment(input: LoanState, allocation: PaymentAllocation):
 
   const state = cloneState(input);
   const byNumber = new Map(state.installments.map((i) => [i.number, i]));
+  const ordered = [...state.installments].sort((a, b) => a.number - b.number);
 
   for (const line of allocation.installments) {
     const installment = byNumber.get(line.number);
     if (!installment) throw new EngineError(`Installment ${line.number} does not exist.`);
-    if (installment.principalPaid < line.principal || installment.penaltyPaid < line.penalty) {
+    if (installment.penaltyPaid < line.penalty) {
       throw new EngineError('The allocation does not match the loan it is being reversed on.');
     }
-    installment.principalPaid -= line.principal;
     installment.penaltyPaid -= line.penalty;
+  }
+
+  let stillPaid = ordered.reduce((sum, i) => sum + i.principalPaid, 0) - allocation.principal;
+  if (stillPaid < 0) {
+    throw new EngineError('The allocation does not match the loan it is being reversed on.');
+  }
+  for (const installment of ordered) {
+    installment.principalPaid = Math.min(installment.principalDue, stillPaid);
+    stillPaid -= installment.principalPaid;
   }
 
   state.penalty += allocation.penalty;

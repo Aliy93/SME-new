@@ -377,7 +377,7 @@ export class BorrowerAppController extends BaseController {
 
   @Post('loans/:id/repay')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Start a wallet repayment (credit on the loan is applied first)' })
+  @ApiOperation({ summary: 'Start a wallet repayment, up to what the loan owes today' })
   @ApiZodBody(AmountSchema)
   @ApiEnvelope(200, 'Payment started', RepayStartedDto)
   async repay(
