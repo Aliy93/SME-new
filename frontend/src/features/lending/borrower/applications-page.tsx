@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronRight, Clock, FileText, Info, Loader2 } from 'lucide-react';
+import { ChevronRight, Clock, FileText, FileWarning, Info, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -170,6 +170,8 @@ export function BorrowerApplicationPage({ id }: Readonly<{ id: string }>) {
   const inReview = a.status === 'SUBMITTED';
   const waitingDocuments = a.status === 'AWAITING_DOCUMENTS';
   const waiting = inReview || waitingDocuments;
+  // A document turned back (or gone out of date) waits on the borrower, not on the bank.
+  const needsBorrower = waitingDocuments && a.checklist.some((item) => !item.satisfied && !item.pending);
   return (
     <>
       {header}
@@ -209,8 +211,11 @@ export function BorrowerApplicationPage({ id }: Readonly<{ id: string }>) {
         ) : null}
         {waitingDocuments ? (
           <>
-            <Notice tone="blue" icon={<Clock />}>
-              {t('waitingDocuments')}
+            <Notice
+              tone={needsBorrower ? 'amber' : 'blue'}
+              icon={needsBorrower ? <FileWarning /> : <Clock />}
+            >
+              {needsBorrower ? t('documentNeeded') : t('waitingDocuments')}
               {a.lapsesAt ? ` ${t('lapses', { date: date(a.lapsesAt) })}` : ''}
             </Notice>
             {a.checklist.length ? (
@@ -242,7 +247,9 @@ export function BorrowerApplicationPage({ id }: Readonly<{ id: string }>) {
         ) : null}
         {a.documents.length ? (
           <p className="px-1 text-[13px] text-stone-500">
-            {t('documentsUsed', { names: a.documents.map((d) => d.name).join(', ') })}
+            {t(inReview ? 'documentsSent' : 'documentsUsed', {
+              names: a.documents.map((d) => d.name).join(', '),
+            })}
           </p>
         ) : null}
       </MiniMain>

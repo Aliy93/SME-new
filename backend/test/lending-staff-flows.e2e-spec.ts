@@ -237,6 +237,17 @@ describe('an application under review', () => {
 
     const again = await admin.post(`/api/v1/lending/applications/${applicationId}/approve`, {});
     expect(again.status).toBe(409);
+
+    // Decided, it is still found under "All" and by its number, not only under its status.
+    const detail = await admin.get<{ applicationNo: string }>(`/api/v1/lending/applications/${applicationId}`);
+    const all = await admin.get<Array<{ id: string }>>('/api/v1/lending/applications?pageSize=100');
+    expect(all.body.data.some((a) => a.id === applicationId)).toBe(true);
+    const byNumber = await admin.get<Array<{ id: string }>>(
+      `/api/v1/lending/applications?q=${detail.body.data.applicationNo}`,
+    );
+    expect(byNumber.body.data.map((a) => a.id)).toEqual([applicationId]);
+    const waiting = await admin.get<Array<{ id: string }>>('/api/v1/lending/applications?status=SUBMITTED&pageSize=100');
+    expect(waiting.body.data.some((a) => a.id === applicationId)).toBe(false);
   });
 });
 

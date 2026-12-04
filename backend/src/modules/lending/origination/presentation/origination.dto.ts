@@ -101,7 +101,21 @@ export const ApplicationDetailDto = apiSchema(
       isNpl: z.boolean(),
     }),
     /** The approved documents the decision relied on. */
-    documentSnapshot: z.array(z.record(z.string(), z.unknown())),
+    /** Once decided: the document versions the decision relied on, as they were then. */
+    documentSnapshot: z.array(
+      z.object({
+        documentId: z.string(),
+        documentTypeId: z.string(),
+        name: z.string(),
+        scope: z.string(),
+        version: z.int(),
+        fileName: z.string().nullable(),
+        value: z.string().nullable(),
+        expiresOn: z.string().nullable(),
+        approvedBy: z.string().nullable(),
+        approvedAt: z.string().nullable(),
+      }),
+    ),
     /** While open: where the borrower stands on each document today. */
     checklist: z.array(ChecklistItemSchema),
     /** While open: eligibility as of now. */

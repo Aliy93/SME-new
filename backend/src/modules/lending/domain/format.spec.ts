@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { timeAgo } from './format.js';
+import { smsAccount, timeAgo } from './format.js';
+
+describe('smsAccount', () => {
+  it('keeps only the last four digits, as the app shows an account', () => {
+    expect(smsAccount('1000123456789')).toBe('****6789');
+    expect(smsAccount(' 200012345678 ')).toBe('****5678');
+  });
+
+  it('gives nothing away from a short or missing number', () => {
+    expect(smsAccount('1234')).toBe('****');
+    expect(smsAccount('')).toBe('');
+    expect(smsAccount(null)).toBe('');
+    expect(smsAccount(undefined)).toBe('');
+  });
+});
 
 describe('timeAgo', () => {
   const now = new Date('2026-09-17T12:00:00Z');

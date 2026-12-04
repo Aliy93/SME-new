@@ -52,6 +52,8 @@ export function ApplicationDetailPage({ id }: Readonly<{ id: string }>) {
   const open = a.status === 'SUBMITTED';
   const waiting = a.status === 'AWAITING_DOCUMENTS';
   const missing = a.checklist.filter((item) => !item.satisfied);
+  // Once decided, the versions the decision relied on (the checklist is only kept while open).
+  const relied = open || waiting ? [] : a.documentSnapshot;
   const canDecide = (open || waiting) && can(lp('applications', 'approve'));
   const approvable = !!now?.eligible && missing.length === 0;
   const suggested = now ? Math.min(a.requestedAmount, now.maxAmount) : a.requestedAmount;
@@ -204,6 +206,7 @@ export function ApplicationDetailPage({ id }: Readonly<{ id: string }>) {
             description={open || waiting ? t('documentsHelp') : t('documentsDecided')}
           >
             {a.checklist.length === 0 &&
+            relied.length === 0 &&
             a.legacyDocuments.length === 0 &&
             a.answers.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t('noDocuments')}</p>
@@ -237,6 +240,32 @@ export function ApplicationDetailPage({ id }: Readonly<{ id: string }>) {
                     </li>
                   );
                 })}
+                {relied.map((d) => (
+                  <li key={d.documentId} className="rounded-control border border-border p-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium">
+                        {d.name} · {t('documentVersion', { version: d.version })}
+                      </span>
+                      <LendingStatus status="APPROVED" />
+                    </div>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {d.fileName ?? d.value ?? ''}
+                      {d.expiresOn
+                        ? ` · ${t('validUntil', { date: formatDate(d.expiresOn, locale) })}`
+                        : ''}
+                      {d.approvedBy
+                        ? ` · ${t('approvedBy', { name: d.approvedBy, date: formatDate(d.approvedAt, locale) })}`
+                        : ''}
+                      {' · '}
+                      <Link
+                        href={documentHref(d.documentId, `/admin/applications/${id}`)}
+                        className="text-primary-text hover:underline"
+                      >
+                        {t('openDocument')}
+                      </Link>
+                    </p>
+                  </li>
+                ))}
                 {a.answers.map((answer) => (
                   <li key={answer.name} className="rounded-control border border-border p-2">
                     <p className="font-medium">{answer.name}</p>

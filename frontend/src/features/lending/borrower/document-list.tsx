@@ -17,9 +17,13 @@ import { useSubmitDocument } from './use-borrower-app';
 
 type Item = ApiSchemas['LendingBorrowerDocumentItem'];
 
+/**
+ * What the server stores (document-files.ts: PDF, PNG and JPEG): anything else
+ * is turned away here, before its pieces are sent, rather than after.
+ */
 const ACCEPT: Record<string, string> = {
-  FILE: 'image/png,image/jpeg,image/webp,application/pdf',
-  IMAGE: 'image/png,image/jpeg,image/webp',
+  FILE: 'image/png,image/jpeg,application/pdf',
+  IMAGE: 'image/png,image/jpeg',
   PDF: 'application/pdf',
 };
 

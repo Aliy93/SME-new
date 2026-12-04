@@ -51,7 +51,8 @@ import {
 } from './origination.dto.js';
 
 const ListQuery = z.object({
-  status: z.enum(APPLICATION_STATUSES).default('SUBMITTED'),
+  // None: every application (the console's "All"); a status narrows it, the queues among them.
+  status: z.enum(APPLICATION_STATUSES).optional(),
   q: z.string().trim().max(100).optional(),
   borrowerId: LendingId.optional(),
   page: z.coerce.number().int().min(1).default(1),
@@ -169,7 +170,18 @@ export class ApplicationsController extends BaseController {
       lapsesAt: lapsesAt?.toISOString() ?? null,
       requiresReview: context.requiresReview,
       borrower: context.borrower,
-      documentSnapshot: parseDocumentSnapshot(a.documentSnapshot).map((e) => ({ ...e })),
+      documentSnapshot: parseDocumentSnapshot(a.documentSnapshot).map((e) => ({
+        documentId: e.documentId,
+        documentTypeId: e.documentTypeId,
+        name: e.name,
+        scope: e.scope,
+        version: e.version,
+        fileName: e.fileName ?? null,
+        value: e.value ?? null,
+        expiresOn: e.expiresOn ?? null,
+        approvedBy: e.approvedBy ?? null,
+        approvedAt: e.approvedAt ?? null,
+      })),
       checklist: checklist.map((item) => ({
         typeId: item.type.id,
         name: item.type.name,

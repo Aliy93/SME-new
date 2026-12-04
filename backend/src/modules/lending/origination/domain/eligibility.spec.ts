@@ -109,6 +109,33 @@ describe('decideEligibility', () => {
     expect(elsewhere.limits.outstandingWithProvider).toBe(0);
   });
 
+  it('keeps the limit standing while an open loan or application holds the borrower back', () => {
+    const waiting = { productId: 'prod-1', providerId: 'prov-1', requestedAmount: 1_000_000, status: 'AWAITING_DOCUMENTS', productName: 'Working capital' };
+    const applied = decideEligibility(facts({ product: product({ allowConcurrentLoans: true }), pendingApplications: [waiting] }));
+    expect(applied).toMatchObject({ eligible: false, reasonCode: 'AWAITING_DOCUMENTS', maxAmount: 0 });
+    expect(applied.limits).toMatchObject({ ceiling: 5_000_000, outstandingWithProvider: 1_000_000 });
+
+    const open = {
+      productId: 'prod-1',
+      providerId: 'prov-1',
+      status: 'ACTIVE',
+      principalAmount: 3_000_000,
+      principalOutstanding: 2_500_000,
+      productName: 'Working capital',
+      allowConcurrentLoans: true,
+    };
+    const repaying = decideEligibility(facts({ product: product({ allowConcurrentLoans: true }), openLoans: [open] }));
+    expect(repaying).toMatchObject({ eligible: false, reasonCode: 'ALREADY_OPEN', maxAmount: 0 });
+    expect(repaying.limits).toMatchObject({ ceiling: 5_000_000, outstandingWithProvider: 2_500_000 });
+
+    // A limit the borrower does not reach stays zero behind the same refusal.
+    const scored = decideEligibility(
+      facts({ product: product({ allowConcurrentLoans: true, requiresScoring: true }), openLoans: [open] }),
+    );
+    expect(scored).toMatchObject({ reasonCode: 'ALREADY_OPEN' });
+    expect(scored.limits.ceiling).toBe(0);
+  });
+
   it('counts an application waiting for documents among the open loans and applications', () => {
     const result = decideEligibility(
       facts({

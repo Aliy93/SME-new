@@ -337,6 +337,9 @@ describe('borrowing', () => {
     }
     expect(body).toContain(expected);
     expect(expected).toMatch(/ዓ\.ም\.$/);
+    // The account as the app shows it: a text can be read over a shoulder or forwarded.
+    expect(body).toContain(`****${accountNumber.slice(-4)}`);
+    expect(body).not.toContain(accountNumber);
   });
 
   it('shows the loan on the home screen and in detail', async () => {

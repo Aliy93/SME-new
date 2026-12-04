@@ -96,23 +96,50 @@ function detail(
 const count = (pattern: RegExp) => (document.body.textContent?.match(pattern) ?? []).length;
 
 describe('the borrower’s loan page', () => {
-  it('asks for the server’s amount to pay today, overdue principal included', async () => {
+  it('leads with what is overdue, as the home screen does, not the next installment', async () => {
     mockApi({ 'GET /api/app/loans/loan-1': detail() });
     renderApp(<BorrowerLoanPage id="loan-1" />);
-    expect(await screen.findByText(/6,316\.25 if you pay today/)).toBeTruthy();
-    // Once shown "3,316.25": this installment's principal and the charges, without the overdue 3,000.00.
-    expect(count(/3,316\.25 if you pay today/)).toBe(0);
-    expect(screen.getByText(/6,000\.00 loan \+ .*891\.25 interest, fees and tax/)).toBeTruthy();
+    expect(await screen.findByText('Overdue: pay now')).toBeTruthy();
+    expect(screen.getByText(/3,316\.25 due now/)).toBeTruthy();
+    // The overdue installment's principal, and every charge so far (the penalty among them).
+    expect(
+      screen.getByText(/3,000\.00 loan \+ .*316\.25 penalties, interest, fees and tax/),
+    ).toBeTruthy();
+    // The next installment's total, overdue principal in it, is not offered as the next payment.
+    expect(count(/6,891\.25/g)).toBe(0);
+    expect(screen.queryByText('Next payment')).toBeNull();
+  });
+
+  it('asks for the server’s amount to pay today while on track', async () => {
+    mockApi({
+      'GET /api/app/loans/loan-1': detail({
+        daysPastDue: 0,
+        overduePrincipal: 0,
+        amountDueNow: 0,
+        nextInstallment: {
+          number: 1,
+          dueDate: '2025-12-15',
+          amount: 335_000,
+          payToday: 331_625,
+          principal: 300_000,
+          principalDueBy: 300_000,
+          charges: 35_000,
+        },
+      }),
+    });
+    renderApp(<BorrowerLoanPage id="loan-1" />);
+    expect(await screen.findByText('Next payment')).toBeTruthy();
+    expect(screen.getByText(/3,350\.00 by/)).toBeTruthy();
+    expect(screen.getByText(/3,316\.25 if you pay today/)).toBeTruthy();
+    expect(screen.queryByText('Overdue: pay now')).toBeNull();
   });
 
   it('lists each installment’s own principal, so the schedule does not count overdue principal twice', async () => {
     mockApi({ 'GET /api/app/loans/loan-1': detail() });
     renderApp(<BorrowerLoanPage id="loan-1" />);
-    await screen.findByText(/6,316\.25 if you pay today/);
+    await screen.findByText(/3,316\.25 due now/);
     expect(screen.getByText(/3,000\.00 loan, plus charges/)).toBeTruthy();
     expect(screen.getAllByText(/3,000\.00 loan, plus interest to that date/)).toHaveLength(2);
-    // The on-track total appears once: in Next payment.
-    expect(count(/6,891\.25/g)).toBe(1);
   });
 
   // An overpayment is held for refund: no payment draws on it, so the amount
@@ -122,7 +149,7 @@ describe('the borrower’s loan page', () => {
     renderApp(<BorrowerLoanPage id="loan-1" />);
     expect(await screen.findByText(/50\.00 overpaid — kept for you/)).toBeTruthy();
     expect(screen.queryByText(/you overpaid before/)).toBeNull();
-    expect(screen.getByText(/6,316\.25 if you pay today/)).toBeTruthy();
+    expect(screen.getByText(/3,316\.25 due now/)).toBeTruthy();
   });
 
   it('says the bank is still checking a payout it did not confirm, and that nothing is owed if it did not arrive', async () => {
@@ -142,7 +169,7 @@ describe('the borrower’s loan page', () => {
   it('says nothing of the kind once the payout is confirmed', async () => {
     mockApi({ 'GET /api/app/loans/loan-1': detail() });
     renderApp(<BorrowerLoanPage id="loan-1" />);
-    await screen.findByText(/6,316\.25 if you pay today/);
+    await screen.findByText(/3,316\.25 due now/);
     expect(screen.queryByText(/checking with the bank/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Repay this loan' })).toBeTruthy();
   });

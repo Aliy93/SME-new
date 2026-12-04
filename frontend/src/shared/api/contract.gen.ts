@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Hash of the contract this file was generated from. */
-export const CONTRACT_HASH = 'e826eb46dd6c017e';
+export const CONTRACT_HASH = 'd7b8aef9381f7e04';
 
 export interface ApprovalPolicyEntry {
   action: string;
@@ -451,7 +451,18 @@ export interface LendingApplicationDetail {
   }>;
   createdAt: string;
   disbursementAccount: string;
-  documentSnapshot: Record<string, unknown>[];
+  documentSnapshot: Array<{
+    approvedAt: string | null;
+    approvedBy: string | null;
+    documentId: string;
+    documentTypeId: string;
+    expiresOn: string | null;
+    fileName: string | null;
+    name: string;
+    scope: string;
+    value: string | null;
+    version: number;
+  }>;
   eligibleAmount: number | null;
   id: string;
   lapsesAt: string | null;
@@ -1880,6 +1891,7 @@ export interface LendingMaintenanceSummary {
   } | null;
   documentReminders: number | null;
   expiredPayments: number;
+  overdueNotices: number | null;
   receiptsRemoved: number | null;
   reminders: number | null;
   skipped?: string;
@@ -2241,6 +2253,7 @@ export interface LendingQuote {
   }>;
   principal: number;
   schedule: {
+    amount: number;
     dueDate: string;
     number: number;
     principal: number;

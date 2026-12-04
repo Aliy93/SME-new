@@ -158,6 +158,56 @@ export class ServicingUseCases {
   }
 
   /**
+   * The day after an installment fell due unpaid, the borrower is told it is
+   * overdue and what clears it: everything due by today, the overdue principal
+   * and every charge so far (the first day's penalty among them, as the day's
+   * accrual has run). Once per installment: only those due yesterday. Run once
+   * per business day, after the accrual.
+   */
+  async sendOverdueNotices(day: Day): Promise<number> {
+    const [enabled, currency] = await Promise.all([
+      this.settings.notificationsEnabled(),
+      this.settings.currency(),
+    ]);
+    if (!enabled) return 0;
+    if (!(await this.notifier.isTemplateActive('INSTALLMENT_OVERDUE'))) return 0;
+    const dueDay = day - 1;
+    const overdue = await this.queries.dueOn(dueDay);
+    const loans = await this.loansById(overdue.map((d) => d.loanId));
+    const told = new Set<string>();
+    let sent = 0;
+    for (const item of overdue) {
+      if (told.has(item.loanId)) continue;
+      told.add(item.loanId);
+      const amount = this.overdueAmount(loans.get(item.loanId), day) ?? item.due;
+      if (amount <= 0) continue;
+      // Nothing is asked while the bank checks the money arrived: repayments are refused until then.
+      if (await this.book.payoutUnconfirmed(item.loanId)) continue;
+      const outcome = await this.notifier.notify({
+        phone: item.phone,
+        template: 'INSTALLMENT_OVERDUE',
+        vars: { amount: formatMoney(amount, currency), dueDate: formatDay(dueDay), loanNumber: item.loanNumber },
+        varsAm: { dueDate: formatDayEthiopic(dueDay) },
+        entity: 'Loan',
+        entityId: item.loanId,
+        providerId: item.providerId,
+      });
+      if (outcome === 'SENT') sent += 1;
+    }
+    return sent;
+  }
+
+  /** What clears the arrears today, as the app's "due now"; null when it cannot be worked out. */
+  private overdueAmount(loan: LoanRecord | undefined, day: Day): number | null {
+    if (!loan) return null;
+    try {
+      return amountDueBy(loan, day, day)?.today ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * The loans behind a batch of reminders, read in a few queries rather than
    * one per loan. A failed read leaves the map empty, so each reminder falls
    * back to the installment's principal instead of the whole batch failing.

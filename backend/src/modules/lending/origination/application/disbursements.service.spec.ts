@@ -81,6 +81,25 @@ describe('a payout’s outcome', () => {
   });
 
   it.each([
+    ['sent', { outcome: 'SUCCEEDED' as const, reference: 'FT26330ABCDE' }, 'LOAN_DISBURSED'],
+    ['being checked', { outcome: 'UNKNOWN' as const, httpStatus: 503 }, 'DISBURSEMENT_UNCONFIRMED'],
+    ['not sent', { outcome: 'FAILED' as const, sent: false, errorMessage: 'ECONNREFUSED' }, 'DISBURSEMENT_FAILED'],
+  ])('texts only the last four digits of the account when the payout is %s', async (_label, answer, template) => {
+    const { service, notifier, staffAlerts } = setup(answer);
+    await service.execute('l-1');
+    expect(notifier.notify).toHaveBeenCalledWith(
+      expect.objectContaining({ template, vars: expect.objectContaining({ account: '****6789' }) }),
+    );
+    expect(JSON.stringify(notifier.notify.mock.calls)).not.toContain(ATTEMPT.creditAccount);
+    // Staff reconciling the payout need the whole number: their e-mail keeps it.
+    if (staffAlerts.send.mock.calls.length > 0) {
+      expect(staffAlerts.send).toHaveBeenCalledWith(
+        expect.objectContaining({ vars: expect.objectContaining({ account: ATTEMPT.creditAccount }) }),
+      );
+    }
+  });
+
+  it.each([
     ['the bank refused it', { outcome: 'FAILED' as const, httpStatus: 422, errorMessage: 'Core banking refused the payout.' }],
     ['the bank gave no clear answer', { outcome: 'UNKNOWN' as const, httpStatus: 503, errorMessage: 'Core banking responded 503.' }],
   ])('books the loan until reconciliation when %s: the money may have arrived', async (_label, answer) => {

@@ -584,10 +584,13 @@ function CostSummary({
             {quote.schedule.map((s) => (
               <li key={s.number} className="flex justify-between gap-2">
                 <span>{date(s.dueDate)}</span>
-                <span className="tabular-nums">{money(s.principal, quote.currency)}</span>
+                <span className="tabular-nums">{money(s.amount, quote.currency)}</span>
               </li>
             ))}
           </ol>
+        ) : null}
+        {quote.schedule.length > 1 ? (
+          <p className="mt-2 text-xs text-stone-600">{t('summary.onSchedule')}</p>
         ) : null}
       </section>
     </div>

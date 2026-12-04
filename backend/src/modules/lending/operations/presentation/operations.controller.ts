@@ -43,6 +43,8 @@ const MaintenanceSummaryDto = apiSchema(
       .object({ processed: z.int(), posted: z.int(), failed: z.int(), nplFlagged: z.int() })
       .nullable(),
     reminders: z.int().nullable(),
+    /** Borrowers told an installment that fell due yesterday is overdue; null when not due yet. */
+    overdueNotices: z.int().nullable(),
     documentReminders: z.int().nullable(),
     receiptsRemoved: z.int().nullable(),
     branchesAsked: z.int().nullable(),

@@ -80,6 +80,7 @@ export function DocumentDetailPage({ id }: Readonly<{ id: string }>) {
                 }}
                 title={t('approve.title')}
                 description={t('approve.help')}
+                submitLabel={t('approve.action')}
                 successMessage={t('approve.done')}
                 fields={[
                   ...(type?.requiresExpiry

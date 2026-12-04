@@ -260,6 +260,8 @@
       "bank": "Bank",
       "validUntil": "valid until {date}",
       "openDocument": "open",
+      "documentVersion": "v{version}",
+      "approvedBy": "approved by {name}, {date}",
       "download": "Download",
       "noDocuments": "This product asks for no documents.",
       "documentsHelp": "Where the borrower stands now. Documents are reviewed under Documents.",
@@ -809,19 +811,20 @@
       },
       "quote": {
         "title": "What a loan would cost",
-        "help": "Worked out by the loan engine with today's taxes.",
+        "help": "Worked out by the loan engine with today's taxes, each installment paid on its due date.",
         "amount": "Amount",
         "run": "Quote",
         "principal": "Principal",
         "fee": "Service fee",
         "taxOnFee": "Tax on fee",
-        "interest": "Interest to maturity",
+        "interest": "Interest, paid as scheduled",
         "taxOnInterest": "Tax on interest",
         "total": "Total repayable",
         "disbursed": "Disbursed",
         "maturity": "Maturity",
         "schedule": "Schedule",
-        "due": "Due"
+        "due": "Due",
+        "payment": "Paid that day"
       }
     },
     "lists": {
@@ -1586,7 +1589,7 @@
         "replace": "Replace",
         "send": "Send for review",
         "sent": "Sent for review. We will let you know by SMS.",
-        "fileHint": "A photo or PDF, up to 5 MB.",
+        "fileHint": "A JPEG or PNG photo, or a PDF, up to 5 MB.",
         "expiresOn": "Valid until",
         "status": {
           "APPROVED": "Approved",
@@ -1715,6 +1718,7 @@
           "updating": "Working out the cost…",
           "enterAmount": "Enter an amount to see what it costs.",
           "dates": "Payment dates",
+          "onSchedule": "Paid on these dates. Paying earlier costs less interest.",
           "cost": "Cost of this loan",
           "afterDocuments": "Once your documents are approved",
           "afterDocumentsReview": "After your documents are approved and a loan officer’s review"
@@ -1775,6 +1779,9 @@
         "payBy": "{amount} by {date}",
         "madeOf": "{principal} loan + {charges} interest, fees and tax",
         "payToday": "{amount} if you pay today",
+        "overdueNow": "Overdue: pay now",
+        "dueNow": "{amount} due now",
+        "madeOfLate": "{principal} loan + {charges} penalties, interest, fees and tax",
         "scheduleLater": "{amount} loan, plus interest to that date",
         "details": {
           "borrowed": "Borrowed",
@@ -1874,6 +1881,7 @@
         "waiting": "A loan officer is reviewing it. We will let you know by SMS.",
         "reason": "Why it was not approved",
         "documentsUsed": "Decided on: {names}",
+        "documentsSent": "Sent with: {names}",
         "viewLoan": "View the loan",
         "cancel": "Withdraw the application",
         "cancelTitle": "Withdraw this application?",
@@ -1884,6 +1892,7 @@
         "detailTitle": "Application",
         "number": "Application number",
         "waitingDocuments": "We are checking your documents. Your application goes ahead by itself once they are approved, and we will text you.",
+        "documentNeeded": "A document below needs you: please send it again. Your application goes ahead by itself once they are all approved.",
         "lapses": "If they are not all approved by {date}, the application closes and you can apply again.",
         "documents": "Your documents",
         "closedReason": "Why it closed"

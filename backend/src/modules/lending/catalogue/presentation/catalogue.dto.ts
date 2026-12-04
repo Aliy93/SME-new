@@ -279,7 +279,9 @@ export const QuoteDto = apiSchema(
     totalRepayable: z.int(),
     disbursementDate: z.string(),
     maturityDate: z.string(),
-    schedule: z.array(z.object({ number: z.int(), dueDate: z.string(), principal: z.int() })),
+    // Each payment on its due date: the installment's principal, and the amount
+    // paid then (that principal with the fees, interest and tax accrued by then).
+    schedule: z.array(z.object({ number: z.int(), dueDate: z.string(), principal: z.int(), amount: z.int() })),
     penaltyRules: z.array(
       z.object({
         fromDay: z.int(),

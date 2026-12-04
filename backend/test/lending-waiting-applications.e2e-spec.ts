@@ -295,6 +295,17 @@ describe('an instant loan applied for while documents are checked', () => {
       `/api/v1/lending/loans/${after.body.data.loanId}`,
     );
     expect(loan.body.data.view).toMatchObject({ status: 'ACTIVE', outstanding: { principal: 500_000 } });
+
+    // Staff see the versions the decision relied on (the checklist is only kept while open).
+    const decided = await admin.get<{
+      checklist: unknown[];
+      documentSnapshot: Array<{ documentId: string; version: number; approvedBy: string | null; fileName: string | null }>;
+    }>(`/api/v1/lending/applications/${applicationId}`);
+    expect(decided.body.data.checklist).toEqual([]);
+    expect(decided.body.data.documentSnapshot.map((d) => d.documentId).sort()).toEqual([...documentIds].sort());
+    for (const d of decided.body.data.documentSnapshot) {
+      expect(d).toMatchObject({ version: 1, approvedBy: expect.any(String) });
+    }
   });
 });
 

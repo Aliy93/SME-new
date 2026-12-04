@@ -24,6 +24,8 @@ export interface MaintenanceSummary {
   waitingApplications: { movedOn: number; lapsed: number } | null;
   accrual: { processed: number; posted: number; failed: number; nplFlagged: number } | null;
   reminders: number | null;
+  /** Borrowers told an installment that fell due yesterday is overdue. */
+  overdueNotices: number | null;
   documentReminders: number | null;
   /** Receipts removed because the request they belonged to was never approved. */
   receiptsRemoved: number | null;
@@ -45,7 +47,8 @@ const BRANCHES_PER_DAY = 500;
  *  - applications waiting for documents move on once those are approved, or lapse;
  *  - queued disbursements are sent, and interrupted ones flagged for review;
  *  - every active loan is accrued to today (a no-op after the first run of the day);
- *  - due-date and document-expiry reminders go out once per business day, from the configured hour;
+ *  - due-date and document-expiry reminders, and overdue notices the day after an
+ *    installment falls due unpaid, go out once per business day, from the configured hour;
  *  - receipts of repayment requests that were never approved are removed, once per business day;
  *  - core banking is asked for the branch of borrowers who have none, once per business day;
  *  - approved SMS campaigns go on sending, within their daily limit and hours.
@@ -82,6 +85,7 @@ export class LendingMaintenance {
       waitingApplications: null,
       accrual: null,
       reminders: null,
+      overdueNotices: null,
       documentReminders: null,
       receiptsRemoved: null,
       branchesAsked: null,
@@ -113,6 +117,10 @@ export class LendingMaintenance {
       if (businessHour() >= reminderHour && (await this.claims.claim('reminders', day))) {
         summary.reminders = await this.servicing.sendDueReminders(day);
       }
+      // After the accrual above, so the amount includes the first day's penalty.
+      if (businessHour() >= reminderHour && (await this.claims.claim('overdueNotices', day))) {
+        summary.overdueNotices = await this.servicing.sendOverdueNotices(day);
+      }
       if (businessHour() >= reminderHour && (await this.claims.claim('documentReminders', day))) {
         summary.documentReminders = await this.documents.sendExpiryReminders(day);
       }
@@ -134,6 +142,7 @@ export class LendingMaintenance {
         (summary.disbursements?.bookedUnconfirmed ?? 0) > 0 ||
         (summary.accrual?.processed ?? 0) > 0 ||
         (summary.reminders ?? 0) > 0 ||
+        (summary.overdueNotices ?? 0) > 0 ||
         (summary.documentReminders ?? 0) > 0 ||
         (summary.receiptsRemoved ?? 0) > 0 ||
         (summary.branchesAsked ?? 0) > 0 ||

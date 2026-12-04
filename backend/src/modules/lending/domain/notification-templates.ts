@@ -143,6 +143,17 @@ export const TEMPLATE_DEFINITIONS = [
       '{platform}: ለብድር ቁጥር {loanNumber} {amount} እስከ {dueDate} መከፈል አለበት። ቅጣት እንዳይጣልብዎ እባክዎ በወቅቱ ይክፈሉ።',
   },
   {
+    code: 'INSTALLMENT_OVERDUE',
+    name: 'Installment overdue',
+    trigger:
+      'Once, the day after an installment falls due unpaid, from the reminder hour (Settings → Notifications). {amount} is everything due that day: the overdue principal and the charges so far.',
+    placeholders: ['amount', 'dueDate', 'loanNumber'],
+    bodyEn:
+      '{platform}: your payment for loan {loanNumber} was due on {dueDate} and is overdue. Please pay {amount} in the app as soon as you can to avoid further charges.',
+    bodyAm:
+      '{platform}: ለብድር ቁጥር {loanNumber} እስከ {dueDate} መከፈል የነበረበት ክፍያ ዘግይቷል። ተጨማሪ ቅጣት እንዳይጣልብዎ እባክዎ {amount} በመተግበሪያው በተቻለ ፍጥነት ይክፈሉ።',
+  },
+  {
     code: 'REPAYMENT_RECEIVED',
     name: 'Repayment received',
     trigger: 'A repayment is posted and the loan still has a balance.',
@@ -184,7 +195,8 @@ export const SAMPLE_VALUES: Record<string, string> = {
   receiptNo: 'RC-0004567',
   amount: 'ETB 5,000.00',
   balance: 'ETB 3,250.00',
-  account: '1000234567890',
+  // As messages carry it: the last four digits (format.ts smsAccount).
+  account: '****7890',
   dueDate: '15 Oct 2026',
   reason: 'Monthly turnover is below the product minimum.',
   document: 'Trade licence',

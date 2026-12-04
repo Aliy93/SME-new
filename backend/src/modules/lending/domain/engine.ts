@@ -530,6 +530,11 @@ export function repaymentBehavior(state: LoanState, payoffDay: Day): RepaymentBe
   return payoffDay < state.maturityDay ? 'EARLY' : 'ON_TIME';
 }
 
+export interface QuoteLine extends ScheduleLine {
+  /** The payment on that date: the installment's principal and every charge accrued by then. */
+  amountDue: Cents;
+}
+
 export interface LoanQuote {
   principal: Cents;
   fee: Cents;
@@ -538,26 +543,46 @@ export interface LoanQuote {
   taxOnInterest: Cents;
   totalRepayable: Cents;
   maturityDay: Day;
-  schedule: ScheduleLine[];
+  schedule: QuoteLine[];
 }
 
-/** What a loan costs if repaid exactly at maturity — the calculator's answer. */
+/**
+ * What a loan costs repaid as scheduled — the calculator's answer: each
+ * installment paid on its due date with the charges accrued by then, exactly
+ * as the loan asks for it. Interest runs on the principal still owed, so a loan
+ * in several installments costs less than the same principal held to maturity;
+ * a loan in one installment is repaid at maturity.
+ */
 export function quoteLoan(terms: CompiledTerms, disbursementDay: Day): LoanQuote {
-  const { state, charges } = openLoan(terms, disbursementDay);
-  const accrued = accrue(state, terms, state.maturityDay);
+  const opened = openLoan(terms, disbursementDay);
+  let state = opened.state;
+  let interest = 0;
+  let taxOnInterest = 0;
+  const schedule: QuoteLine[] = [];
+  for (const installment of opened.state.installments) {
+    const accrued = accrue(state, terms, installment.dueDay);
+    interest += accrued.interest;
+    taxOnInterest += accrued.taxOnInterest;
+    state = accrued.state;
+    // Paid on the due date nothing is late, so no penalty is in the charges.
+    const amountDue =
+      installment.principalDue + state.fee + state.interest + state.penalty + state.tax;
+    schedule.push({
+      number: installment.number,
+      dueDay: installment.dueDay,
+      principalDue: installment.principalDue,
+      amountDue,
+    });
+    if (amountDue > 0) state = applyPayment(state, amountDue).state;
+  }
   return {
     principal: terms.principal,
-    fee: charges.fee,
-    taxOnFee: charges.taxOnFee,
-    interest: accrued.interest,
-    taxOnInterest: accrued.taxOnInterest,
-    totalRepayable:
-      terms.principal + charges.fee + charges.taxOnFee + accrued.interest + accrued.taxOnInterest,
-    maturityDay: state.maturityDay,
-    schedule: state.installments.map((i) => ({
-      number: i.number,
-      dueDay: i.dueDay,
-      principalDue: i.principalDue,
-    })),
+    fee: opened.charges.fee,
+    taxOnFee: opened.charges.taxOnFee,
+    interest,
+    taxOnInterest,
+    totalRepayable: schedule.reduce((sum, line) => sum + line.amountDue, 0),
+    maturityDay: opened.state.maturityDay,
+    schedule,
   };
 }

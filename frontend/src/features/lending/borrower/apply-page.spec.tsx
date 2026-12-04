@@ -90,7 +90,7 @@ describe('applying for a loan', () => {
     taxOnInterest: 2_250,
     totalRepayable: 528_750,
     penaltyRules: [],
-    schedule: [{ number: 1, dueDate: '2026-12-26', principal: 500_000 }],
+    schedule: [{ number: 1, dueDate: '2026-12-26', principal: 500_000, amount: 528_750 }],
   };
 
   it('asks for the lender’s terms on the way, then confirms and applies', async () => {
@@ -141,6 +141,44 @@ describe('applying for a loan', () => {
       accountNumber: '1000234567890',
       acceptedTermsId: 't-1',
     });
+  });
+
+  it('shows what each installment costs on its date, not only its principal', async () => {
+    mockApi({
+      'GET /api/app/products/p1/eligibility': answer({
+        eligible: true,
+        reasonCode: 'ELIGIBLE',
+        reason: 'You are eligible.',
+        maxAmount: 20_000_000,
+      }),
+      // 30,000 in three: the fee and its tax come with the first payment, and
+      // interest runs on what is still owed.
+      'POST /api/app/products/p1/quote': {
+        ...quote,
+        principal: 3_000_000,
+        fee: 45_000,
+        taxOnFee: 6_750,
+        interest: 90_000,
+        taxOnInterest: 13_500,
+        totalRepayable: 3_155_250,
+        maturityDate: '2027-03-04',
+        schedule: [
+          { number: 1, dueDate: '2027-01-03', principal: 1_000_000, amount: 1_103_500 },
+          { number: 2, dueDate: '2027-02-02', principal: 1_000_000, amount: 1_034_500 },
+          { number: 3, dueDate: '2027-03-04', principal: 1_000_000, amount: 1_017_250 },
+        ],
+      },
+    });
+    renderApp(<ApplyPage id="p1" />);
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: '30,000' } });
+    await wait(500);
+    const dates = await screen.findByRole('list', { name: 'Payment dates' });
+    expect(within(dates).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      expect.stringContaining('ETB 11,035.00'),
+      expect.stringContaining('ETB 10,345.00'),
+      expect.stringContaining('ETB 10,172.50'),
+    ]);
+    expect(screen.getByText('Paid on these dates. Paying earlier costs less interest.')).toBeTruthy();
   });
 
   const document = (status: 'MISSING' | 'PENDING'): Eligibility['documents'][number] => ({

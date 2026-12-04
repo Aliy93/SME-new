@@ -109,6 +109,10 @@ function LoanView({ detail }: Readonly<{ detail: Detail }>) {
   const [receipt, setReceipt] = useState<Repayment | null>(null);
   // Every figure below is worked out by the server (overdue principal, charges and credit included).
   const next = loan.nextInstallment;
+  // Behind on an installment: what is due now leads, as on the home screen.
+  const overdue = loan.daysPastDue > 0 && loan.amountDueNow > 0;
+  const charges =
+    loan.outstanding.interest + loan.outstanding.fee + loan.outstanding.penalty + loan.outstanding.tax;
   const active = loan.status === 'ACTIVE';
   // Nothing is repaid while the bank checks the money arrived (the server refuses it too),
   // nor while a payment already waits for its PIN (it would be refused as well).
@@ -199,7 +203,30 @@ function LoanView({ detail }: Readonly<{ detail: Detail }>) {
           </Notice>
         ) : null}
 
-        {next ? (
+        {overdue ? (
+          <section
+            className={cn(card, 'flex items-start gap-3 p-4')}
+            aria-labelledby="next-payment"
+          >
+            <ToneIcon tone="red">
+              <CalendarClock />
+            </ToneIcon>
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <h2 id="next-payment" className="text-xs text-stone-500">
+                {t('overdueNow')}
+              </h2>
+              <p className="text-[15px] font-bold text-stone-900 tabular-nums">
+                {t('dueNow', { amount: money(loan.amountDueNow) })}
+              </p>
+              <p className="text-[13px] text-stone-600">
+                {t('madeOfLate', {
+                  principal: money(Math.max(0, loan.amountDueNow - charges)),
+                  charges: money(charges),
+                })}
+              </p>
+            </div>
+          </section>
+        ) : next ? (
           <section
             className={cn(card, 'flex items-start gap-3 p-4')}
             aria-labelledby="next-payment"

@@ -207,6 +207,70 @@ function refuse(
 }
 
 /**
+ * What holds the borrower back while other loans or applications are open,
+ * or null. These refusals say nothing about the borrower's limit, which the
+ * borrower still sees.
+ */
+function occupancyRefusal(
+  f: EligibilityFacts,
+  product: ProductFacts,
+): [EligibilityReasonCode, string, ReasonParams?] | null {
+  const maxOpen = f.settings.maxOpenLoans || 3;
+  if (f.openLoans.length + f.pendingApplications.length >= maxOpen) {
+    return [
+      'TOO_MANY_OPEN',
+      maxOpen === 1
+        ? 'You can have only one open loan or application at a time.'
+        : `You can have at most ${maxOpen} open loans and applications at a time.`,
+      { max: maxOpen },
+    ];
+  }
+  if (f.openLoans.some((l) => l.productId === product.id)) {
+    return [
+      'ALREADY_OPEN',
+      `You already have an open ${product.name} loan. Repay it before applying again.`,
+      { product: product.name },
+    ];
+  }
+  // A borrower waits for one application's documents with a lender at a time:
+  // the same papers would only be counted twice.
+  const waiting = f.pendingApplications.find(
+    (a) => a.status === 'AWAITING_DOCUMENTS' && a.providerId === product.providerId,
+  );
+  if (waiting) {
+    return [
+      'AWAITING_DOCUMENTS',
+      `Your ${waiting.productName} application is waiting for your documents to be approved.`,
+      { product: waiting.productName },
+    ];
+  }
+  if (f.pendingApplications.some((a) => a.productId === product.id)) {
+    return [
+      'APPLICATION_PENDING',
+      `Your ${product.name} application is still being reviewed.`,
+      { product: product.name },
+    ];
+  }
+  if (!product.allowConcurrentLoans && (f.openLoans.length > 0 || f.pendingApplications.length > 0)) {
+    return [
+      'NOT_ALONGSIDE',
+      `${product.name} cannot be taken alongside another loan. Repay your open loans first.`,
+      { product: product.name },
+    ];
+  }
+  const exclusive = f.openLoans.find((l) => !l.allowConcurrentLoans);
+  if (exclusive) {
+    return [
+      'EXCLUSIVE_OPEN',
+      `Your ${exclusive.productName} loan must be repaid before you take another loan.`,
+      { product: exclusive.productName },
+    ];
+  }
+
+  return null;
+}
+
+/**
  * Whether a borrower may borrow from a product, and how much.
  *
  *  - Outstanding exposure is the principal still owed (interest paid never
@@ -244,58 +308,18 @@ export function decideEligibility(f: EligibilityFacts): EligibilityResult {
   // should hear that, not advice about repaying their other loans first.
   if (product.eligibilityListId && f.onList === false) return refuse(product, ['NOT_ON_LIST', NOT_ON_LIST_MESSAGE]);
 
-  const maxOpen = f.settings.maxOpenLoans || 3;
-  if (f.openLoans.length + f.pendingApplications.length >= maxOpen) {
-    return refuse(product, [
-      'TOO_MANY_OPEN',
-      maxOpen === 1
-        ? 'You can have only one open loan or application at a time.'
-        : `You can have at most ${maxOpen} open loans and applications at a time.`,
-      { max: maxOpen },
-    ]);
+  const occupied = occupancyRefusal(f, product);
+  if (occupied) {
+    // Their limit still stands, with nothing to draw on this product until the
+    // open loan or application is settled.
+    const standing = decideLimit(f, product);
+    return refuse(product, occupied, { limits: standing.limits });
   }
-  if (f.openLoans.some((l) => l.productId === product.id)) {
-    return refuse(product, [
-      'ALREADY_OPEN',
-      `You already have an open ${product.name} loan. Repay it before applying again.`,
-      { product: product.name },
-    ]);
-  }
-  // A borrower waits for one application's documents with a lender at a time:
-  // the same papers would only be counted twice.
-  const waiting = f.pendingApplications.find(
-    (a) => a.status === 'AWAITING_DOCUMENTS' && a.providerId === product.providerId,
-  );
-  if (waiting) {
-    return refuse(product, [
-      'AWAITING_DOCUMENTS',
-      `Your ${waiting.productName} application is waiting for your documents to be approved.`,
-      { product: waiting.productName },
-    ]);
-  }
-  if (f.pendingApplications.some((a) => a.productId === product.id)) {
-    return refuse(product, [
-      'APPLICATION_PENDING',
-      `Your ${product.name} application is still being reviewed.`,
-      { product: product.name },
-    ]);
-  }
-  if (!product.allowConcurrentLoans && (f.openLoans.length > 0 || f.pendingApplications.length > 0)) {
-    return refuse(product, [
-      'NOT_ALONGSIDE',
-      `${product.name} cannot be taken alongside another loan. Repay your open loans first.`,
-      { product: product.name },
-    ]);
-  }
-  const exclusive = f.openLoans.find((l) => !l.allowConcurrentLoans);
-  if (exclusive) {
-    return refuse(product, [
-      'EXCLUSIVE_OPEN',
-      `Your ${exclusive.productName} loan must be repaid before you take another loan.`,
-      { product: exclusive.productName },
-    ]);
-  }
+  return decideLimit(f, product);
+}
 
+/** The limit, once nothing open stands in the way: profile, score, cycle, exposure. */
+function decideLimit(f: EligibilityFacts, product: ProductFacts): EligibilityResult {
   if (product.eligibilityFilter) {
     const matches = Object.entries(product.eligibilityFilter).every(([field, allowed]) => {
       const actual = textOf(f.features.values[normalizeFieldName(field)]).trim().toLowerCase();

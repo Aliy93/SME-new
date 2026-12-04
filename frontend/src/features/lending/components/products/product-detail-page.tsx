@@ -363,6 +363,12 @@ function QuoteCalculator({ product }: Readonly<{ product: Product }>) {
                 align: 'end',
                 cell: (r) => money(r.principal),
               },
+              {
+                id: 'payment',
+                header: t('quote.payment'),
+                align: 'end',
+                cell: (r) => money(r.amount),
+              },
             ]}
           />
         </div>

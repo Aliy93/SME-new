@@ -21,6 +21,17 @@ export function maskAccount(account: string | null | undefined) {
 }
 
 /**
+ * An account number as a text message carries it: the last four digits only
+ * ("****7890"), as the app shows it. A message can be read over a shoulder,
+ * forwarded or kept on a shared phone; the borrower knows their own account.
+ */
+export function smsAccount(account: string | null | undefined): string {
+  const text = String(account ?? '').trim();
+  if (!text) return '';
+  return text.length <= 4 ? '****' : `****${text.slice(-4)}`;
+}
+
+/**
  * Rejects an entry that is not written as a phone number at all, before
  * normalization gets a chance to quietly turn "0912345678abc" into a number.
  */

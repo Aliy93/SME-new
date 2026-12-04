@@ -8,7 +8,10 @@ const AFTER_HOUR = new Date('2026-11-24T07:00:00Z');
 
 function setup(options: { claimFree?: boolean; accrued?: number; expired?: number; expireStale?: () => Promise<number> } = {}) {
   const claims = { claim: vi.fn(() => Promise.resolve(options.claimFree ?? true)) };
-  const servicing = { sendDueReminders: vi.fn(() => Promise.resolve(3)) };
+  const servicing = {
+    sendDueReminders: vi.fn(() => Promise.resolve(3)),
+    sendOverdueNotices: vi.fn(() => Promise.resolve(2)),
+  };
   const documents = { sendExpiryReminders: vi.fn(() => Promise.resolve(1)) };
   const audit = { record: vi.fn(() => Promise.resolve()) };
   const book = {
@@ -61,20 +64,29 @@ describe('a maintenance pass', () => {
     // Clearing old receipts texts nobody, so it does not wait for the hour.
     expect(claims.claim.mock.calls.map((c: unknown[]) => c[0])).toEqual(['receiptCleanup', 'borrowerBranches']);
     expect(servicing.sendDueReminders).not.toHaveBeenCalled();
+    expect(servicing.sendOverdueNotices).not.toHaveBeenCalled();
     expect(summary.reminders).toBeNull();
+    expect(summary.overdueNotices).toBeNull();
   });
 
-  it('sends both reminders once the hour has come and the day’s claim is free', async () => {
+  it('sends the reminders and overdue notices once the hour has come and the day’s claim is free', async () => {
     vi.setSystemTime(AFTER_HOUR);
-    const { maintenance, claims, audit } = setup();
+    const { maintenance, claims, audit, servicing } = setup();
     const summary = await maintenance.run();
     expect(claims.claim.mock.calls.map((c: unknown[]) => c[0])).toEqual([
       'reminders',
+      'overdueNotices',
       'documentReminders',
       'receiptCleanup',
       'borrowerBranches',
     ]);
-    expect(summary).toMatchObject({ reminders: 3, documentReminders: 1, businessDate: '2026-11-24' });
+    expect(servicing.sendOverdueNotices).toHaveBeenCalledWith(expect.any(Number));
+    expect(summary).toMatchObject({
+      reminders: 3,
+      overdueNotices: 2,
+      documentReminders: 1,
+      businessDate: '2026-11-24',
+    });
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'MAINTENANCE_RUN' }));
   });
 
@@ -83,7 +95,9 @@ describe('a maintenance pass', () => {
     const { maintenance, servicing } = setup({ claimFree: false });
     const summary = await maintenance.run();
     expect(servicing.sendDueReminders).not.toHaveBeenCalled();
+    expect(servicing.sendOverdueNotices).not.toHaveBeenCalled();
     expect(summary.reminders).toBeNull();
+    expect(summary.overdueNotices).toBeNull();
   });
 
   it('writes nothing to the audit trail when the pass changed nothing', async () => {

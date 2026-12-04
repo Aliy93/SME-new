@@ -40,6 +40,7 @@ const maintenance: CliCommand = {
           ['Loans accrued', summary.accrual?.processed ?? 0],
           ['Accrual failures', summary.accrual?.failed ?? 0],
           ['Due reminders', summary.reminders ?? 'not due'],
+          ['Overdue notices', summary.overdueNotices ?? 'not due'],
           ['Document reminders', summary.documentReminders ?? 'not due'],
           ['Old receipts removed', summary.receiptsRemoved ?? 'not due'],
           ['Branches asked of core banking', summary.branchesAsked ?? 'not due'],

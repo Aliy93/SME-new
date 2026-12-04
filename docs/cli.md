@@ -167,7 +167,7 @@ The frontend CLI (`frontend/src/cli`) runs with `tsx`, without a build step, and
 
 | Command | What it does | Changes data |
 |---|---|---|
-| `lending:maintenance [--watch]` | One maintenance pass (expire wallet payments, send queued disbursements, accrue, reminders), or keep running | yes |
+| `lending:maintenance [--watch]` | One maintenance pass (expire wallet payments, send queued disbursements, accrue, due reminders, overdue notices), or keep running | yes |
 | `lending:ledger-verify` | Proves every provider's books reconcile; exit code 2 when a check fails | no |
 | `lending:migrate-staff [--dry-run]` | Moves SME staff accounts to AppCore users (adopting an SME database) | yes |
 | `lending:backfill-phones` | Records every borrower's number in their phone history (older SME databases) | yes |

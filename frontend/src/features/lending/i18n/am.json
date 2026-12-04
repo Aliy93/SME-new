@@ -260,6 +260,8 @@
       "bank": "ባንክ",
       "validUntil": "እስከ {date} የሚሰራ",
       "openDocument": "ክፈት",
+      "documentVersion": "ስሪት {version}",
+      "approvedBy": "ያጸደቀው {name}፣ {date}",
       "download": "አውርድ",
       "noDocuments": "ይህ የብድር ዓይነት ሰነድ አይጠይቅም።",
       "documentsHelp": "ተበዳሪው አሁን ያለበት ሁኔታ። ሰነዶች በ\"ሰነዶች\" ስር ይገመገማሉ።",
@@ -809,19 +811,20 @@
       },
       "quote": {
         "title": "ብድር ምን ያህል እንደሚያስከፍል",
-        "help": "በብድር ሞተሩ ከዛሬ ግብሮች ጋር የተሰላ።",
+        "help": "በብድር ሞተሩ ከዛሬ ግብሮች ጋር፣ እያንዳንዱ ክፍያ በቀኑ እንደሚከፈል ተደርጎ የተሰላ።",
         "amount": "መጠን",
         "run": "አስላ",
         "principal": "ዋና ገንዘብ",
         "fee": "የአገልግሎት ክፍያ",
         "taxOnFee": "በክፍያ ላይ ግብር",
-        "interest": "እስከ መጨረሻ ቀን ወለድ",
+        "interest": "ወለድ፣ በመርሐ ግብሩ ሲከፈል",
         "taxOnInterest": "በወለድ ላይ ግብር",
         "total": "ጠቅላላ የሚከፈል",
         "disbursed": "የሚከፈልበት",
         "maturity": "የመጨረሻ ቀን",
         "schedule": "የክፍያ መርሐ ግብር",
-        "due": "የሚከፈልበት"
+        "due": "የሚከፈልበት",
+        "payment": "በዕለቱ የሚከፈል"
       }
     },
     "lists": {
@@ -1586,7 +1589,7 @@
         "replace": "ተካ",
         "send": "ለግምገማ ላክ",
         "sent": "ለግምገማ ተልኳል። በኤስኤምኤስ እናሳውቅዎታለን።",
-        "fileHint": "ፎቶ ወይም PDF፣ እስከ 5 ሜባ።",
+        "fileHint": "JPEG ወይም PNG ፎቶ፣ ወይም PDF፣ እስከ 5 ሜባ።",
         "expiresOn": "የሚሰራው እስከ",
         "status": {
           "APPROVED": "ጸድቋል",
@@ -1715,6 +1718,7 @@
           "updating": "ወጪውን በማስላት ላይ…",
           "enterAmount": "ወጪውን ለማየት መጠን ያስገቡ።",
           "dates": "የክፍያ ቀናት",
+          "onSchedule": "በእነዚህ ቀናት ሲከፈል። ቀድመው ከከፈሉ ወለዱ ያንሳል።",
           "cost": "የዚህ ብድር ወጪ",
           "afterDocuments": "ሰነዶችዎ እንደጸደቁ",
           "afterDocumentsReview": "ሰነዶችዎ ከጸደቁና የብድር ባለሙያ ከገመገመ በኋላ"
@@ -1775,6 +1779,9 @@
         "payBy": "{amount} እስከ {date}",
         "madeOf": "{principal} ብድር + {charges} ወለድ፣ ክፍያዎችና ግብር",
         "payToday": "ዛሬ ከከፈሉ {amount}",
+        "overdueNow": "ያለፈበት፦ አሁን ይክፈሉ",
+        "dueNow": "አሁን የሚከፈል {amount}",
+        "madeOfLate": "{principal} ብድር + {charges} ቅጣት፣ ወለድ፣ ክፍያዎችና ግብር",
         "scheduleLater": "{amount} ብድር፣ እስከዚያ ቀን ያለውን ወለድ ጨምሮ",
         "details": {
           "borrowed": "የተበደሩት",
@@ -1874,6 +1881,7 @@
         "waiting": "የብድር ኦፊሰር እየገመገመው ነው። በኤስኤምኤስ እናሳውቅዎታለን።",
         "reason": "ያልጸደቀበት ምክንያት",
         "documentsUsed": "የተወሰነው በ፦ {names}",
+        "documentsSent": "አብረው የተላኩ፦ {names}",
         "viewLoan": "ብድሩን ይመልከቱ",
         "cancel": "ማመልከቻውን አንሳ",
         "cancelTitle": "ይህ ማመልከቻ ይነሳ?",
@@ -1884,6 +1892,7 @@
         "detailTitle": "ማመልከቻ",
         "number": "የማመልከቻ ቁጥር",
         "waitingDocuments": "ሰነዶችዎን እየመረመርን ነው። ሰነዶቹ እንደጸደቁ ማመልከቻዎ በራሱ ይቀጥላል፤ በኤስኤምኤስም እናሳውቅዎታለን።",
+        "documentNeeded": "ከታች ያለ ሰነድ እርስዎን ይጠብቃል፤ እባክዎ እንደገና ይላኩት። ሁሉም ሲጸድቁ ማመልከቻዎ በራሱ ይቀጥላል።",
         "lapses": "እስከ {date} ሁሉም ካልጸደቁ ማመልከቻው ይዘጋል፤ እንደገናም ማመልከት ይችላሉ።",
         "documents": "ሰነዶችዎ",
         "closedReason": "የተዘጋበት ምክንያት"

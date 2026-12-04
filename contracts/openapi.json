@@ -2295,7 +2295,58 @@
           },
           "documentSnapshot": {
             "items": {
-              "additionalProperties": {},
+              "additionalProperties": false,
+              "properties": {
+                "approvedAt": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "approvedBy": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "documentId": {
+                  "type": "string"
+                },
+                "documentTypeId": {
+                  "type": "string"
+                },
+                "expiresOn": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "fileName": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "scope": {
+                  "type": "string"
+                },
+                "value": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "version": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "documentId",
+                "documentTypeId",
+                "name",
+                "scope",
+                "version",
+                "fileName",
+                "value",
+                "expiresOn",
+                "approvedBy",
+                "approvedAt"
+              ],
               "type": "object"
             },
             "type": "array"
@@ -9296,6 +9347,12 @@
             "minimum": -9007199254740991,
             "type": "integer"
           },
+          "overdueNotices": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
           "receiptsRemoved": {
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
@@ -9318,6 +9375,7 @@
           "disbursements",
           "accrual",
           "reminders",
+          "overdueNotices",
           "documentReminders",
           "receiptsRemoved",
           "branchesAsked"
@@ -11025,6 +11083,11 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "amount": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
                 "dueDate": {
                   "type": "string"
                 },
@@ -11042,7 +11105,8 @@
               "required": [
                 "number",
                 "dueDate",
-                "principal"
+                "principal",
+                "amount"
               ],
               "type": "object"
             },

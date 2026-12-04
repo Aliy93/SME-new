@@ -87,6 +87,44 @@ describe('a bullet loan with fee, interest, penalties and tax', () => {
     expect(quote.interest).toBe(30 * 1_000);
     expect(quote.taxOnInterest).toBe(30 * 150);
     expect(quote.totalRepayable).toBe(1_000_000 + 20_000 + 3_000 + 30_000 + 4_500);
+    expect(quote.schedule).toEqual([
+      { number: 1, dueDay: D0 + 30, principalDue: 1_000_000, amountDue: quote.totalRepayable },
+    ]);
+  });
+
+  it('quotes an installment loan as paid on schedule, interest running on what is still owed', () => {
+    // 30,000 over 90 days in 3: 1.5% fee, 0.05% a day, 15% VAT on both.
+    const installments = compileTerms(
+      terms({
+        principal: '30000.00',
+        durationDays: 90,
+        installmentCount: 3,
+        serviceFee: { type: 'PERCENT', value: '1.5' },
+        interest: { type: 'PERCENT_DAILY', value: '0.05', basis: 'SIMPLE', afterMaturity: false },
+        penaltyRules,
+        taxes: [vat],
+      }),
+    );
+    const quote = quoteLoan(installments, D0);
+    // 30 days on 30,000, then 30 on 20,000, then 30 on 10,000.
+    expect(quote.interest).toBe(30 * 1_500 + 30 * 1_000 + 30 * 500);
+    expect(quote.taxOnInterest).toBe(13_500);
+    expect(quote.schedule.map((l) => l.amountDue)).toEqual([
+      1_000_000 + 45_000 + 6_750 + 45_000 + 6_750, // the fee and its tax come with the first
+      1_000_000 + 30_000 + 4_500,
+      1_000_000 + 15_000 + 2_250,
+    ]);
+    expect(quote.totalRepayable).toBe(3_000_000 + 45_000 + 6_750 + 90_000 + 13_500);
+
+    // The loan itself, paid exactly so, agrees to the santim and closes.
+    let state = openLoan(installments, D0).state;
+    for (const line of quote.schedule) {
+      state = accrue(state, installments, line.dueDay).state;
+      expect(totalOutstanding(state)).toBeGreaterThanOrEqual(line.amountDue);
+      state = applyPayment(state, line.amountDue).state;
+      expect(delinquency(state, line.dueDay).daysPastDue).toBe(0);
+    }
+    expect(state.status).toBe('PAID_OFF');
   });
 
   it('does not charge a day of interest for a same-day repayment', () => {

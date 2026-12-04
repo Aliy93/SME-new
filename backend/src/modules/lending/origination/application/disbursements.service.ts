@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Principal } from '#core/application/security/principal.js';
 import { formatDay, formatDayEthiopic } from '#modules/lending/domain/business-date.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
+import { smsAccount } from '#modules/lending/domain/format.js';
 import { centsToDecimal, formatAmount } from '#modules/lending/domain/money.js';
 import { SYSTEM_ACTOR, type LendingActor } from '#modules/lending/kernel/application/actor.js';
 import { LendingAuditTrail } from '#modules/lending/kernel/application/lending-audit-trail.js';
@@ -130,7 +131,7 @@ export class Disbursements {
             template: 'LOAN_DISBURSED',
             vars: {
               amount: formatAmount(centsToDecimal(attempt.amount), await this.settings.currency()),
-              account: attempt.creditAccount,
+              account: smsAccount(attempt.creditAccount),
               loanNumber: loan.loanNumber,
               dueDate: firstDue ? formatDay(firstDue.dueDay) : '',
             },
@@ -163,7 +164,7 @@ export class Disbursements {
         void this.notifier.notify({
           phone,
           template: 'DISBURSEMENT_FAILED',
-          vars: { loanNumber: loan.loanNumber, account: attempt.creditAccount },
+          vars: { loanNumber: loan.loanNumber, account: smsAccount(attempt.creditAccount) },
           entity: 'Loan',
           entityId: loanId,
         });
@@ -205,7 +206,7 @@ export class Disbursements {
         template: 'DISBURSEMENT_UNCONFIRMED',
         vars: {
           amount: formatAmount(centsToDecimal(attempt.amount), await this.settings.currency()),
-          account: attempt.creditAccount,
+          account: smsAccount(attempt.creditAccount),
           loanNumber: loan.loanNumber,
         },
         entity: 'Loan',
@@ -359,7 +360,7 @@ export class Disbursements {
           template: 'LOAN_DISBURSED',
           vars: {
             amount: formatAmount(centsToDecimal(attempt.amount), await this.settings.currency()),
-            account: attempt.creditAccount,
+            account: smsAccount(attempt.creditAccount),
             loanNumber: loan.loanNumber,
             dueDate: firstDue ? formatDay(firstDue.dueDay) : '',
           },
@@ -376,7 +377,7 @@ export class Disbursements {
       void this.notifier.notify({
         phone,
         template: 'DISBURSEMENT_FAILED',
-        vars: { loanNumber: loan.loanNumber, account: attempt.creditAccount },
+        vars: { loanNumber: loan.loanNumber, account: smsAccount(attempt.creditAccount) },
         entity: 'Loan',
         entityId: loan.id,
       });
@@ -416,7 +417,7 @@ export class Disbursements {
       void this.notifier.notify({
         phone,
         template: 'DISBURSEMENT_FAILED',
-        vars: { loanNumber: loan.loanNumber, account: loan.disbursementAccount },
+        vars: { loanNumber: loan.loanNumber, account: smsAccount(loan.disbursementAccount) },
         entity: 'Loan',
         entityId: loanId,
       });

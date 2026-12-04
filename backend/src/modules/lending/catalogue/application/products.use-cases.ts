@@ -63,7 +63,8 @@ export interface QuoteView {
   totalRepayable: Cents;
   disbursementDate: string;
   maturityDate: string;
-  schedule: Array<{ number: number; dueDate: string; principal: Cents }>;
+  /** Each payment as scheduled: its principal, and the amount paid that day with the charges accrued by then. */
+  schedule: Array<{ number: number; dueDate: string; principal: Cents; amount: Cents }>;
   penaltyRules: PenaltyRule[];
 }
 
@@ -315,7 +316,7 @@ export class ProductsUseCases {
   }
 
   /**
-   * The cost of a loan repaid at maturity, computed with the same terms
+   * The cost of a loan repaid as scheduled, computed with the same terms
    * snapshot and engine a real loan uses — so the calculator can never promise
    * a figure the loan then disagrees with.
    */
@@ -346,6 +347,7 @@ export class ProductsUseCases {
         number: s.number,
         dueDate: dayToIso(s.dueDay),
         principal: s.principalDue,
+        amount: s.amountDue,
       })),
       penaltyRules: terms.penaltyRules,
     };
