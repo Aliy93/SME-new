@@ -404,9 +404,25 @@ describe('borrowing', () => {
 
       const second = await borrower('POST', `/api/v1/lending/app/loans/${loanId}/repay`, { amount: '100' });
       expect(second.status).toBe(409);
+
+      // The server keeps the wait, so the app picks it up after the wallet rebuilt its page.
+      const pending = await borrower<{ payment: Record<string, unknown> | null }>('GET', '/api/v1/lending/app/payments/pending');
+      expect(pending.status, JSON.stringify(pending.body.error)).toBe(200);
+      expect(pending.body.data.payment).toMatchObject({
+        transactionId: intent.transactionId,
+        loanId,
+        amount: 10_000,
+        currency: 'ETB',
+        loanNumber: expect.stringMatching(/^LN-/),
+        productName: expect.any(String),
+        providerName: expect.any(String),
+      });
     } finally {
       await intents.markFailed(intent.id, 'Ended by the e2e test.');
     }
+    // Ended: nothing to pick up.
+    const after = await borrower<{ payment: unknown }>('GET', '/api/v1/lending/app/payments/pending');
+    expect(after.body.data.payment).toBeNull();
   });
 
   it('applies a test repayment fee first and records the receipt', async () => {

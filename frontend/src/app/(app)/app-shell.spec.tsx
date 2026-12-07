@@ -22,7 +22,10 @@ vi.mock('next/headers', () => ({
   headers: () => Promise.resolve(new Headers()),
 }));
 const shell = vi.hoisted(() => ({ user: null as unknown, update: vi.fn() }));
-vi.mock('@/features/auth/api/session', () => ({ requireUser: () => Promise.resolve(shell.user) }));
+vi.mock('@/features/auth/api/session', () => ({
+  requireUser: () => Promise.resolve(shell.user),
+  getSession: () => Promise.resolve({ idleTimeoutSeconds: 1800 }),
+}));
 vi.mock('next-intl/server', async () => {
   const { messages: catalogue } = await import('@/testing/render');
   return {
@@ -207,7 +210,10 @@ describe('session guard', () => {
   it('warns before the idle timeout, keeps the session on activity, and signs out on expiry', async () => {
     const api = routes();
     await renderShell();
-    act(() => vi.advanceTimersByTime(25 * 60 * 1000));
+    // The session's own idle timeout (the 30-minute policy): a warning a minute before.
+    act(() => vi.advanceTimersByTime(28 * 60 * 1000));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    act(() => vi.advanceTimersByTime(61_000));
     expect(await screen.findByRole('dialog')).toBeTruthy();
     fireEvent.click(screen.getAllByRole('button', { name: /stay|continue|keep/i })[0]!);
     act(() => vi.advanceTimersByTime(61_000));

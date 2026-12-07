@@ -35,4 +35,11 @@ export class PrincipalAttributeRegistry implements PrincipalAttributes {
       (c) => c.withholds?.includes(permission) && c.scoping?.some((key) => attributes[key]),
     );
   }
+
+  narrowedScope(attributes: Record<string, string | null>, permission: string): string | null {
+    const narrowing = this.contributors.find(
+      (c) => c.narrows?.permissions.includes(permission) && attributes[c.narrows.key],
+    );
+    return narrowing?.narrows?.scope ?? null;
+  }
 }

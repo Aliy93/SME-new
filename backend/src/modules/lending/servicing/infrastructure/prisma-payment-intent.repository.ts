@@ -85,6 +85,14 @@ export class PrismaPaymentIntentRepository implements PaymentIntentRepository {
     return row ? toRecord(row) : null;
   }
 
+  async pendingForBorrower(borrowerId: string, since: Date): Promise<PaymentIntentRecord | null> {
+    const row = await this.prisma.db.paymentIntent.findFirst({
+      where: { borrowerId, status: 'PENDING', createdAt: { gt: since } },
+      orderBy: { createdAt: 'desc' },
+    });
+    return row ? toRecord(row) : null;
+  }
+
   async claim(
     id: string,
     next: {

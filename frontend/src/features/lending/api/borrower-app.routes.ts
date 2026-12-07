@@ -35,6 +35,7 @@ export const borrowerRepay = borrowerRoute('POST /lending/app/loans/{id}/repay',
   timeoutMs: 60_000,
 });
 export const borrowerPayment = borrowerRoute('GET /lending/app/payments/{transactionId}');
+export const borrowerPendingPayment = borrowerRoute('GET /lending/app/payments/pending');
 export const borrowerDocuments = borrowerRoute('GET /lending/app/documents');
 export const borrowerSubmitDocument = borrowerRoute('POST /lending/app/documents', {
   timeoutMs: 60_000,

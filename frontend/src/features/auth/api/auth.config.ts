@@ -32,7 +32,10 @@ import type { BackendAuthOutcome } from '@/shared/types';
  *  • Token refresh happens in proxy.ts; idle timeout is enforced here and in the proxy.
  */
 const sessionMaxAge = appConfig.auth.sessionMaxAgeHours * 3600;
-const idleTimeoutSeconds = appConfig.auth.idleTimeoutMinutes * 60;
+// Only when the console is configured stricter than the security policy.
+const idleTimeoutSeconds = appConfig.auth.idleTimeoutMinutes
+  ? appConfig.auth.idleTimeoutMinutes * 60
+  : undefined;
 
 async function completeOutcome(outcome: BackendAuthOutcome): Promise<AppCoreSessionData> {
   if (outcome.status === 'MFA_REQUIRED') {

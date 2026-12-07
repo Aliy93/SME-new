@@ -67,9 +67,16 @@ export class BorrowerSignIn {
     phoneNumber: string,
     input: { superAppToken: string; isTest: boolean; fullName?: string | null } & SignInMeta,
   ): Promise<SignInResult> {
-    // Through every number the borrower has used: a borrower who changed SIM
-    // is the same borrower, with the loan they still owe on the old record.
-    const existing = await this.identity.resolveByPhone(phoneNumber);
+    // Only by the number the borrower uses now. A borrower who changed SIM comes
+    // back on the new number (matched to their accounts below, or changed by
+    // staff); the number they gave up opens nothing, whoever holds it now.
+    const { borrower: existing, retired } = await this.identity.resolveForSignIn(phoneNumber);
+    if (retired) {
+      throw new ApiError(
+        403,
+        'This number is no longer linked to a loan account. Open the app with your current number, or contact the bank.',
+      );
+    }
 
     // An unknown number may still be a borrower we know: ask core banking whose
     // accounts it holds. A bank that cannot be reached means "not recognised".

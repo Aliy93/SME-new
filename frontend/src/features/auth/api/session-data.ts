@@ -31,7 +31,8 @@ export function toSessionUser(profile: UserProfile): SessionUser {
 export function toSessionData(
   tokens: BackendTokens,
   user: SessionUser,
-  idleTimeoutSeconds: number,
+  /** A stricter console limit, if one is configured; else the backend's policy alone. */
+  idleTimeoutSeconds: number = Number.POSITIVE_INFINITY,
 ): AppCoreSessionData {
   return {
     user,
@@ -41,7 +42,7 @@ export function toSessionData(
     refreshTokenExpiresAt: Date.parse(tokens.refreshTokenExpiresAt),
     backendSessionId: tokens.sessionId,
     lastActivity: Date.now(),
-    // The shorter of the product idle timeout and the backend idle timeout.
+    // The security policy's idle timeout (backend), or a stricter console one.
     idleTimeoutSeconds: Math.min(idleTimeoutSeconds, tokens.idleTimeoutSeconds),
   };
 }

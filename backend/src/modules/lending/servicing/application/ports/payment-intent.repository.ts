@@ -52,6 +52,8 @@ export interface PaymentIntentRepository {
   inFlight(loanId: string, since: Date): Promise<boolean>;
   /** The newest pending payment for the loan started after `since`, if any. */
   pendingFor(loanId: string, since: Date): Promise<PaymentIntentRecord | null>;
+  /** The borrower's newest pending payment started after `since`, whatever the loan. */
+  pendingForBorrower(borrowerId: string, since: Date): Promise<PaymentIntentRecord | null>;
   /**
    * Moves an intent out of PENDING/EXPIRED (the claim): false when another
    * callback got there first.

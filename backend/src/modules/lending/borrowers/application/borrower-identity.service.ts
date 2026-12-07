@@ -50,6 +50,19 @@ export class BorrowerIdentity {
     return found ? this.followMerge(found) : null;
   }
 
+  /**
+   * Who signs in with this number: only a borrower whose number it is now
+   * (following a merge). A number a borrower gave up (an approved change, or a
+   * new SIM matched to their accounts) no longer opens their loans: the
+   * operator may have given it to someone else. `retired` says it was one.
+   */
+  async resolveForSignIn(phoneNumber: string): Promise<{ borrower: BorrowerRecord | null; retired: boolean }> {
+    const current = await this.borrowers.findByPhone(phoneNumber);
+    if (current) return { borrower: await this.followMerge(current), retired: false };
+    const former = await this.borrowers.findByHistoricPhone(phoneNumber);
+    return { borrower: null, retired: former !== null };
+  }
+
   async find(id: string): Promise<BorrowerRecord> {
     const borrower = await this.borrowers.findById(id);
     if (!borrower) throw new ApiError(404, 'Borrower not found.');

@@ -566,7 +566,31 @@ describe('every other staff screen', () => {
 
   it('that covers the whole bank is refused, whatever their role grants', async () => {
     expect((await officer.get(`${V1}/audit-logs`)).status).toBe(403);
-    expect((await officer.get(`${V1}/users`)).status).toBe(200);
+    // Other people's accounts: only those of their branch, and their own.
+    const placed = async (branchCode: string) => {
+      const phoneNumber = uniquePhone();
+      const created = await admin.post<{ id: string }>(
+        `${V1}/users`,
+        { phoneNumber, email: `${unique('placed.')}@example.com`, fullName: 'Placed Staff', password: FIRST_PASSWORD, roles: ['USER'], branchCode },
+        { 'idempotency-key': crypto.randomUUID() },
+      );
+      expect(created.status, JSON.stringify(created.body.error)).toBe(201);
+      return { id: created.body.data.id, phoneNumber };
+    };
+    const inBole = await placed('ADD01');
+    const inHawassa = await placed('HAW01');
+    const listed = await officer.get<Array<{ id: string; branchCode: string | null }>>(`${V1}/users?pageSize=100`);
+    expect(listed.status).toBe(200);
+    expect(listed.body.data.every((u) => u.id === officerId || u.branchCode === 'ADD01')).toBe(true);
+    const find = async (phone: string) =>
+      (await officer.get<Array<{ id: string }>>(`${V1}/users?search=${phone}`)).body.data.map((u) => u.id);
+    expect(await find(inBole.phoneNumber)).toEqual([inBole.id]);
+    expect(await find(inHawassa.phoneNumber)).toEqual([]);
+    expect((await officer.get(`${V1}/users/${inBole.id}`)).status).toBe(200);
+    expect((await officer.get(`${V1}/users/${inHawassa.id}`)).status).toBe(403);
+    expect((await officer.get(`${V1}/users/${officerId}`)).status).toBe(200);
+    // Staff of every branch still read every account.
+    expect(await (async () => (await admin.get<Array<{ id: string }>>(`${V1}/users?search=${inHawassa.phoneNumber}`)).body.data.map((u) => u.id))()).toEqual([inHawassa.id]);
     const user = {
       phoneNumber: uniquePhone(),
       email: `${unique('x')}@example.com`,

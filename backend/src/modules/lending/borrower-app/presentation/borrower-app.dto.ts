@@ -241,6 +241,28 @@ export const RepayStartedDto = apiSchema(
   }),
 );
 
+export const PendingPaymentDto = apiSchema(
+  'LendingPendingPayment',
+  z.object({
+    /** The wallet payment in flight, or null: kept by the server, never in the browser. */
+    payment: z
+      .object({
+        transactionId: z.string(),
+        loanId: z.string(),
+        loanNumber: z.string(),
+        productName: z.string(),
+        providerName: z.string(),
+        currency: z.string(),
+        /** Minor units. */
+        amount: z.int(),
+        startedAt: isoDateTime(),
+        /** When the server stops waiting for the confirmation. */
+        expiresAt: isoDateTime(),
+      })
+      .nullable(),
+  }),
+);
+
 export const PaymentStatusDto = apiSchema(
   'LendingPaymentStatus',
   z.object({ status: z.string(), loanId: z.string(), receiptNo: z.string().nullable() }),

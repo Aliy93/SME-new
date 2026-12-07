@@ -3,10 +3,10 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { lendingKeys } from '../hooks/lending-api';
-import type { InstallmentsCovered } from './borrower-logic';
+import { installmentsCovered, type InstallmentsCovered } from './borrower-logic';
 import { PaymentStatusPage } from './payment-status-page';
 import { requestWalletApproval } from './superapp-bridge';
-import { usePaymentStatus } from './use-borrower-app';
+import { useLoanOnce, usePaymentStatus, usePendingPayment } from './use-borrower-app';
 
 /**
  * The wallet payment in flight, watched by the app's frame — GuessLow's way of
@@ -15,15 +15,15 @@ import { usePaymentStatus } from './use-borrower-app';
  * Handing the payment token to the super app takes the screen away: the host
  * raises its PIN prompt, and some builds reload the webview underneath. So:
  *
- *  1. the wait is written down (local storage, which survives a webview the
- *     host builds anew) with what its screen shows, and the waiting screen is
- *     raised;
+ *  1. the waiting screen is raised; the server keeps the payment in flight,
+ *     so nothing about it is stored in the browser;
  *  2. the browser is given the frames to draw it (`nextPaint`), and only then
  *     does the token go to the wallet — posted in the same task, the PIN
  *     prompt opened over a page React had not drawn yet, and the borrower came
  *     back to the old one, still spinning on "Pay";
  *  3. the frame asks the server every two seconds, until the payment's window
- *     closes, and picks a wait back up after a reload;
+ *     closes, and after a reload asks the server for the payment still in
+ *     flight and picks the wait back up from it;
  *  4. a failure the server reports is held for a grace period while the
  *     checks go on: a confirmation can land seconds after the gateway gave up.
  *
@@ -48,7 +48,6 @@ export interface PendingPayment {
   until: number;
 }
 
-const STORAGE_KEY = 'lending-app.payment-in-flight';
 const STARTED = 'lending-app:payment-started';
 const ABORTED = 'lending-app:payment-aborted';
 const CHANNEL = 'payments';
@@ -62,69 +61,18 @@ interface Started {
   paymentToken: string | null;
 }
 
-/**
- * Kept in the browser's local storage (as recent searches are), because a
- * webview the host builds anew starts a fresh session. Nothing that signs in
- * or pays is in it — the payment token stays in memory — only what the
- * waiting screen shows; it lapses with the payment's window, is cleared the
- * moment the payment settles, and on sign-out. Storage throws in some webview
- * privacy modes: the wait then lives as long as the page.
- */
-function write(value: PendingPayment | null) {
-  try {
-    if (value) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
-    else window.localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // nothing kept
-  }
-}
-
-/** Forgets the payment in flight on this device (sign-out). */
-export function clearPendingPayment() {
-  write(null);
-}
-
-/** The payment in flight; anything malformed or past its window is cleared, never resumed. */
-export function readPendingPayment(): PendingPayment | null {
-  if (typeof window === 'undefined') return null;
-  let raw: string | null;
-  try {
-    raw = window.localStorage.getItem(STORAGE_KEY);
-  } catch {
-    return null;
-  }
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Partial<PendingPayment> | null;
-    if (
-      typeof parsed?.transactionId === 'string' &&
-      typeof parsed.until === 'number' &&
-      typeof parsed.amount === 'number' &&
-      parsed.until > Date.now()
-    ) {
-      return parsed as PendingPayment;
-    }
-  } catch {
-    // cleared below
-  }
-  write(null);
-  return null;
-}
-
-/** Opens the wait: writes it down and raises the waiting screen. Called before the token is handed over. */
+/** Opens the wait: raises the waiting screen. Called before the token is handed over. */
 export function startPendingPayment(
   payment: Omit<PendingPayment, 'startedAt'>,
   paymentToken: string | null = null,
 ): PendingPayment {
   const record: PendingPayment = { ...payment, startedAt: Date.now() };
-  write(record);
   window.dispatchEvent(new CustomEvent<Started>(STARTED, { detail: { record, paymentToken } }));
   return record;
 }
 
 /** Ends a wait that never began: the token did not reach the wallet, so no PIN prompt is coming. */
 export function abortPendingPayment(transactionId: string, message: string) {
-  write(null);
   window.dispatchEvent(
     new CustomEvent<{ transactionId: string; message: string }>(ABORTED, {
       detail: { transactionId, message },
@@ -154,6 +102,8 @@ export function nextPaint(timeoutMs = 250): Promise<void> {
 }
 
 const settledIds = new Set<string>();
+/** Waits picked back up from the server that the borrower closed: not opened again. */
+const leftIds = new Set<string>();
 
 /** A payment settled: the borrower's figures are read again and the app's other tabs told. Once per payment. */
 export function paymentSettled(qc: QueryClient, transactionId: string) {
@@ -190,6 +140,8 @@ export function PaymentWatcher({
   const [verdict, setVerdict] = useState<Verdict | null>(null);
   /** A failure the server reported, held for FAILURE_GRACE_MS while the checks go on. */
   const [failing, setFailing] = useState(false);
+  /** Picked back up from the server after a reload: no PIN prompt is open on this page. */
+  const [resumed, setResumed] = useState(false);
   const failingRef = useRef(false);
   const pendingRef = useRef<PendingPayment | null>(null);
   useEffect(() => {
@@ -202,25 +154,62 @@ export function PaymentWatcher({
   const state = status.data?.status;
   const receiptNo = status.data?.receiptNo ?? null;
 
-  const watch = useCallback((record: PendingPayment, paymentToken: string | null) => {
-    setPending(record);
-    setToken(paymentToken);
-    setVerdict(null);
-    setFailing(false);
-  }, []);
+  const watch = useCallback(
+    (record: PendingPayment, paymentToken: string | null, fromServer = false) => {
+      setPending(record);
+      setToken(paymentToken);
+      setVerdict(null);
+      setFailing(false);
+      setResumed(fromServer);
+    },
+    [],
+  );
 
   /** Settled either way: nothing is left to resume, so a reload lands on the app. */
   const settle = useCallback((next: Verdict) => {
-    write(null);
     setFailing(false);
     setVerdict(next);
   }, []);
 
-  // A wait already under way when the app loaded: the webview was rebuilt while the wallet had the screen.
+  // A wait already under way when the app loaded (the webview was rebuilt while the
+  // wallet had the screen): the server keeps it, the browser does not.
+  const inFlight = usePendingPayment().data?.payment ?? null;
   useEffect(() => {
-    const resumed = readPendingPayment();
-    if (resumed) watch(resumed, null);
-  }, [watch]);
+    if (!inFlight || pendingRef.current) return;
+    const id = inFlight.transactionId;
+    const until = Date.parse(inFlight.expiresAt);
+    if (until <= Date.now() || settledIds.has(id) || leftIds.has(id)) return;
+    watch(
+      {
+        transactionId: id,
+        loanId: inFlight.loanId,
+        amount: inFlight.amount,
+        currency: inFlight.currency,
+        productName: inFlight.productName,
+        providerName: inFlight.providerName,
+        loanNumber: inFlight.loanNumber,
+        installments: null,
+        startedAt: Date.parse(inFlight.startedAt),
+        until,
+      },
+      null,
+      true,
+    );
+  }, [inFlight, watch]);
+
+  // Which installments a resumed payment goes to, worked out as the loan page did.
+  const resumedLoan = useLoanOnce(
+    resumed && pending && !pending.installments ? pending.loanId : null,
+  );
+  const resumedView = resumedLoan.data?.loan;
+  useEffect(() => {
+    if (!resumedView) return;
+    setPending((p) =>
+      p && !p.installments && p.loanId === resumedView.id
+        ? { ...p, installments: installmentsCovered(resumedView, p.amount) }
+        : p,
+    );
+  }, [resumedView]);
 
   useEffect(() => listen<Started>(STARTED, (s) => watch(s.record, s.paymentToken)), [watch]);
 
@@ -288,17 +277,27 @@ export function PaymentWatcher({
       receiptNo={verdict?.status === 'success' ? verdict.receiptNo : null}
       message={verdict?.status === 'failed' ? verdict.message : null}
       onShowAgain={token ? () => requestWalletApproval(token) : undefined}
+      onLeave={
+        resumed && !verdict
+          ? () => {
+              leftIds.add(pending.transactionId);
+              setPending(null);
+              setResumed(false);
+            }
+          : undefined
+      }
       onDone={() => {
         setPending(null);
         setToken(null);
         setVerdict(null);
+        setResumed(false);
       }}
     />
   );
 }
 
-/** For tests (after unmounting): forgets the payment in flight and which payments settled. */
+/** For tests (after unmounting): forgets which payments settled or were left. */
 export function resetPaymentWatch() {
   settledIds.clear();
-  write(null);
+  leftIds.clear();
 }

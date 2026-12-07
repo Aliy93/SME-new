@@ -33,6 +33,7 @@ export function PaymentStatusPage({
   message,
   onDone,
   onShowAgain,
+  onLeave,
 }: Readonly<{
   status: PaymentStatus;
   payment: PendingPayment;
@@ -43,6 +44,8 @@ export function PaymentStatusPage({
   onDone: () => void;
   /** Raises the PIN prompt again; only while this page still holds the payment's token. */
   onShowAgain?: () => void;
+  /** Closes a wait picked back up from the server: no PIN prompt is open on this page. */
+  onLeave?: () => void;
 }>) {
   const t = useTranslations('lending.app.repay');
   const money = useMoney();
@@ -167,6 +170,11 @@ export function PaymentStatusPage({
                     onClick={onShowAgain}
                   >
                     {t('showAgain')}
+                  </button>
+                ) : null}
+                {onLeave ? (
+                  <button type="button" className={cn(btn.ghost, 'mt-3 w-full')} onClick={onLeave}>
+                    {t('leaveWaiting')}
                   </button>
                 ) : null}
               </>

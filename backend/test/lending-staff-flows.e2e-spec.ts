@@ -309,7 +309,7 @@ describe('money changes, under maker–checker', () => {
 });
 
 describe('a borrower’s phone number', () => {
-  it('changes only through an approved request, and the old number still finds them', async () => {
+  it('changes only through an approved request, and the old number no longer signs in', async () => {
     const newPhone = `09${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
     const request = await admin.post<{ approvalId: string }>(`/api/v1/lending/borrowers/${borrowerId}/phone-change`, {
       newPhoneNumber: newPhone,
@@ -331,5 +331,18 @@ describe('a borrower’s phone number', () => {
 
     // The session was issued for the old number: it no longer stands.
     expect((await borrower('GET', '/me')).status).toBe(401);
+
+    // The old number opens nothing (it may be someone else's SIM now)…
+    session = '';
+    const old = await borrower<unknown>('POST', '/auth/test-login', { phone });
+    expect(old.status).toBe(403);
+    expect(old.body.error?.message).toMatch(/no longer linked/);
+    // …the new one opens the same borrower.
+    const fresh = await borrower<unknown>('POST', '/auth/test-login', { phone: newPhone });
+    expect(fresh.status, JSON.stringify(fresh.body.error)).toBe(200);
+    const me = await borrower<{ phoneNumber: string }>('GET', '/me');
+    expect(me.body.data.phoneNumber).toBe(`251${newPhone.slice(1)}`);
+    const loans = await borrower<Array<{ id: string }>>('GET', '/loans');
+    expect(loans.body.data.map((l) => l.id)).toContain(loanId);
   });
 });

@@ -7,6 +7,8 @@
  *   "users:read"        → exact
  *   "users:read:branch" → scoped grant; counts as having "users:read" for UX
  *                         (the backend still enforces the scope on each record)
+ *   "users:read:own"    → one's own record only: not a list, so it does not
+ *                         open the pages that list everyone's (My profile does)
  *
  * The backend remains the authority — these checks only shape the interface.
  */
@@ -22,10 +24,11 @@ export function grants(granted: string, required: string): boolean {
   const r = parse(required);
   if (!g || !r || g.resource !== r.resource) return false;
   if (g.action !== '*' && g.action !== r.action) return false;
-  // A scoped grant satisfies an unscoped requirement for UX purposes; an explicit
-  // scoped requirement (e.g. "users:read:own") needs that scope or an unscoped grant.
+  // A scoped grant satisfies an unscoped requirement for UX purposes, except a
+  // grant over one's own record; an explicit scoped requirement (e.g.
+  // "users:read:own") needs that scope or an unscoped grant.
   if (r.scope) return g.scope === null || g.scope === r.scope;
-  return true;
+  return g.scope !== 'own';
 }
 
 export function hasPermission(

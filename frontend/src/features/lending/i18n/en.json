@@ -1862,6 +1862,7 @@
         "tryAgain": "Try again",
         "close": "Done",
         "showAgain": "Show the PIN prompt again",
+        "leaveWaiting": "Close — the payment is still checked on the loan",
         "reassure": "Nothing leaves your wallet until you enter your PIN. Keep this screen open: the payment is applied the moment it is confirmed.",
         "pending": "A payment of {amount} is waiting for your PIN until {time}.",
         "stoppedTitle": "Still waiting for the confirmation",

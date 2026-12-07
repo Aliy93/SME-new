@@ -79,7 +79,7 @@ export class BorrowerApprovalHandlers implements OnModuleInit {
         const borrower = await this.identity.find(p.borrowerId).catch(() => null);
         const occupant = await this.identity.resolveByPhone(p.newPhoneNumber);
         const impact = [
-          'The borrower signs in with the new number and sees their loans there. Their old number stays on record.',
+          'The borrower signs in with the new number and sees their loans there. The old number stays on record but no longer signs in, and sessions opened with it end.',
         ];
         if (occupant && occupant.id !== p.borrowerId) {
           impact.push(

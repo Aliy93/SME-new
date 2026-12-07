@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Hash of the contract this file was generated from. */
-export const CONTRACT_HASH = 'a649aea26ceb8dda';
+export const CONTRACT_HASH = 'b7270604728322d4';
 
 export interface ApprovalPolicyEntry {
   action: string;
@@ -1952,6 +1952,20 @@ export interface LendingPaymentStatus {
   status: string;
 }
 
+export interface LendingPendingPayment {
+  payment: {
+    amount: number;
+    currency: string;
+    expiresAt: string;
+    loanId: string;
+    loanNumber: string;
+    productName: string;
+    providerName: string;
+    startedAt: string;
+    transactionId: string;
+  } | null;
+}
+
 export interface LendingPortfolioRow {
   accruedThrough: string | null;
   activeLoans: number;
@@ -3249,6 +3263,7 @@ export interface ApiSchemas {
   LendingPaymentCallbackAnswer: LendingPaymentCallbackAnswer;
   LendingPaymentDate: LendingPaymentDate;
   LendingPaymentStatus: LendingPaymentStatus;
+  LendingPendingPayment: LendingPendingPayment;
   LendingPortfolioRow: LendingPortfolioRow;
   LendingProduct: LendingProduct;
   LendingProductFormOptions: LendingProductFormOptions;
@@ -4074,6 +4089,14 @@ export interface ApiOperations {
     query: never;
     body: never;
     data: LendingPaymentStatus;
+    paginated: false;
+  };
+  "GET /lending/app/payments/pending": {
+    /** The borrower's wallet payment still in flight, if any (to pick the wait back up) */
+    params: never;
+    query: never;
+    body: never;
+    data: LendingPendingPayment;
     paginated: false;
   };
   "GET /lending/app/products": {

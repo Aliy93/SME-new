@@ -143,6 +143,28 @@ describe('resolving a borrower by phone number', () => {
   });
 });
 
+describe('signing in by phone number', () => {
+  it('opens the account of the borrower whose number it is now', async () => {
+    const m = memory();
+    m.borrowers.set('b1', record('b1', NEW));
+    m.phones.set(NEW, { borrowerId: 'b1', isCurrent: true, linkedBy: 'APPROVAL' });
+    expect(await m.identity.resolveForSignIn(NEW)).toEqual({ borrower: expect.objectContaining({ id: 'b1' }), retired: false });
+  });
+
+  it('opens nothing with a number the borrower gave up, and says it was one', async () => {
+    const m = memory();
+    m.borrowers.set('b1', record('b1', NEW));
+    m.phones.set(OLD, { borrowerId: 'b1', isCurrent: false, linkedBy: 'REGISTRATION' });
+    expect(await m.identity.resolveForSignIn(OLD)).toEqual({ borrower: null, retired: true });
+    // The phone history still knows it (resolveByPhone, used for staff checks and scoring data).
+    expect((await m.identity.resolveByPhone(OLD))?.id).toBe('b1');
+  });
+
+  it('leaves a number never seen to the usual new-customer path', async () => {
+    expect(await memory().identity.resolveForSignIn('251999999999')).toEqual({ borrower: null, retired: false });
+  });
+});
+
 describe('moving a borrower onto a new number', () => {
   it('makes the new number current and keeps the old one on record', async () => {
     const m = memory();

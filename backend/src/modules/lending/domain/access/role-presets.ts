@@ -85,7 +85,9 @@ export const ROLE_PRESETS: RolePreset[] = [
       disbursements: { read: true, update: true },
       repayments: { read: true, create: true, update: true },
       borrowers: R,
-      accounting: RC,
+      // Requests capital, tax and transfers (approved by someone else) and runs the
+      // daily accrual batch, which the scheduler runs too; that is all "update" opens here.
+      accounting: RCU,
       reports: R,
       approvals: R,
     }),

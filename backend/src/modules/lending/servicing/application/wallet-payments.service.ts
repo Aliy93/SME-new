@@ -272,6 +272,26 @@ export class WalletPayments {
     };
   }
 
+  /**
+   * The borrower's payment still in its window, whatever the loan: the app
+   * picks the wait back up from here after the wallet's PIN prompt rebuilt its
+   * page, instead of keeping the payment in the browser.
+   */
+  async pendingPaymentOf(
+    borrowerId: string,
+  ): Promise<{ transactionId: string; loanId: string; amount: Cents; startedAt: Date; expiresAt: Date } | null> {
+    const windowMs = await this.windowMs();
+    const intent = await this.intents.pendingForBorrower(borrowerId, new Date(Date.now() - windowMs));
+    if (!intent) return null;
+    return {
+      transactionId: intent.transactionId,
+      loanId: intent.loanId,
+      amount: intent.amount,
+      startedAt: intent.createdAt,
+      expiresAt: new Date(intent.createdAt.getTime() + windowMs),
+    };
+  }
+
   /** How long a payment is in flight: the server's lock and the borrower's wait are the same. */
   private async windowMs(): Promise<number> {
     return ((await this.settings.pendingPaymentTimeoutMinutes()) || PAYMENT_WINDOW_MINUTES) * 60_000;

@@ -9,6 +9,9 @@ describe('permission matching (mirrors backend)', () => {
     ['users:read:branch', 'users:read', true],
     ['users:read', 'users:read:own', true],
     ['users:read:own', 'users:read:branch', false],
+    // One's own record is not a list of everyone's.
+    ['users:read:own', 'users:read', false],
+    ['users:read:own', 'users:read:own', true],
     ['users:read', 'users:update', false],
     ['audit:read', 'users:read', false],
     ['garbage', 'users:read', false],

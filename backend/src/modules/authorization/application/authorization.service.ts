@@ -47,8 +47,13 @@ export class AuthorizationService {
 
   grantFor(principal: Principal, permission: string): AccessGrant {
     if (this.attributes?.withheld(principal.attributes, permission)) return { kind: 'none' };
-    if (principal.permissions.some((g) => grantsUnscoped(g, permission)))
-      return { kind: 'unscoped' };
+    if (principal.permissions.some((g) => grantsUnscoped(g, permission))) {
+      // A confined person keeps a bank-wide permission for their slice only, and
+      // nowhere when the feature has not registered that slice's policy.
+      const narrowed = this.attributes?.narrowedScope?.(principal.attributes, permission) ?? null;
+      if (!narrowed) return { kind: 'unscoped' };
+      return this.policies.has(narrowed) ? { kind: 'scoped', scopes: [narrowed] } : { kind: 'none' };
+    }
     const scopes = principal.permissions
       .map((g) => grantedScope(g, permission))
       .filter((s): s is string => s !== null && this.policies.has(s));
@@ -84,9 +89,10 @@ export class AuthorizationService {
     const grant = this.grantFor(principal, permission);
     if (grant.kind === 'unscoped') return { kind: 'all' };
     if (grant.kind === 'scoped') {
-      const constraints = grant.scopes
-        .map((s) => this.policies.get(s)!.toConstraint(principal))
-        .filter((c): c is Record<string, string | null> => c !== null);
+      const constraints = grant.scopes.flatMap((s) => {
+        const c = this.policies.get(s)!.toConstraint(principal);
+        return c === null ? [] : Array.isArray(c) ? c : [c];
+      });
       if (constraints.length > 0) return { kind: 'any-of', constraints };
     }
     this.recordDenial(principal, permission);

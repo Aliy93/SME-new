@@ -153,8 +153,12 @@ export const appConfigSchema = z.object({
     .default({ apiBasePath: '/api', backendVersion: 'v1', timeoutMs: 15_000, retries: 2 }),
   auth: z
     .object({
-      /** Client idle timeout before automatic sign-out. */
-      idleTimeoutMinutes: z.number().int().min(1).max(240).default(15),
+      /**
+       * A console idle timeout stricter than the security policy, if wanted. Left
+       * out, the console signs out at the policy's idle timeout (the backend's
+       * SESSION_IDLE_TIMEOUT_SECONDS), so the two never disagree.
+       */
+      idleTimeoutMinutes: z.number().int().min(1).max(240).optional(),
       /** Warning shown this many seconds before the idle sign-out. */
       idleWarningSeconds: z.number().int().min(10).max(600).default(60),
       /** Absolute maximum session lifetime (hours). */
@@ -177,7 +181,6 @@ export const appConfigSchema = z.object({
         .default({ enabled: true, methods: ['TOTP', 'SMS'] }),
     })
     .default({
-      idleTimeoutMinutes: 15,
       idleWarningSeconds: 60,
       sessionMaxAgeHours: 8,
       refreshLeewaySeconds: 60,

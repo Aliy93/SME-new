@@ -48,3 +48,17 @@ it('keeps a borrower’s identity to the Approver: no other lending role asks fo
     expect(role.permissions, role.code).not.toContain('lending.borrowers:approve');
   }
 });
+
+describe('the Finance role', () => {
+  const finance = permissionsOf('FINANCE');
+
+  it('runs the daily accrual batch, as the accounting page says platform finance staff may', () => {
+    expect(finance).toContain('lending.accounting:update');
+  });
+
+  it('still only asks for money to move: someone else approves', () => {
+    expect(finance).toEqual(expect.arrayContaining(['lending.accounting:read', 'lending.accounting:create']));
+    expect(finance.filter((p) => p.endsWith(':approve'))).toEqual([]);
+    expect(finance).not.toContain('lending.accounting:delete');
+  });
+});

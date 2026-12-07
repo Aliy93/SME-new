@@ -31,7 +31,7 @@ export const appConfig = defineAppConfig({
   },
   environment: (process.env.NODE_ENV as 'development' | 'production' | 'test') ?? 'development',
   auth: {
-    idleTimeoutMinutes: 15,
+    // No idleTimeoutMinutes: the console follows the security policy (backend, 30 minutes).
     idleWarningSeconds: 60,
     sessionMaxAgeHours: 8,
     refreshLeewaySeconds: 60,

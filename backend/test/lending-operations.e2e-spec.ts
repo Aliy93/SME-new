@@ -45,6 +45,26 @@ describe('the accrual run', () => {
     const jdoe = await api.as('jdoe');
     expect((await jdoe.post('/api/v1/lending/accounting/accruals')).status).toBe(403);
   });
+
+  it('is open to Finance, and two runs at once post each accrual once', async () => {
+    const finance = await api.as('finance');
+    const admin = await api.as('admin');
+    const [one, two] = await Promise.all([
+      finance.post<{ failed: number }>('/api/v1/lending/accounting/accruals'),
+      admin.post<{ failed: number }>('/api/v1/lending/accounting/accruals'),
+    ]);
+    expect(one.status, JSON.stringify(one.body.error)).toBe(200);
+    expect(two.status, JSON.stringify(two.body.error)).toBe(200);
+    expect(one.body.data.failed + two.body.data.failed).toBe(0);
+    // A journal posted twice would leave a receivable above what the loans owe.
+    const providers = await admin.get<Array<{ id: string }>>('/api/v1/lending/providers?pageSize=100');
+    for (const { id } of providers.body.data) {
+      const checks = await finance.get<Array<{ ok: boolean; check: string }>>(
+        `/api/v1/lending/accounting/verification?providerId=${id}`,
+      );
+      expect(checks.body.data.filter((c) => !c.ok)).toEqual([]);
+    }
+  });
 });
 
 describe('the payment callback', () => {

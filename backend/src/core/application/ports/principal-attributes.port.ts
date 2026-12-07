@@ -31,6 +31,17 @@ export interface PrincipalAttributeContributor {
    * person confined by one of these attributes, whatever their roles say.
    */
   readonly withholds?: readonly string[];
+  /**
+   * Permissions over the whole bank ("users:read") that a confined person keeps
+   * only for their own slice: with a value for `key`, an unscoped grant of one
+   * of them works only within `scope`, a ScopePolicy the feature registers
+   * (without that policy it works nowhere).
+   */
+  readonly narrows?: {
+    readonly key: string;
+    readonly scope: string;
+    readonly permissions: readonly string[];
+  };
   resolve(userId: string): Promise<Record<string, string | null>>;
 }
 
@@ -42,6 +53,8 @@ export interface PrincipalAttributes {
   scopingKeys(): string[];
   /** Is this permission withheld from a person with these attributes? */
   withheld(attributes: Record<string, string | null>, permission: string): boolean;
+  /** The scope an unscoped grant of this permission is narrowed to for such a person, if any. */
+  narrowedScope?(attributes: Record<string, string | null>, permission: string): string | null;
 }
 
 export const PRINCIPAL_ATTRIBUTES = Symbol('PrincipalAttributes');

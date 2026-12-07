@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
-import { requireUser } from '@/features/auth/api/session';
+import { getSession, requireUser } from '@/features/auth/api/session';
 import { PermissionsProvider } from '@/features/auth/components/permissions-provider';
 import { SessionGuard } from '@/features/auth/components/session-guard';
 import { SidebarUserCard } from '@/features/auth/components/sidebar-user-card';
@@ -28,6 +28,9 @@ import { ThemeSwitcher } from '@/shared/theme/theme-switcher';
  */
 export default async function AppLayout({ children }: Readonly<{ children: ReactNode }>) {
   const user = await requireUser();
+  // The idle timeout the session was given (the security policy), so the warning
+  // and the sign-out here are those the server applies.
+  const idleTimeoutSeconds = (await getSession())?.idleTimeoutSeconds ?? 30 * 60;
   const t = await getTranslations();
 
   const filtered = filterNavigation(appConfig.navigation, {
@@ -114,7 +117,7 @@ export default async function AppLayout({ children }: Readonly<{ children: React
         {children}
       </Layout>
       <SessionGuard
-        idleTimeoutSeconds={auth.idleTimeoutMinutes * 60}
+        idleTimeoutSeconds={idleTimeoutSeconds}
         warningSeconds={auth.idleWarningSeconds}
       />
     </PermissionsProvider>

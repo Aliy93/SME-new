@@ -44,6 +44,7 @@ import {
   OffersChoiceSchema,
   Money,
   PaymentStatusDto,
+  PendingPaymentDto,
   ProfileDto,
   ProviderCreditDto,
   RepayStartedDto,
@@ -389,6 +390,21 @@ export class BorrowerAppController extends BaseController {
     await enforceLimit(this.limits, res, 'paymentInitiation', ctx.borrower.id);
     const started = await this.app.repay(session(ctx), id, cents(body.amount));
     return this.ok({ ...started, expiresAt: started.expiresAt?.toISOString() ?? null });
+  }
+
+  // Before payments/:transactionId, which would take "pending" for an id.
+  @Get('payments/pending')
+  @ApiOperation({ summary: "The borrower's wallet payment still in flight, if any (to pick the wait back up)" })
+  @ApiEnvelope(200, 'Pending payment', PendingPaymentDto)
+  async pendingPayment(@CurrentBorrower() ctx: BorrowerContext): Promise<ApiResult<ApiDto<typeof PendingPaymentDto>>> {
+    const pending = await this.app.pendingPayment(session(ctx));
+    return this.ok({
+      payment: pending && {
+        ...pending,
+        startedAt: pending.startedAt.toISOString(),
+        expiresAt: pending.expiresAt.toISOString(),
+      },
+    });
   }
 
   @Get('payments/:transactionId')

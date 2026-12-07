@@ -90,6 +90,21 @@ export const useBorrowerAccounts = () =>
  * seconds until it is confirmed or `until` (ms since epoch) passes. A reported
  * failure is polled on too: a confirmation can still overtake it.
  */
+/** The wallet payment in flight, as the server keeps it: read when the app loads, to pick the wait back up. */
+export const usePendingPayment = () =>
+  useLendingData<'GET /lending/app/payments/pending'>('/payments/pending', undefined, {
+    ...B,
+    background: true,
+  });
+
+/** One loan, read once (no polling): what a resumed payment goes to. */
+export const useLoanOnce = (id: string | null) =>
+  useLendingData<'GET /lending/app/loans/{id}'>(`/loans/${seg(id ?? '')}`, undefined, {
+    ...B,
+    enabled: !!id,
+    background: true,
+  });
+
 export const usePaymentStatus = (transactionId: string | null, until = Number.POSITIVE_INFINITY) =>
   useLendingData<'GET /lending/app/payments/{transactionId}'>(
     `/payments/${seg(transactionId ?? '')}`,

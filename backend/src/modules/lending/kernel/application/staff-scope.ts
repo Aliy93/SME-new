@@ -3,9 +3,12 @@ import {
   PRINCIPAL_ATTRIBUTES,
   type PrincipalAttributes,
 } from '#core/application/ports/principal-attributes.port.js';
-import type { Principal } from '#core/application/security/principal.js';
+import type { Principal, ResourceContext } from '#core/application/security/principal.js';
+import { AuthorizationService } from '#modules/authorization/application/authorization.service.js';
+import type { ScopePolicy } from '#modules/authorization/application/scope-policy.js';
 import { parseUnits, unitKey, type StaffUnit } from '#modules/lending/domain/branches.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
+import { BRANCH_DIRECTORY, type BranchDirectory } from './ports/branch-directory.port.js';
 import { STAFF_SCOPES, type StaffScopeRepository } from './ports/staff-scope.repository.js';
 
 /** The principal attribute carrying a person's provider (null: platform staff). */
@@ -13,6 +16,38 @@ export const PROVIDER_ATTRIBUTE = 'providerId';
 
 /** The principal attribute carrying a person's branches and districts (null: every branch). */
 export const UNIT_ATTRIBUTE = 'lendingUnits';
+
+/** The branch codes those units cover, districts spelled out (null: every branch). */
+export const BRANCHES_ATTRIBUTE = 'lendingBranches';
+
+/** The slice a confined person's bank-wide reading rights are narrowed to. */
+export const BRANCHES_SCOPE = 'lending-branches';
+
+/**
+ * Reading rights over the whole bank that staff confined to some branches keep
+ * for those branches only: other people's accounts (and themselves).
+ */
+export const NARROWED_PERMISSIONS: readonly string[] = ['users:read'];
+
+/** The branch codes a person's units cover. */
+export function branchesOf(principal: Principal): string[] {
+  return (principal.attributes[BRANCHES_ATTRIBUTE] ?? '').split(',').filter(Boolean);
+}
+
+/**
+ * Staff confined to branches see the accounts of those branches and their own:
+ * an account is placed by its branch code, so one with no branch is not theirs.
+ */
+export const BranchesScopePolicy: ScopePolicy = {
+  scope: BRANCHES_SCOPE,
+  isSatisfied: (principal: Principal, resource: ResourceContext) =>
+    resource.ownerId === principal.userId ||
+    branchesOf(principal).includes(String(resource.attributes?.['branchCode'] ?? '')),
+  toConstraint: (principal: Principal) => [
+    { ownerId: principal.userId },
+    ...branchesOf(principal).map((code) => ({ branchCode: code })),
+  ],
+};
 
 /**
  * What covers the whole bank, and would let a confined person step outside
@@ -100,13 +135,17 @@ export class StaffScopeAttributes implements OnModuleInit {
   constructor(
     @Inject(PRINCIPAL_ATTRIBUTES) private readonly attributes: PrincipalAttributes,
     @Inject(STAFF_SCOPES) private readonly scopes: StaffScopeRepository,
+    @Inject(BRANCH_DIRECTORY) private readonly directory: BranchDirectory,
+    private readonly authz: AuthorizationService,
   ) {}
 
   onModuleInit(): void {
+    this.authz.registerPolicy(BranchesScopePolicy);
     this.attributes.register({
-      keys: [PROVIDER_ATTRIBUTE, UNIT_ATTRIBUTE],
+      keys: [PROVIDER_ATTRIBUTE, UNIT_ATTRIBUTE, BRANCHES_ATTRIBUTE],
       scoping: [PROVIDER_ATTRIBUTE, UNIT_ATTRIBUTE],
       withholds: WITHHELD_PERMISSIONS,
+      narrows: { key: UNIT_ATTRIBUTE, scope: BRANCHES_SCOPE, permissions: NARROWED_PERMISSIONS },
       resolve: async (userId) => {
         const [provider, units] = await Promise.all([
           this.scopes.providerOf(userId),
@@ -115,8 +154,20 @@ export class StaffScopeAttributes implements OnModuleInit {
         return {
           [PROVIDER_ATTRIBUTE]: provider,
           [UNIT_ATTRIBUTE]: units.map(unitKey).join(',') || null,
+          [BRANCHES_ATTRIBUTE]: units.length ? (await this.branchCodes(units)).join(',') : null,
         };
       },
     });
+  }
+
+  /** The branches of these units: a district stands for every branch in it. */
+  private async branchCodes(units: readonly StaffUnit[]): Promise<string[]> {
+    const branches = await this.directory.branches();
+    const codes = new Set<string>();
+    for (const unit of units) {
+      if (unit.kind === 'BRANCH') codes.add(unit.code);
+      else for (const b of branches) if (b.district === unit.code) codes.add(b.code);
+    }
+    return [...codes].sort();
   }
 }

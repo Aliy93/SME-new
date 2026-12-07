@@ -5,9 +5,11 @@ import { filterNavigation, type NavItem } from '@/infrastructure/config/navigati
 
 /**
  * Where a signed-in person starts: the console's home page when they may open
- * it, otherwise the first page of their own menu. Staff without the lending
- * dashboard (an administrator of users, a branch manager) were sent to it all
- * the same and met "Access denied" straight after signing in.
+ * it, otherwise the first page of their menu that their rights open (pages
+ * everyone has, such as Approvals or Notifications, do not count), otherwise
+ * My profile. Staff without the lending dashboard were sent to it all the same
+ * and met "Access denied"; a standard user, who may read only their own record,
+ * started on a staff list holding only themselves.
  */
 export function homePathFor(user: {
   permissions: readonly string[];
@@ -19,12 +21,17 @@ export function homePathFor(user: {
     isFeatureEnabled: (f) => isFeatureEnabled(appConfig, f),
   });
   const pages: string[] = [];
+  const working: string[] = [];
   const walk = (items: NavItem[]) => {
     for (const item of items) {
-      if (item.href) pages.push(item.href);
+      if (item.href) {
+        pages.push(item.href);
+        if (item.permissions?.length || item.roles?.length) working.push(item.href);
+      }
       if (item.children) walk(item.children);
     }
   };
   sections.forEach((s) => walk(s.items));
-  return pages.includes(appConfig.app.homePath) ? appConfig.app.homePath : (pages[0] ?? '/profile');
+  if (pages.includes(appConfig.app.homePath)) return appConfig.app.homePath;
+  return working[0] ?? '/profile';
 }

@@ -10,10 +10,12 @@ export interface ScopePolicy {
   isSatisfied(principal: Principal, resource: ResourceContext): boolean;
   /**
    * Row filter for list queries, expressed on resource attributes
-   * (e.g. { branchCode: 'ADD01' }). `null` means the scope cannot be
-   * expressed as a filter and the list is denied.
+   * (e.g. { branchCode: 'ADD01' }); several filters match any of them.
+   * `null` means the scope cannot be expressed as a filter and the list is denied.
    */
-  toConstraint(principal: Principal): Record<string, string | null> | null;
+  toConstraint(
+    principal: Principal,
+  ): Record<string, string | null> | Array<Record<string, string | null>> | null;
 }
 
 /** `:own` — the resource belongs to the caller. */

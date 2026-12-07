@@ -325,6 +325,22 @@ export class BorrowerAppUseCases {
     });
   }
 
+  /** The borrower's wallet payment still in flight, with what the waiting screen shows. */
+  async pendingPayment(s: BorrowerSession) {
+    const pending = await this.payments.pendingPaymentOf(s.borrower.id);
+    if (!pending) return null;
+    const row = await this.queries.loan(s.borrower.id, pending.loanId);
+    if (!row) return null;
+    const view = buildLoanView(row.loan, row);
+    return {
+      ...pending,
+      loanNumber: view.loanNumber,
+      currency: view.currency,
+      productName: row.productName,
+      providerName: row.providerName,
+    };
+  }
+
   async payment(s: BorrowerSession, transactionId: string) {
     const payment = await this.queries.payment(s.borrower.id, transactionId);
     if (!payment) throw new ApiError(404, 'Payment not found.');
