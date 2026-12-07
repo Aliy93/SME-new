@@ -18,6 +18,9 @@
       "action": "ድርጊት"
     },
     "sources": {
+      "borrowers": "ተበዳሪዎች",
+      "loans": "ብድሮች",
+      "applications": "ማመልከቻዎች",
       "users": "ተጠቃሚዎች",
       "roles": "ሚናዎች",
       "reference-data": "የማጣቀሻ መረጃ",

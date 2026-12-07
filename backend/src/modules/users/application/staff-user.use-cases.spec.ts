@@ -1,5 +1,5 @@
 import type { Principal } from '#core/application/security/principal.js';
-import { ForbiddenError } from '#core/domain/errors/app-error.js';
+import { ForbiddenError, ValidationError } from '#core/domain/errors/app-error.js';
 import { SYSTEM_ROLES } from '#modules/authorization/domain/permission-catalogue.js';
 import { grantsUnscoped } from '#modules/authorization/domain/permission.js';
 import { User } from '../domain/user.entity.js';
@@ -138,6 +138,16 @@ describe('managing privileged accounts', () => {
     expect(user.email).toBe('new@nib.et');
   });
 
+  it('an administrator gives the standard User role and a branch manager role', async () => {
+    // users:read covers what the User role gives (users:read:own), and the
+    // branch forms of what the administrator holds everywhere.
+    const user = account('USER');
+    const { update, recordDenial } = setup(user);
+    await update.execute(change(user, actor('ADMIN'), { roles: ['USER', 'BRANCH_MANAGER'] }));
+    expect(user.roleCodes).toEqual(['USER', 'BRANCH_MANAGER']);
+    expect(recordDenial).not.toHaveBeenCalled();
+  });
+
   it('an administrator can still lock, disable, unlock and sign out lending staff', async () => {
     const user = account('LOAN_OFFICER');
     const { update, unlock, endSessions, sessions } = setup(user);
@@ -189,6 +199,26 @@ describe('a change of what an account may do', () => {
     const { update, sessions } = setup(user);
     await update.execute(change(user, admin, { roles: ['USER', 'AUDITOR'] }));
     expect(sessions.terminateAllForUser).toHaveBeenCalledWith(user.id, 'role_changed');
+  });
+
+  it('moves it only to an open branch on the list, and lets it keep one that closed', async () => {
+    const user = account('USER'); // in HQ, which has since closed
+    const { repository, sessions } = setup(user);
+    const branches = { isOpen: (code: string) => Promise.resolve(code === 'ADD01') };
+    const update = new UpdateUserUseCase(
+      repository as never,
+      { run: <T>(work: () => Promise<T>) => work() } as never,
+      sessions,
+      { assert: () => undefined, recordDenial: vi.fn() } as never,
+      branches,
+    );
+    await expect(update.execute(change(user, admin, { branchCode: 'NOWHERE' }))).rejects.toThrow(
+      ValidationError,
+    );
+    await update.execute(change(user, admin, { branchCode: 'HQ', fullName: 'Renamed' }));
+    expect(user.branchCode).toBe('HQ');
+    await update.execute(change(user, admin, { branchCode: 'ADD01' }));
+    expect(user.branchCode).toBe('ADD01');
   });
 
   it('ends its sessions when the branch changes', async () => {

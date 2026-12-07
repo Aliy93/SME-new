@@ -7,7 +7,7 @@ import {
 import { lendingCheckers } from '#modules/lending/domain/access/lending-permissions.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
 import { formatMoney, parseUserAmount } from '#modules/lending/domain/money.js';
-import { applyingActor } from '#modules/lending/kernel/application/actor.js';
+import { applyingActor, makerName } from '#modules/lending/kernel/application/actor.js';
 import { displayContext, oneOff, text } from '#modules/lending/kernel/application/approval-display.js';
 import { consolePages } from '#modules/lending/kernel/application/console-pages.js';
 import { LendingSettings } from '#modules/lending/kernel/application/lending-settings.js';
@@ -145,7 +145,7 @@ export class AccountingApprovalHandlers implements OnModuleInit {
             providerId: p.providerId,
             amount: amountOf(p.amount),
             reference: p.reference,
-            requestedBy: maker.username,
+            requestedBy: makerName(maker, context),
           },
           applyingActor(maker, context),
         );

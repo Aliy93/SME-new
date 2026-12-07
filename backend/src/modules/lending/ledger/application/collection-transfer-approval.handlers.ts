@@ -9,7 +9,7 @@ import { COLLECTION_LABELS, type CollectionComponent } from '#modules/lending/do
 import { dayToIso, formatDay, isoToDay } from '#modules/lending/domain/business-date.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
 import { centsToDecimal, formatMoney, parseUserAmount } from '#modules/lending/domain/money.js';
-import { applyingActor } from '#modules/lending/kernel/application/actor.js';
+import { applyingActor, makerName } from '#modules/lending/kernel/application/actor.js';
 import { displayContext, oneOff, text } from '#modules/lending/kernel/application/approval-display.js';
 import { consolePages } from '#modules/lending/kernel/application/console-pages.js';
 import { LendingSettings } from '#modules/lending/kernel/application/lending-settings.js';
@@ -89,7 +89,7 @@ export class CollectionTransferApprovalHandlers implements OnModuleInit {
         };
       },
       execute: async (p, maker, context) =>
-        (await this.transfers.record(inputOf(p), maker.username, applyingActor(maker, context))).journalNo,
+        (await this.transfers.record(inputOf(p), makerName(maker, context), applyingActor(maker, context))).journalNo,
       present: async (p, request) => {
         const ctx = displayContext(await this.settings.currency());
         const name = await this.directory.providerName(p.providerId);

@@ -2,6 +2,9 @@ import { z } from 'zod';
 import { apiSchema, type ApiDto } from '#core/presentation/openapi/api-schema.js';
 import type { SecurityPolicy } from '#modules/users/domain/password-policy.js';
 
+/** Whether a password reset link still works. */
+export const ResetLinkDto = apiSchema('PasswordResetLink', z.object({ usable: z.boolean() }));
+
 /** Public (pre-authentication) view of the password rules. */
 export const PasswordPolicyDto = apiSchema(
   'PasswordPolicy',

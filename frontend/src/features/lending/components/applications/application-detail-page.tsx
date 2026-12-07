@@ -361,11 +361,14 @@ export function ApplicationDetailPage({ id }: Readonly<{ id: string }>) {
                         ? '—'
                         : `${now.limits.cyclePercent}%${now.limits.cycleStage ? ` · ${now.limits.cycleStage}` : ''}`,
                     ],
+                    // The limit first, then what is owed is taken off it: what is left is
+                    // the most that can be approved today (the figure in the heading).
+                    [t('limits.ceiling'), <Money key="c" value={now.limits.ceiling} />],
                     [
                       t('limits.owed'),
                       <Money key="o" value={now.limits.outstandingWithProvider} />,
                     ],
-                    [t('limits.ceiling'), <Money key="c" value={now.limits.ceiling} strong />],
+                    [t('limits.available'), <Money key="a" value={now.maxAmount} strong />],
                   ] as const
                 ).map(([label, value]) => (
                   <div key={label} className="flex justify-between gap-3">

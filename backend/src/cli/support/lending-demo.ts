@@ -214,9 +214,11 @@ export async function seedLendingDemo(
           { minCount: 3, percent: 100 },
         ],
       }),
+      // Scores below the first tier get nothing (SCORE_TOO_LOW). Not a tier of
+      // ETB 0: tiers must be positive, so the console could not save the product's
+      // tiers again with one.
       tiers: {
         create: [
-          { minScore: 0, maxScore: 39, maxAmount: '0.00' },
           { minScore: 40, maxScore: 69, maxAmount: '30000.00' },
           { minScore: 70, maxScore: 100, maxAmount: '100000.00' },
         ],
@@ -244,9 +246,11 @@ export async function seedLendingDemo(
       requiresReview: true,
       requiresScoring: true,
       documentTypeIds: JSON.stringify([tradeLicence.id, proforma.id]),
+      // Scores below the first tier get nothing (SCORE_TOO_LOW). Not a tier of
+      // ETB 0: tiers must be positive, so the console could not save the product's
+      // tiers again with one.
       tiers: {
         create: [
-          { minScore: 0, maxScore: 59, maxAmount: '0.00' },
           { minScore: 60, maxScore: 79, maxAmount: '150000.00' },
           { minScore: 80, maxScore: 100, maxAmount: '300000.00' },
         ],

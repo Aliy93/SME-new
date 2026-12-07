@@ -324,6 +324,24 @@ describe('offers', () => {
       expect((await admin.put(`/api/v1/lending/borrowers/${p.id}/offers`, { accepts: true })).status).toBe(200);
     }
   });
+
+  it('leave out whoever defaulted: the NPL flag clears with the write-off, the default stays', async () => {
+    const everybody = { audience: { group: 'ALL' } };
+    const count = async (purpose: string) =>
+      (await admin.post<{ recipients: number }>('/api/v1/lending/campaigns/preview', draft({ ...everybody, purpose })))
+        .body.data.recipients;
+    const before = { offer: await count('OFFER'), notice: await count('NOTICE') };
+    const third = people[2]!;
+    const loan = await prisma.client.loan.findFirstOrThrow({ where: { borrowerId: third.id, providerId } });
+    await prisma.client.loan.update({ where: { id: loan.id }, data: { status: 'WRITTEN_OFF' } });
+    try {
+      expect(await count('OFFER')).toBe(before.offer - 1);
+      // Service information still reaches them.
+      expect(await count('NOTICE')).toBe(before.notice);
+    } finally {
+      await prisma.client.loan.update({ where: { id: loan.id }, data: { status: loan.status } });
+    }
+  });
 });
 
 describe('limits', () => {

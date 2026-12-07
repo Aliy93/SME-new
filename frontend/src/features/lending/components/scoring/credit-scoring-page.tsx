@@ -157,6 +157,7 @@ function ModelEditor({
                   <Label className="text-xs">{t('model.weight')}</Label>
                   <Input
                     type="number"
+                    aria-label={t('model.weight')}
                     value={param.weight}
                     disabled={!editable}
                     onChange={(e) => setParam(i, { weight: e.target.valueAsNumber || 0 })}

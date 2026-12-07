@@ -407,6 +407,7 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
       describe: async (p, maker) => {
         const product = await this.products.find(p.id);
         assertWholeProvider(maker, product.providerId, 'Product');
+        await this.products.checkStatus(p.id, p.status);
         // A draft was shaped without a checker: its activation carries the whole product.
         const launch = p.status === 'ACTIVE' && product.status === 'DRAFT';
         return {
@@ -452,7 +453,7 @@ export class CatalogueApprovalHandlers implements OnModuleInit {
                     ]
                   : []),
                 'Borrowers who qualify can see and apply for the product as soon as this is approved.',
-                'Refused when approved if the product uses credit scoring but has no amount tiers, or its provider has no scoring model.',
+                'Refused if the product uses credit scoring but has no amount tiers, or its provider has no scoring model: when asked, and again when approved.',
               ]
             : ['No new applications are accepted. Open loans and their repayments continue as normal.'];
         if (p.status !== 'ACTIVE') {

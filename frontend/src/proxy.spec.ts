@@ -169,17 +169,32 @@ describe('proxy', () => {
   });
 
   it('sends signed-in users home from sign-in and the root', async () => {
-    session.token = { appcore: data(['users:read']) };
+    session.token = { appcore: data(['lending.dashboard:read', 'users:read']) };
     for (const path of ['/login', '/']) {
       const res = await proxy(request(path, { cookies: signedIn }));
       expect(new URL(res.headers.get('location')!).pathname).toBe(appConfig.app.homePath);
     }
   });
 
+  it('sends staff without the dashboard to a page of their own menu, not to "Access denied"', async () => {
+    session.token = { appcore: data(['users:read', 'roles:read', 'settings:read']) };
+    for (const path of ['/login', '/']) {
+      const res = await proxy(request(path, { cookies: signedIn }));
+      const home = new URL(res.headers.get('location')!, 'http://localhost:3000');
+      expect(home.pathname).not.toBe(appConfig.app.homePath);
+      // That page opens for them.
+      const opened = await proxy(request(`${home.pathname}${home.search}`, { cookies: signedIn }));
+      expect(opened.status).toBe(200);
+    }
+  });
+
   it('forbids pages the navigation reserves for a permission', async () => {
     session.token = { appcore: data([]) };
+    // The backend confirms the rights before the page is refused.
+    session.refresh.mockResolvedValue(data([]));
     let res = await proxy(request('/users/123', { cookies: signedIn }));
     expect(new URL(res.headers.get('location')!).pathname).toBe('/forbidden');
+    expect(session.refresh).toHaveBeenCalledTimes(1);
 
     session.token = { appcore: data(['users:read']) };
     res = await proxy(request('/users/123', { cookies: signedIn }));
@@ -188,6 +203,30 @@ describe('proxy', () => {
     expect((await proxy(request('/profile', { cookies: signedIn }))).status).toBe(200);
     session.token = { appcore: data([]) };
     expect((await proxy(request('/api/users', { cookies: signedIn }))).status).toBe(200);
+  });
+
+  it('asks the backend again before refusing a page: rights in the cookie may be out of date', async () => {
+    // A change of roles ended the session: sign in again, not "Access denied".
+    session.token = { appcore: data(['users:read:own']) };
+    session.refresh.mockResolvedValue(null);
+    let res = await proxy(request('/audit', { cookies: signedIn }));
+    const location = new URL(res.headers.get('location')!);
+    expect(location.pathname).toBe(appConfig.app.loginPath);
+    expect(location.searchParams.get('reason')).toBe('expired');
+    expect(location.searchParams.get('callbackUrl')).toBe('/audit');
+
+    // Rights given since signing in open the page, with the refreshed cookie.
+    session.refresh.mockResolvedValue(data(['audit:read']));
+    res = await proxy(request('/audit', { cookies: signedIn }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('set-cookie')).toContain(`${SESSION_COOKIE}`);
+
+    // A page the cookie's rights open asks nothing.
+    session.refresh.mockClear();
+    session.token = { appcore: data(['audit:read']) };
+    res = await proxy(request('/audit', { cookies: signedIn }));
+    expect(res.status).toBe(200);
+    expect(session.refresh).not.toHaveBeenCalled();
   });
 
   it('refreshes a session about to expire and forwards the new cookie chunks', async () => {

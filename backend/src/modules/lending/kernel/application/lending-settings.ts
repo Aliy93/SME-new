@@ -215,7 +215,7 @@ export const LENDING_SETTINGS: readonly SettingDefinition[] = [
     type: 'boolean',
     label: 'Borrower SMS',
     description:
-      'Master switch for every borrower message: application updates, disbursement confirmations, repayment receipts and due-date reminders. While off, messages are logged as skipped. Wording and per-message switches are under Notifications.',
+      'Master switch for every borrower message: application updates, disbursement confirmations, repayment receipts and due-date reminders. While off, messages are logged as skipped. Wording and per-message switches are under SMS & email.',
     default: true,
   },
   {

@@ -169,6 +169,13 @@ describe('sign-in', () => {
       clientIp: freshIp(),
     });
     expect(reset.status).toBeGreaterThanOrEqual(400);
+    // The reset page asks first, so a dead link is said to be one before anything is typed.
+    const check = await api.call('POST', '/api/v1/auth/password/reset/check', {
+      body: { token: 'not-a-real-reset-token-000' },
+      clientIp: freshIp(),
+    });
+    expect(check.status).toBe(200);
+    expect(check.body.data).toEqual({ usable: false });
   });
 
   it('refuses an external token exchange for an unknown or disabled provider', async () => {

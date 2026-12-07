@@ -23,7 +23,7 @@ import {
 } from './ports/notification.repositories.js';
 
 /**
- * Borrower SMS. The wording comes from Notifications → Templates, falling back
+ * Borrower SMS. The wording comes from SMS & email → Messages, falling back
  * to the defaults in domain/notification-templates.ts. Every message is logged
  * as it was sent.
  */
@@ -79,7 +79,7 @@ export class SmsBorrowerNotifier implements BorrowerNotifier {
       const skipped = !enabled
         ? 'Borrower SMS is switched off in Settings.'
         : saved && !saved.active
-          ? 'This message is switched off under Notifications → Templates.'
+          ? 'This message is switched off under SMS & email → Messages.'
           : null;
 
       const result = skipped ? null : await this.sms.send(input.phone, body);

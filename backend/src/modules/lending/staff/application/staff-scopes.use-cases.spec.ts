@@ -52,7 +52,13 @@ function setup(current: string | null = null, currentUnits: StaffUnit[] = []) {
     scopes as never,
     {
       providerName: (id: string | null) => Promise.resolve(id === 'prov-1' ? 'Nile Microcredit' : null),
-      providerNames: () => Promise.resolve(new Map([['prov-1', 'Nile Microcredit']])),
+      providerNames: () =>
+        Promise.resolve(
+          new Map([
+            ['prov-1', 'Nile Microcredit'],
+            ['prov-2', 'Abay Lending'],
+          ]),
+        ),
     } as never,
     { findById: (id: string) => Promise.resolve(USERS[id] ?? null) } as never,
     sessions as never,
@@ -70,6 +76,19 @@ function setup(current: string | null = null, currentUnits: StaffUnit[] = []) {
   );
   return { useCases, scopes, sessions, audit, recordDenial };
 }
+
+describe('what a staff member may be confined to', () => {
+  it('lists the branches, districts and providers, the providers by name', async () => {
+    const { useCases } = setup(null);
+    const units = await useCases.units();
+    expect(units.branches.map((b) => b.code)).toEqual(['ADD01', 'BHD01']);
+    expect(units.districts).toEqual([{ code: 'AA', name: 'Addis Ababa' }]);
+    expect(units.providers).toEqual([
+      { id: 'prov-2', name: 'Abay Lending' },
+      { id: 'prov-1', name: 'Nile Microcredit' },
+    ]);
+  });
+});
 
 describe('assigning a staff member to a provider', () => {
   it('limits the member to the provider, ends their sessions so it applies now, and records it', async () => {

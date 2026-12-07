@@ -23,6 +23,7 @@ describe('reference data', () => {
     code: string;
     version: number;
     itemCount: number;
+    activeCount: number;
   }
   interface Item {
     id: string;
@@ -87,6 +88,16 @@ describe('reference data', () => {
         label: 'One (old)',
       });
       expect([200, 202]).toContain(updated.status);
+      if (updated.status === 200) {
+        // The list read alone counts its active items as the page of lists does.
+        const alone = (await admin.get<Type>(`/api/v1/reference-data/types/${code}`)).body.data;
+        const listed = (
+          await admin.get<Type[]>(`/api/v1/reference-data/types?pageSize=100&search=${code}`)
+        ).body.data.find((t) => t.code === code)!;
+        expect(alone.activeCount).toBe(0);
+        expect(alone.activeCount).toBe(listed.activeCount);
+        expect(alone.itemCount).toBe(1);
+      }
       const lookup = await user.get(
         `/api/v1/reference-data/lookups/${code}?locale=am&includeInactive=true`,
       );

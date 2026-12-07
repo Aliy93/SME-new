@@ -122,12 +122,25 @@ export class StaffScopesUseCases {
   }
 
   /** The branches and districts to choose from. */
-  async units(locale?: string): Promise<{ branches: LendingBranch[]; districts: LendingDistrict[] }> {
-    const [branches, districts] = await Promise.all([
+  /**
+   * What a person may be confined to: branches, districts and providers. The
+   * providers come with them because whoever manages users (users:update) may
+   * confine staff to one without reading the lending catalogue itself.
+   */
+  async units(locale?: string): Promise<{
+    branches: LendingBranch[];
+    districts: LendingDistrict[];
+    providers: Array<{ id: string; name: string }>;
+  }> {
+    const [branches, districts, names] = await Promise.all([
       this.branches.branches(locale),
       this.branches.districts(locale),
+      this.directory.providerNames(),
     ]);
-    return { branches, districts };
+    const providers = [...names]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return { branches, districts, providers };
   }
 
   /** A person the caller holds the permission for: anyone, their branch, or themselves. */

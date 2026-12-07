@@ -37,6 +37,7 @@ const {
 } = await import('./auth/api/auth.routes');
 const { exportUsers, importUsers } = await import('./users/api/users.routes');
 const { listStaffScopes } = await import('./lending/api/staff.routes');
+const { updateSettings } = await import('./settings/api/settings.routes');
 const { quickSearch: search } = await import('./quick-search/api/search.routes');
 const { needsRefresh, refreshSession } = await import('./auth/api/session-refresh');
 const { AuthError } = await import('next-auth');
@@ -285,12 +286,61 @@ describe('quick search', () => {
         },
       ],
     });
+    const borrower = { id: 'b1', fullName: 'Tewodros Assefa', phoneNumber: '251910000007' };
+    bff.reply('GET /lending/borrowers', { data: [{ ...borrower, status: 'ACTIVE' }] });
+    bff.reply('GET /lending/loans', {
+      data: [
+        {
+          id: 'l1',
+          loanNumber: 'LN-000013',
+          borrower,
+          productName: 'Equipment Loan 90',
+          status: 'ACTIVE',
+        },
+      ],
+    });
+    bff.reply('GET /lending/applications', {
+      data: [
+        {
+          id: 'p1',
+          applicationNo: 'AP-000013',
+          borrower,
+          providerName: 'Addis SME Finance',
+          status: 'APPROVED',
+        },
+      ],
+    });
     const uuid = crypto.randomUUID();
     const res = await invoke(search, { url: `/api/search?q=${uuid}` });
     expect(res.json!.data.failed).toEqual(['reference-data']);
     expect(res.json!.data.records.map((r: { source: string }) => r.source)).toEqual(
-      expect.arrayContaining(['users', 'roles', 'approvals', 'audit']),
+      expect.arrayContaining([
+        'borrowers',
+        'loans',
+        'applications',
+        'users',
+        'roles',
+        'approvals',
+        'audit',
+      ]),
     );
+    // A borrower, a loan and an application, each leading to its page.
+    expect(
+      res.json!.data.records.filter((r: { href: string }) => r.href.startsWith('/admin/')),
+    ).toEqual([
+      expect.objectContaining({
+        title: 'Tewodros Assefa',
+        subtitle: '0910 00 00 07',
+        href: '/admin/borrowers/b1',
+      }),
+      expect.objectContaining({
+        title: 'LN-000013',
+        subtitle: 'Tewodros Assefa · Equipment Loan 90',
+        href: '/admin/loans/l1',
+      }),
+      expect.objectContaining({ title: 'AP-000013', href: '/admin/applications/p1' }),
+    ]);
+    expect(bff.calls.find((c) => c.path === '/lending/loans')?.query).toMatchObject({ q: uuid });
     const short = await invoke(search, { url: '/api/search?q=a' });
     expect(short.json!.data.records).toEqual([]);
   });
@@ -369,5 +419,25 @@ describe('lending staff', () => {
     const res = await invoke(listStaffScopes, { url: `/api/lending/staff-scopes?userIds=${ids}` });
     expect(res.status).toBe(200);
     expect(bff.calls.at(-1)!.query).toMatchObject({ userIds: ids });
+  });
+});
+
+describe('settings', () => {
+  it('passes on that shielded settings went for approval, so the page does not say saved', async () => {
+    await signedIn(['settings:manage']);
+    bff.reply('PATCH /settings', {
+      data: { groups: [], values: {} },
+      message: 'Settings: 1 sent for approval.',
+      meta: { approval: { id: 'ap-1', status: 'PENDING' } },
+      status: 202,
+    });
+    const res = await invoke(updateSettings, {
+      method: 'PATCH',
+      url: '/api/settings',
+      body: { values: { 'lending.disbursementsEnabled': false } },
+    });
+    expect(res.status).toBe(202);
+    expect(res.json!.meta).toMatchObject({ approval: { id: 'ap-1' } });
+    expect(res.json!.message).toBe('Settings: 1 sent for approval.');
   });
 });

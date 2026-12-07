@@ -77,7 +77,7 @@ export class CampaignApprovalHandlers implements OnModuleInit {
             `The group is fixed when you approve; each person gets the message once (${parts} SMS part${parts === 1 ? '' : 's'} each).`,
             `At most ${limit} messages a day, between ${from}:00 and ${to}:00: about ${days} day${days === 1 ? '' : 's'}.`,
             campaign.purpose === 'OFFER'
-              ? `An offer: ${count.optedOut} borrowers who asked for none are left out, and nobody seriously overdue gets it.`
+              ? `An offer: ${count.optedOut} borrowers who asked for none are left out, and nobody seriously overdue or with a written-off loan gets it.`
               : 'Service information: it also goes to borrowers who asked for no offers. Reject it if it advertises something.',
           ],
           rows: [

@@ -258,9 +258,9 @@ function UploadDialog({
       >
         {result ? (
           <div className="space-y-3 text-sm">
-            <Alert tone="success" title={t('loaded', { count: result.list.entryCount })}>
+            <Alert tone="success" title={t('loaded', { count: result.summary.total })}>
               {t('summary', {
-                total: result.summary.total,
+                total: result.summary.inFile,
                 added: result.summary.added,
                 removed: result.summary.removed,
                 duplicates: result.summary.duplicatesInFile,

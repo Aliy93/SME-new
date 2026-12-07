@@ -3,9 +3,10 @@
 import { ArrowLeft, Calculator, Pencil, Plus, Power, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { usePermissions } from '@/features/auth/components/permissions-provider';
 import type { ApiSchemas } from '@/shared/api';
+import { isApiClientError } from '@/shared/errors/api-client-error';
 import { describeError } from '@/shared/errors/error-messages';
 import { useSaveFeedback } from '@/shared/hooks/use-save-feedback';
 import { formatDate } from '@/shared/lib/format';
@@ -154,6 +155,10 @@ function Tiers({ product, editable }: Readonly<{ product: Product; editable: boo
   const feedback = useSaveFeedback();
   const replace = useReplaceProductTiers();
   const [draft, setDraft] = useState<Tier[] | null>(null);
+  // Each box carries its column's name, so a screen reader says what it is.
+  const fieldId = useId();
+  // What the server found wrong with each box ("1.minScore"), shown under it.
+  const [issues, setIssues] = useState<Record<string, string>>({});
   const [reason, setReason] = useState('');
   // A draft product's tiers are saved at once; a live product's wait for a checker.
   const isDraft = product.status === 'DRAFT';
@@ -179,34 +184,57 @@ function Tiers({ product, editable }: Readonly<{ product: Product; editable: boo
           {rows.map((row, i) => (
             <div key={i} className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2">
               <div>
-                <Label className="text-xs">{t('tiers.minScore')}</Label>
+                <Label htmlFor={`${fieldId}-${i}-min`} className="text-xs">
+                  {t('tiers.minScore')}
+                </Label>
                 <Input
+                  id={`${fieldId}-${i}-min`}
+                  aria-invalid={issues[`${i}.minScore`] ? true : undefined}
+                  aria-describedby={issues[`${i}.minScore`] ? `${fieldId}-${i}-min-err` : undefined}
                   type="number"
                   value={row.minScore}
                   onChange={(e) => set(i, { minScore: e.target.valueAsNumber || 0 })}
                 />
+                <TierIssue id={`${fieldId}-${i}-min-err`} message={issues[`${i}.minScore`]} />
               </div>
               <div>
-                <Label className="text-xs">{t('tiers.maxScore')}</Label>
+                <Label htmlFor={`${fieldId}-${i}-max`} className="text-xs">
+                  {t('tiers.maxScore')}
+                </Label>
                 <Input
+                  id={`${fieldId}-${i}-max`}
+                  aria-invalid={issues[`${i}.maxScore`] ? true : undefined}
+                  aria-describedby={issues[`${i}.maxScore`] ? `${fieldId}-${i}-max-err` : undefined}
                   type="number"
                   value={row.maxScore}
                   onChange={(e) => set(i, { maxScore: e.target.valueAsNumber || 0 })}
                 />
+                <TierIssue id={`${fieldId}-${i}-max-err`} message={issues[`${i}.maxScore`]} />
               </div>
               <div>
-                <Label className="text-xs">{t('tiers.maxAmount')}</Label>
+                <Label htmlFor={`${fieldId}-${i}-amount`} className="text-xs">
+                  {t('tiers.maxAmount')}
+                </Label>
                 <Input
+                  id={`${fieldId}-${i}-amount`}
+                  aria-invalid={issues[`${i}.maxAmount`] ? true : undefined}
+                  aria-describedby={
+                    issues[`${i}.maxAmount`] ? `${fieldId}-${i}-amount-err` : undefined
+                  }
                   inputMode="decimal"
                   value={row.maxAmount}
                   onChange={(e) => set(i, { maxAmount: e.target.value })}
                 />
+                <TierIssue id={`${fieldId}-${i}-amount-err`} message={issues[`${i}.maxAmount`]} />
               </div>
               <Button
                 variant="ghost"
                 size="icon"
                 aria-label={t('tiers.remove')}
-                onClick={() => setDraft(rows.filter((_, j) => j !== i))}
+                onClick={() => {
+                  setDraft(rows.filter((_, j) => j !== i));
+                  setIssues({});
+                }}
               >
                 <Trash2 aria-hidden />
               </Button>
@@ -243,12 +271,19 @@ function Tiers({ product, editable }: Readonly<{ product: Product; editable: boo
             </div>
           )}
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setDraft(null)}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setDraft(null);
+                setIssues({});
+              }}
+            >
               {t('tiers.cancel')}
             </Button>
             <Button
               loading={replace.isPending}
               onClick={async () => {
+                setIssues({});
                 try {
                   const result = await replace.mutateAsync({
                     id: product.id,
@@ -258,6 +293,13 @@ function Tiers({ product, editable }: Readonly<{ product: Product; editable: boo
                   feedback(result.data, t('tiers.saved'));
                   setDraft(null);
                 } catch (error) {
+                  const byField = isApiClientError(error)
+                    ? Object.fromEntries(
+                        error.fieldIssues.map((issue) => [issue.field, issue.message]),
+                      )
+                    : {};
+                  setIssues(byField);
+                  // The boxes say what is wrong; the toast says that something is.
                   toast.error(describeError(error, te).message);
                 }
               }}
@@ -375,4 +417,13 @@ function QuoteCalculator({ product }: Readonly<{ product: Product }>) {
       ) : null}
     </Section>
   );
+}
+
+/** The server's message about one tier box, under it. */
+function TierIssue({ id, message }: Readonly<{ id: string; message?: string }>) {
+  return message ? (
+    <p id={id} role="alert" className="mt-1 text-xs font-medium text-danger">
+      {message}
+    </p>
+  ) : null;
 }

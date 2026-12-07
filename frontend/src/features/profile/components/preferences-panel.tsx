@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { apiFetch } from '@/infrastructure/api/api-fetch';
 import { cn } from '@/shared/lib/cn';
+import { reloadPage } from '@/shared/lib/reload-page';
 import type { ColorMode } from '@/shared/theme/color-mode';
 import { useTheme } from '@/shared/theme/theme-provider';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card';
@@ -56,7 +57,15 @@ export function PreferencesPanel({
   const persist = (next: Preferences) =>
     save.mutate(
       { density, fontScale, ...(formSurfaceChoice ? { formSurface } : {}), ...next },
-      { onSuccess: () => toast.success(t('saved')) },
+      {
+        onSuccess: () => {
+          // Density and text size are in the theme stylesheet the server draws with the
+          // page's security nonce. A refresh in place brings one with another nonce,
+          // which the browser refuses, so the page is loaded again to apply them.
+          if ('density' in next || 'fontScale' in next) reloadPage();
+          else toast.success(t('saved'));
+        },
+      },
     );
 
   return (

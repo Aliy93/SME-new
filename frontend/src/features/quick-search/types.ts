@@ -1,7 +1,15 @@
 /** A record found by the federated server search (GET /api/search). */
 export interface QuickSearchRecord {
   id: string;
-  source: 'users' | 'roles' | 'reference-data' | 'approvals' | 'audit';
+  source:
+    | 'borrowers'
+    | 'loans'
+    | 'applications'
+    | 'users'
+    | 'roles'
+    | 'reference-data'
+    | 'approvals'
+    | 'audit';
   title: string;
   subtitle?: string;
   /** Status shown as a small tag (ACTIVE, PENDING, FAILURE…). */

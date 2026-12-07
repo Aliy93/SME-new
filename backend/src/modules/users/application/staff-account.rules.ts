@@ -1,7 +1,7 @@
 import type { Principal } from '#core/application/security/principal.js';
 import { ForbiddenError } from '#core/domain/errors/app-error.js';
 import type { AuthorizationService } from '#modules/authorization/application/authorization.service.js';
-import { grantsUnscoped, parsePermission } from '#modules/authorization/domain/permission.js';
+import { covers } from '#modules/authorization/domain/permission.js';
 import type { User, UserStatus } from '../domain/user.entity.js';
 import { userResource } from './user-resource.js';
 
@@ -18,19 +18,6 @@ import { userResource } from './user-resource.js';
  */
 
 export const isSuperUser = (principal: Principal): boolean => principal.permissions.includes('*');
-
-/** Does someone holding `held` already have what `permission` gives? */
-function covers(held: string, permission: string): boolean {
-  if (grantsUnscoped(held, permission)) return true;
-  const wanted = parsePermission(permission);
-  // A permission over everything is only covered by one over everything.
-  if (!wanted?.scope) return false;
-  const holder = parsePermission(held);
-  return (
-    holder?.resource === wanted.resource &&
-    (holder.action === wanted.action || holder.action === '*')
-  );
-}
 
 /** What the account holds and the principal does not. */
 export function permissionsBeyond(principal: Principal, user: User): string[] {

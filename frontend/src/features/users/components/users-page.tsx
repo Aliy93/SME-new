@@ -24,7 +24,7 @@ import { describeError } from '@/shared/errors/error-messages';
 import { useListParams } from '@/shared/hooks/use-list-params';
 import { formatDateTime, initials } from '@/shared/lib/format';
 import { signInLabel } from '@/shared/lib/phone';
-import { Tag } from '@/shared/ui/badge';
+import { Badge, Tag } from '@/shared/ui/badge';
 import { Button } from '@/shared/ui/button';
 import {
   DataTable,
@@ -126,7 +126,12 @@ function userColumns(
       id: 'status',
       header: t('columns.status'),
       sortable: true,
-      cell: (u) => <UserStatusBadge status={u.status} />,
+      cell: (u) =>
+        u.deletedAt ? (
+          <Badge tone="neutral">{t('status.DELETED')}</Badge>
+        ) : (
+          <UserStatusBadge status={u.status} />
+        ),
     },
     {
       id: 'lastLoginAt',
@@ -203,6 +208,14 @@ export function UsersPage() {
       })),
     },
     { id: 'createdAt', label: t('filters.created'), type: 'dateRange' },
+    // Deleted accounts are only listed when asked for: that is where they are restored.
+    {
+      id: 'deleted',
+      label: t('filters.deleted'),
+      type: 'boolean',
+      trueLabel: t('filters.deletedOnly'),
+      falseLabel: t('filters.notDeleted'),
+    },
   ];
   const bulkEndSessions = useTerminateUserSessions();
   const [bulkBusy, setBulkBusy] = useState(false);

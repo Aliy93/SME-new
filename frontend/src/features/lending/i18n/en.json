@@ -283,8 +283,9 @@
         "productMax": "Product maximum",
         "tier": "Tier for this score",
         "cycle": "Loan cycle share",
-        "owed": "Already owed to this provider",
-        "ceiling": "Limit"
+        "owed": "Less what is already owed to this provider",
+        "ceiling": "Limit",
+        "available": "Can be lent today"
       },
       "approve": {
         "action": "Approve",
@@ -1107,7 +1108,7 @@
         "platform": "The whole platform",
         "lender": "Lender",
         "purpose": "Kind",
-        "purposeHelp": "An offer never goes to borrowers who asked for none, or who are seriously overdue.",
+        "purposeHelp": "An offer never goes to borrowers who asked for none, who are seriously overdue or who have a written-off loan.",
         "purposes": {
           "NOTICE": "Service information",
           "OFFER": "Offer"
@@ -1502,6 +1503,15 @@
       "disbursed": "Disbursed",
       "collected": "Collected",
       "loanStatus": "Loans by status",
+      "statuses": {
+        "CURRENT": "Active — current",
+        "PAST_DUE": "Active — past due",
+        "PENDING_DISBURSEMENT": "Awaiting disbursement",
+        "PAID_OFF": "Paid off",
+        "WRITTEN_OFF": "Written off",
+        "DISBURSEMENT_FAILED": "Disbursement failed",
+        "REVERSED": "Payout returned"
+      },
       "loans": "loans",
       "books": "The books",
       "booksRows": {

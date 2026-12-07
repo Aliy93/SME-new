@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/shared/lib/cn';
 import { ChartDataTable } from './chart-parts';
 import { colorAt, type ValueFormatter } from './chart-utils';
@@ -36,6 +37,7 @@ export function DonutChart({
   legend?: 'right' | 'bottom' | 'none';
   className?: string;
 }>) {
+  const tc = useTranslations('common');
   const [active, setActive] = useState<number | null>(null);
   const total = data.reduce((sum, d) => sum + d.value, 0);
   const r = (size - thickness) / 2;
@@ -132,7 +134,7 @@ export function DonutChart({
       ) : null}
       <ChartDataTable
         caption={title}
-        headers={['', 'Value', 'Share']}
+        headers={['', tc('value'), tc('share')]}
         rows={data.map((d) => [d.label, formatValue(d.value), pct(d.value)])}
       />
     </figure>

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { reloadPage } from '@/shared/lib/reload-page';
 import type { UserProfile } from '@/shared/types';
 import { ThemeProvider } from '@/shared/theme/theme-provider';
 import { ApiFailure, mockApi, openMenu, renderApp, setLocation } from '@/testing/render';
@@ -8,6 +9,7 @@ import type { AccountSession } from '../types';
 import { ProfileView } from './profile-view';
 
 vi.mock('next/navigation', async () => (await import('@/testing/render')).nextNavigationModule());
+vi.mock('@/shared/lib/reload-page', () => ({ reloadPage: vi.fn() }));
 
 const profile = (overrides: Partial<UserProfile> = {}): UserProfile => ({
   id: 'u1',
@@ -289,6 +291,20 @@ describe('ProfileView', () => {
     routes();
     show();
     expect(await screen.findAllByText(/English|density|theme/i)).toBeTruthy();
+  });
+
+  it('loads the page again for a new text size, which the server draws, and not for the rest', async () => {
+    setLocation('/profile', 'tab=preferences');
+    const api = routes({ 'POST /api/preferences': {} });
+    show();
+    fireEvent.click(await screen.findByRole('radio', { name: /Large/ }));
+    await waitFor(() => expect(reloadPage).toHaveBeenCalledTimes(1));
+    const saves = () =>
+      api.calls.filter((c) => c.method === 'POST' && c.path === '/api/preferences');
+    expect(saves()[0]?.body).toMatchObject({ fontScale: 'lg' });
+    fireEvent.click(screen.getByRole('radio', { name: /Side panel/ }));
+    await waitFor(() => expect(saves()).toHaveLength(2));
+    expect(reloadPage).toHaveBeenCalledTimes(1);
   });
 
   it('retries when the profile fails to load', async () => {

@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   SESSION_TERMINATOR,
   type SessionTerminator,
@@ -16,7 +16,7 @@ import {
   ValidationError,
 } from '#core/domain/errors/app-error.js';
 import { AuthorizationService } from '#modules/authorization/application/authorization.service.js';
-import { grantsUnscoped } from '#modules/authorization/domain/permission.js';
+import { covers } from '#modules/authorization/domain/permission.js';
 import { SIGN_IN_PHONE_MESSAGE, signInPhone } from '../domain/sign-in.js';
 import type { User, UserStatus } from '../domain/user.entity.js';
 import { USER_REPOSITORY, type UserRepository } from '../domain/user.repository.js';
@@ -27,6 +27,7 @@ import {
   onlyTakesAccessAway,
   sameRoles,
 } from './staff-account.rules.js';
+import { assertOpenBranch, USER_BRANCHES, type UserBranches } from './user-branches.port.js';
 import { UserPermissions, userResource } from './user-resource.js';
 
 export interface UpdateUserInput {
@@ -58,6 +59,7 @@ export class UpdateUserUseCase implements UseCase<UpdateUserInput, User> {
     @Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManager,
     @Inject(SESSION_TERMINATOR) private readonly sessions: SessionTerminator,
     private readonly authz: AuthorizationService,
+    @Optional() @Inject(USER_BRANCHES) private readonly branches?: UserBranches,
   ) {}
 
   /**
@@ -89,7 +91,10 @@ export class UpdateUserUseCase implements UseCase<UpdateUserInput, User> {
       }
 
       // The branch is part of what the account may see (users:…:branch).
-      if (input.branchCode !== undefined && input.branchCode !== user.branchCode) signOut = 'branch_changed';
+      if (input.branchCode !== undefined && input.branchCode !== user.branchCode) {
+        await assertOpenBranch(this.branches, input.branchCode);
+        signOut = 'branch_changed';
+      }
 
       user.updateProfile(
         { fullName: input.fullName, email: input.email, branchCode: input.branchCode },
@@ -113,10 +118,7 @@ export class UpdateUserUseCase implements UseCase<UpdateUserInput, User> {
           ]);
         const escalation = roles
           .flatMap((r) => r.permissions)
-          .some(
-            (perm) =>
-              !principal.permissions.some((held) => grantsUnscoped(held, perm) || held === perm),
-          );
+          .some((perm) => !principal.permissions.some((held) => covers(held, perm)));
         if (escalation) {
           this.authz.recordDenial(principal, `assign:${input.roles.join(',')}`, userResource(user));
           throw new ForbiddenError('You cannot assign roles with permissions you do not hold.');

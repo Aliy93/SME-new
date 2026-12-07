@@ -1,5 +1,6 @@
 import { apiRoute } from '@/features/auth/api/api-route';
 import { hasPermission } from '@/features/auth/permissions';
+import { displayPhone } from '@/features/lending/lib/format';
 import type { BoundBackendClient } from '@/infrastructure/api/backend-client';
 import { logger } from '@/infrastructure/logging/logger';
 import type { ApiData } from '@/shared/api';
@@ -27,6 +28,63 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const enc = encodeURIComponent;
 
 const SOURCES: SearchSource[] = [
+  // Lending records: by name, phone, account or number. The backend gives each
+  // person only what they may read (a branch's or a provider's staff see theirs).
+  {
+    id: 'borrowers',
+    permission: 'lending.borrowers:read',
+    search: async (api, q) =>
+      (
+        await api.get<ApiData<'GET /lending/borrowers'>>('/lending/borrowers', {
+          query: { q, pageSize: String(PER_SOURCE) },
+        })
+      ).data.map((b) => ({
+        id: b.id,
+        source: 'borrowers',
+        title: b.fullName ?? displayPhone(b.phoneNumber),
+        subtitle: displayPhone(b.phoneNumber),
+        badge: b.status,
+        href: `/admin/borrowers/${enc(b.id)}`,
+      })),
+  },
+  {
+    id: 'loans',
+    permission: 'lending.loans:read',
+    search: async (api, q) =>
+      (
+        await api.get<ApiData<'GET /lending/loans'>>('/lending/loans', {
+          query: { q, pageSize: String(PER_SOURCE) },
+        })
+      ).data.map((l) => ({
+        id: l.id,
+        source: 'loans',
+        title: l.loanNumber,
+        subtitle: [l.borrower.fullName ?? displayPhone(l.borrower.phoneNumber), l.productName]
+          .filter(Boolean)
+          .join(' · '),
+        badge: l.status,
+        href: `/admin/loans/${enc(l.id)}`,
+      })),
+  },
+  {
+    id: 'applications',
+    permission: 'lending.applications:read',
+    search: async (api, q) =>
+      (
+        await api.get<ApiData<'GET /lending/applications'>>('/lending/applications', {
+          query: { q, pageSize: String(PER_SOURCE) },
+        })
+      ).data.map((a) => ({
+        id: a.id,
+        source: 'applications',
+        title: a.applicationNo,
+        subtitle: [a.borrower.fullName ?? displayPhone(a.borrower.phoneNumber), a.providerName]
+          .filter(Boolean)
+          .join(' · '),
+        badge: a.status,
+        href: `/admin/applications/${enc(a.id)}`,
+      })),
+  },
   {
     id: 'users',
     permission: 'users:read',

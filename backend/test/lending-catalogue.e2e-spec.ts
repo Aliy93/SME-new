@@ -277,6 +277,35 @@ describe('products', () => {
     expect(after.body.data.tiers).toHaveLength(1);
   });
 
+  it('refuses, when asked, to activate a scored product without tiers: it would refuse every borrower', async () => {
+    const current = await admin.get<Record<string, unknown>>(`/api/v1/lending/products/${productId}`);
+    const scored = await admin.patch<string>(`/api/v1/lending/products/${productId}`, {
+      ...pick(current.body.data, PRODUCT_FIELDS),
+      requiresScoring: true,
+      version: current.body.data.version,
+    });
+    expect(scored.status, JSON.stringify(scored.body.error)).toBe(200);
+    expect((await admin.put(`/api/v1/lending/products/${productId}/tiers`, { tiers: [] })).status).toBe(200);
+
+    const reply = await admin.post(`/api/v1/lending/products/${productId}/status`, { status: 'ACTIVE' });
+    expect(reply.status).toBe(409);
+    expect(reply.body.error?.message).toMatch(/scoring model|tiers/);
+    // No request was left for a checker.
+    const pending = await approver.get<Array<{ resourceId: string | null }>>('/api/v1/approvals?box=inbox&pageSize=100');
+    expect(pending.body.data.some((a) => a.resourceId === productId)).toBe(false);
+
+    // As it was, for the tests below.
+    const again = await admin.get<Record<string, unknown>>(`/api/v1/lending/products/${productId}`);
+    await admin.patch(`/api/v1/lending/products/${productId}`, {
+      ...pick(again.body.data, PRODUCT_FIELDS),
+      requiresScoring: false,
+      version: again.body.data.version,
+    });
+    await admin.put(`/api/v1/lending/products/${productId}/tiers`, {
+      tiers: [{ minScore: 0, maxScore: 100, maxAmount: '50000' }],
+    });
+  });
+
   it('refuses tiers above the product maximum when requested', async () => {
     const reply = await admin.put(`/api/v1/lending/products/${productId}/tiers`, {
       tiers: [{ minScore: 0, maxScore: 100, maxAmount: '90000' }],
@@ -362,14 +391,16 @@ describe('taxes, document types and customer lists', () => {
     const csv = 'phone,name\r\n0911223344,Abebe Bekele\r\n0911223344,Duplicate\r\nnot-a-phone,X\r\n';
     const created = await admin.post<{
       list: { id: string; entryCount: number };
-      summary: { total: number; duplicatesInFile: number; rejected: number };
+      summary: { total: number; inFile: number; duplicatesInFile: number; rejected: number };
     }>('/api/v1/lending/eligibility-lists', {
       providerId,
       name: unique('Payroll').slice(0, 60),
       file: { name: 'customers.csv', content: Buffer.from(csv).toString('base64') },
     });
     expect(created.status, JSON.stringify(created.body.error)).toBe(201);
-    expect(created.body.data.summary).toMatchObject({ total: 1, duplicatesInFile: 1, rejected: 1 });
+    expect(created.body.data.summary).toMatchObject({ total: 1, inFile: 1, duplicatesInFile: 1, rejected: 1 });
+    // The list as stored, its numbers counted (it read 0, saved before its numbers were).
+    expect(created.body.data.list.entryCount).toBe(1);
     const id = created.body.data.list.id;
 
     const exported = await admin.get<{ content: string }>(`/api/v1/lending/eligibility-lists/${id}/export`);

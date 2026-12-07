@@ -55,7 +55,8 @@
   --surface-muted: #faf9f8;
   --muted: #f3f2f1;
   --muted-foreground: #605e5c;
-  --subtle-foreground: #8a8886;
+  /* At least 4.5:1 on every light surface (#8a8886 gave 3.2–3.5). */
+  --subtle-foreground: #706e6c;
   --border: #edebe9;
   --border-strong: #d2d0ce;
   --input: #c8c6c4;
@@ -66,7 +67,8 @@
   --success-soft: #dff6dd;
   --warning: #8a5d00;
   --warning-soft: #fff4ce;
-  --danger: #d13438;
+  /* 4.85:1 as text on --danger-soft (#d13438 gave 4.18), 5.7:1 under white text. */
+  --danger: #c4262e;
   --danger-soft: #fde7e9;
   --info: #0063b1;
   --info-soft: #deecf9;

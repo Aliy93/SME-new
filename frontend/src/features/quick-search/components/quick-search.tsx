@@ -2,8 +2,11 @@
 
 import { useMutation } from '@tanstack/react-query';
 import {
+  Banknote,
   ClipboardCheck,
+  Contact,
   Database,
+  FileText,
   KeyRound,
   Languages,
   LogOut,
@@ -54,6 +57,9 @@ interface Entry {
 }
 
 const SOURCE_ICON: Record<QuickSearchRecord['source'], LucideIcon> = {
+  borrowers: Contact,
+  loans: Banknote,
+  applications: FileText,
   users: Users,
   roles: ShieldCheck,
   'reference-data': Database,
@@ -61,6 +67,9 @@ const SOURCE_ICON: Record<QuickSearchRecord['source'], LucideIcon> = {
   audit: ScrollText,
 };
 const SOURCE_ORDER: readonly QuickSearchRecord['source'][] = [
+  'borrowers',
+  'loans',
+  'applications',
   'users',
   'roles',
   'reference-data',

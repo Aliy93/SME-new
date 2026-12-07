@@ -12,6 +12,7 @@ import { CurrentPrincipal } from '#core/presentation/decorators/current-principa
 import { Audit, Public } from '#core/presentation/decorators/metadata.decorators.js';
 import { AuthRateLimit } from '#core/presentation/decorators/rate-limit.decorators.js';
 import type { ApiResult } from '#core/presentation/http/api-response.js';
+import type { ApiDto } from '#core/presentation/openapi/api-schema.js';
 import { ApiZodBody, zod } from '#core/presentation/pipes/zod-validation.pipe.js';
 import { AuthenticatedOnly } from '#modules/authorization/presentation/authorization.decorators.js';
 import { GetCurrentUserUseCase } from '#modules/users/application/get-current-user.use-case.js';
@@ -41,7 +42,7 @@ import {
   type AuthOutcomeDto,
   type TokensDto,
 } from './auth.response.js';
-import { PasswordPolicyDto, toPasswordPolicyDto } from './password-policy.response.js';
+import { PasswordPolicyDto, ResetLinkDto, toPasswordPolicyDto } from './password-policy.response.js';
 import {
   CompletePasswordChangeSchema,
   ExchangeSchema,
@@ -49,6 +50,7 @@ import {
   LoginSchema,
   LogoutSchema,
   RefreshSchema,
+  ResetLinkSchema,
   ResetPasswordSchema,
   VerifyMfaSchema,
   type CompletePasswordChangeBody,
@@ -57,6 +59,7 @@ import {
   type LoginBody,
   type LogoutBody,
   type RefreshBody,
+  type ResetLinkBody,
   type ResetPasswordBody,
   type VerifyMfaBody,
 } from './auth.schemas.js';
@@ -189,6 +192,21 @@ export class AuthController extends BaseController {
   ): Promise<ApiResult<null>> {
     await this.requestPasswordReset.execute(body);
     return this.empty('If the account exists, a reset link was sent to its e-mail address.');
+  }
+
+  @Post('password/reset/check')
+  @Public()
+  @HttpCode(200)
+  @AuthRateLimit()
+  @ApiOperation({
+    summary: 'Whether a reset link still works (changes nothing; the token stays out of the URL)',
+  })
+  @ApiZodBody(ResetLinkSchema)
+  @ApiEnvelope(200, 'Checked', ResetLinkDto)
+  async checkResetLink(
+    @Body(zod(ResetLinkSchema)) body: ResetLinkBody,
+  ): Promise<ApiResult<ApiDto<typeof ResetLinkDto>>> {
+    return this.ok({ usable: await this.resetPasswordUseCase.isUsable(body.token) });
   }
 
   @Post('password/reset')

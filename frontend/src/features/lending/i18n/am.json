@@ -283,8 +283,9 @@
         "productMax": "የብድር ዓይነቱ ከፍተኛ መጠን",
         "tier": "ለዚህ ነጥብ ደረጃ",
         "cycle": "የብድር ዑደት ድርሻ",
-        "owed": "ለዚህ አበዳሪ ያለ ዕዳ",
-        "ceiling": "ገደብ"
+        "owed": "ሲቀነስ ለዚህ አበዳሪ ያለ ዕዳ",
+        "ceiling": "ገደብ",
+        "available": "ዛሬ ሊበደር የሚችለው"
       },
       "approve": {
         "action": "አጽድቅ",
@@ -1107,7 +1108,7 @@
         "platform": "መላው መድረክ",
         "lender": "አበዳሪ",
         "purpose": "ዓይነት",
-        "purposeHelp": "ቅናሽ ወይም ማስታወቂያ እንዳይደርሳቸው ለጠየቁና ክፍያቸው በጣም ለዘገየ ተበዳሪዎች ማስታወቂያ አይላክም።",
+        "purposeHelp": "ቅናሽ ወይም ማስታወቂያ እንዳይደርሳቸው ለጠየቁ፣ ክፍያቸው በጣም ለዘገየ ወይም ብድራቸው ለተሰረዘ (write-off) ተበዳሪዎች ማስታወቂያ አይላክም።",
         "purposes": {
           "NOTICE": "የአገልግሎት መረጃ",
           "OFFER": "ማስታወቂያ"
@@ -1502,6 +1503,15 @@
       "disbursed": "የተከፈለ",
       "collected": "የተሰበሰበ",
       "loanStatus": "ብድሮች በሁኔታ",
+      "statuses": {
+        "CURRENT": "ንቁ — በጊዜው",
+        "PAST_DUE": "ንቁ — ጊዜው ያለፈ",
+        "PENDING_DISBURSEMENT": "ክፍያ በመጠበቅ ላይ",
+        "PAID_OFF": "ተከፍሎ አልቋል",
+        "WRITTEN_OFF": "ከመዝገብ ተሰርዟል",
+        "DISBURSEMENT_FAILED": "ክፍያው አልተሳካም",
+        "REVERSED": "ክፍያው ተመልሷል"
+      },
       "loans": "ብድሮች",
       "books": "መዝገቦቹ",
       "booksRows": {

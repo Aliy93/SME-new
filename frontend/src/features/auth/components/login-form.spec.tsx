@@ -109,6 +109,6 @@ describe('LoginForm', () => {
       '/forgot-password',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Sign in with Entra ID' }));
-    await waitFor(() => expect(sso).toHaveBeenLastCalledWith('oidc', { redirectTo: '/dashboard' }));
+    await waitFor(() => expect(sso).toHaveBeenLastCalledWith('oidc', { redirectTo: '/' }));
   });
 });

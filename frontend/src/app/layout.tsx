@@ -17,6 +17,7 @@ import {
 } from '@/shared/theme/color-mode';
 import { Providers } from './providers';
 import './globals.css';
+import { FormRuleMessages } from '@/shared/i18n/form-rule-messages';
 import { RouteProgress } from '@/shared/layouts/route-progress';
 import { styleNonceScript } from '@/shared/lib/style-nonce';
 
@@ -89,6 +90,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       </head>
       <body>
         <NextIntlClientProvider>
+          <FormRuleMessages />
           <Providers
             nonce={nonce}
             featureFlags={appConfig.features}

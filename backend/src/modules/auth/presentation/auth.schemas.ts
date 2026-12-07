@@ -34,6 +34,9 @@ export const ResetPasswordSchema = z.strictObject({
 });
 export type ResetPasswordBody = z.infer<typeof ResetPasswordSchema>;
 
+export const ResetLinkSchema = z.strictObject({ token: z.string().min(20).max(128) });
+export type ResetLinkBody = z.infer<typeof ResetLinkSchema>;
+
 export const RefreshSchema = z.strictObject({
   refreshToken: z.string().min(20).max(512),
 });

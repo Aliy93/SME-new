@@ -19,8 +19,11 @@ export function errorKindOf(code: string, status?: number): ErrorKind {
   if (code === 'CONFLICT' || code === 'CONCURRENCY_CONFLICT' || code.startsWith('IDEMPOTENCY_'))
     return 'conflict';
   if (code === 'RATE_LIMITED' || status === 429) return 'rate_limit';
-  if (code === 'NETWORK_ERROR' || code === 'TIMEOUT') return 'network';
-  if (code.startsWith('EXTERNAL_') || code === 'SERVICE_UNAVAILABLE' || status === 503)
+  const transport = code === 'NETWORK_ERROR' || code === 'TIMEOUT';
+  // No answer at all (status 0) is the browser's own connection. An answer saying the
+  // server behind could not be reached is the service being down, not the person offline.
+  if (transport && !status) return 'network';
+  if (transport || code.startsWith('EXTERNAL_') || code === 'SERVICE_UNAVAILABLE' || status === 503)
     return 'unavailable';
   return 'unexpected';
 }

@@ -109,6 +109,16 @@ export class ResetPasswordUseCase {
   ) {}
 
   /**
+   * Does the link still work? Changes nothing: the reset page asks before it
+   * shows the form, so nobody types a new password into a link already used.
+   */
+  async isUsable(token: string): Promise<boolean> {
+    if (!this.settings.passwordReset.enabled) return false;
+    const userId = await this.resets.find(hashResetToken(token));
+    return !!userId && canRecover(await this.users.findById(userId));
+  }
+
+  /**
    * Sets the new password for the account the token was issued to, ends every
    * session of that account and lifts a temporary lock. No session is issued:
    * the user signs in normally afterwards, so MFA still applies.

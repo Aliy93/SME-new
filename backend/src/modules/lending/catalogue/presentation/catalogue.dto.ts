@@ -409,6 +409,9 @@ export const ListImportDto = apiSchema(
       removed: z.int(),
       duplicatesInFile: z.int(),
       rejected: z.int(),
+      /** Distinct valid numbers in the file. */
+      inFile: z.int(),
+      /** Numbers on the list once the file is loaded. */
       total: z.int(),
     }),
     rejections: z.array(RejectionDto),

@@ -117,6 +117,16 @@ describe('UsersPage', () => {
     expect(screen.getAllByText(/locked/i).length).toBeGreaterThan(0);
   });
 
+  it('lists the deleted accounts when asked, marked as deleted, to restore them', async () => {
+    setLocation('/users', 'filter[deleted]=true');
+    const api = routes();
+    show();
+    const gone = (await screen.findByText('Gone Person')).closest('tr')!;
+    expect(within(gone).getByText('Deleted')).toBeTruthy();
+    const list = api.calls.find((c) => c.method === 'GET' && c.path === '/api/users')!;
+    expect(list.query.get('filter[deleted]')).toBe('true');
+  });
+
   it('runs the row actions of active, locked and deleted users', async () => {
     const api = routes();
     show();
@@ -259,6 +269,46 @@ describe('UsersPage', () => {
     await waitFor(() =>
       expect(api.calls.filter((c) => c.path.endsWith('/sessions'))).toHaveLength(2),
     );
+  });
+
+  it('says what was wrong with an imported row the server refused', async () => {
+    routes({
+      'POST /api/users/import': {
+        created: 0,
+        failed: 1,
+        results: [
+          {
+            index: 0,
+            status: 'failed',
+            error: {
+              code: 'VALIDATION_FAILED',
+              message: 'The request contains invalid data.',
+              details: [
+                {
+                  field: 'branchCode',
+                  message: 'NOWHERE is not an open branch on the list of branches.',
+                },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    show();
+    await screen.findByText('Abebe Kebede');
+    fireEvent.click(screen.getByRole('button', { name: /Import/ }));
+    const dialog = await screen.findByRole('dialog');
+    const csv =
+      'phoneNumber,fullName,email,branchCode,roles\n0911777022,Bad Branch,bad@example.test,NOWHERE,USER\n';
+    const input = dialog.querySelector<HTMLInputElement>('input[type=file]')!;
+    fireEvent.change(input, {
+      target: { files: [new File([csv], 'users.csv', { type: 'text/csv' })] },
+    });
+    fireEvent.click(await within(dialog).findByRole('button', { name: /Import 1 row/ }));
+    expect(
+      await within(dialog).findByText('NOWHERE is not an open branch on the list of branches.'),
+    ).toBeTruthy();
+    expect(within(dialog).queryByText('The request contains invalid data.')).toBeNull();
   });
 
   it('opens the import dialog, filters and searches, and retries a failed load', async () => {

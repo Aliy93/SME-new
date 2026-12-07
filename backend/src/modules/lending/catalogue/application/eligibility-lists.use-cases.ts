@@ -40,6 +40,9 @@ export interface ImportSummary {
   removed: number;
   duplicatesInFile: number;
   rejected: number;
+  /** Distinct valid numbers in the file. */
+  inFile: number;
+  /** Numbers on the list once the file is loaded. */
   total: number;
 }
 
@@ -117,7 +120,7 @@ export class EligibilityListsUseCases {
       );
       await this.lists.writeEntries(saved.id, parsed.entries, 'append');
       return saved;
-    }, IMPORT_TRANSACTION);
+    }, IMPORT_TRANSACTION).then((saved) => this.find(principal, saved.id));
 
     const summary: ImportSummary = {
       added: parsed.entries.length,
@@ -125,7 +128,8 @@ export class EligibilityListsUseCases {
       removed: 0,
       duplicatesInFile: parsed.duplicates,
       rejected: parsed.rejections.length,
-      total: parsed.entries.length,
+      inFile: parsed.entries.length,
+      total: list.entryCount,
     };
     await this.audit.record({
       actorId: principal.userId,
@@ -145,7 +149,7 @@ export class EligibilityListsUseCases {
     mode: 'replace' | 'append',
     file: UploadedFile,
   ): Promise<{ list: EligibilityList; summary: ImportSummary; parsed: ParsedList }> {
-    const list = await this.find(principal, listId);
+    const before = await this.find(principal, listId);
     const parsed = this.parse(file);
     const fileName = cleanFileName(file.name);
     const existing = new Set(await this.lists.phoneNumbers(listId));
@@ -153,9 +157,11 @@ export class EligibilityListsUseCases {
 
     await this.tx.run(async () => {
       await this.lists.writeEntries(listId, mode === 'replace' ? parsed.entries : newcomers, mode);
-      list.revise({ fileName }, actorOf(principal));
-      await this.lists.update(list);
+      before.revise({ fileName }, actorOf(principal));
+      await this.lists.update(before);
     }, IMPORT_TRANSACTION);
+    // As stored now: the count the page shows.
+    const list = await this.find(principal, listId);
 
     const incoming = new Set(parsed.entries.map((e) => e.phoneNumber));
     const summary: ImportSummary = {
@@ -164,7 +170,8 @@ export class EligibilityListsUseCases {
       removed: mode === 'replace' ? [...existing].filter((phone) => !incoming.has(phone)).length : 0,
       duplicatesInFile: parsed.duplicates,
       rejected: parsed.rejections.length,
-      total: await this.lists.entryCount(listId),
+      inFile: parsed.entries.length,
+      total: list.entryCount,
     };
     await this.audit.record({
       actorId: principal.userId,

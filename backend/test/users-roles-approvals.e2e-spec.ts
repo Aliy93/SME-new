@@ -83,6 +83,30 @@ describe('users', () => {
     expect((await auditor.post('/api/v1/users', {}, idempotent())).status).toBe(403);
   });
 
+  it('places accounts only in open branches on the list of branches', async () => {
+    const nowhere = await admin.post(
+      '/api/v1/users',
+      {
+        phoneNumber: uniquePhone(),
+        email: `${unique('nowhere.')}@example.com`,
+        fullName: 'Nowhere User',
+        password: PASSWORD,
+        branchCode: 'NOWHERE',
+        roles: ['USER'],
+      },
+      idempotent(),
+    );
+    expect(nowhere.status).toBe(400);
+    // A move to such a branch is refused when asked, not when approved.
+    const user = await createUser();
+    const move = await admin.patch(
+      `/api/v1/users/${user.id}`,
+      { version: user.version, branchCode: 'NOWHERE' },
+      { 'x-change-reason': 'Moved' },
+    );
+    expect(move.status).toBe(400);
+  });
+
   it('creates a user once per idempotency key and refuses duplicates', async () => {
     const name = unique('idem.');
     const body = {
@@ -274,8 +298,15 @@ describe('users', () => {
     });
     expect(approved.status).toBe(200);
     expect(approved.body.data.status).toBe('APPROVED');
-    // Deleted users are no longer served.
+    // Deleted users are no longer served, nor listed unless the deleted ones are asked for:
+    // that list is where the console finds them to restore them.
     expect((await admin.get(`/api/v1/users/${user.id}`)).status).toBe(404);
+    const ids = async (query: string) =>
+      (await admin.get<User[]>(`/api/v1/users?search=${user.username}${query}`)).body.data.map(
+        (u) => u.id,
+      );
+    expect(await ids('')).not.toContain(user.id);
+    expect(await ids('&filter[deleted]=true')).toEqual([user.id]);
 
     const restored = await admin.post<User>(`/api/v1/users/${user.id}/restore`);
     expect(restored.status).toBeLessThan(300);

@@ -26,7 +26,9 @@ export const updateSettings = apiRoute<ApiData<'PATCH /settings'>>(
   async ({ req, api }) => {
     const body = await readJson(req, parseWith(updateBody));
     const res = await api.patch<ApiData<'PATCH /settings'>>('/settings', body);
-    return { data: res.data, message: res.message };
+    // meta.approval names the request when shielded settings went to a checker
+    // (202 when nothing else was saved): the page says so instead of "saved".
+    return { data: res.data, message: res.message, meta: res.meta, status: res.status };
   },
 );
 

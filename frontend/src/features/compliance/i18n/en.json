@@ -19,7 +19,7 @@
       "hours": "{count, plural, one {# hour} other {# hours}}",
       "minutes": "{count, plural, one {# minute} other {# minutes}}",
       "chars": "{count} characters",
-      "lastN": "{count, plural, =0 {Current only} other {Last # passwords}}",
+      "lastN": "{count, plural, =0 {Current only} one {The current one and the one before it} other {The current one and the # before it}}",
       "password": {
         "title": "Password policy",
         "minLength": "Minimum length",

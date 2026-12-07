@@ -72,7 +72,9 @@ async function credentialsSignIn(
   credentials: Record<string, string>,
   callbackUrl?: string,
 ): Promise<SignInOutcome> {
-  const redirectTo = safeRedirect(callbackUrl, appConfig.app.homePath);
+  // Without a page to go back to: "/", which the proxy sends on to the person's
+  // own home (the dashboard only for those who may open it).
+  const redirectTo = safeRedirect(callbackUrl, '/');
   let result: unknown;
   try {
     result = await signIn('credentials', { ...credentials, redirect: false });

@@ -17,7 +17,7 @@ export default async function ForbiddenPage() {
         description={t('errors.forbiddenDescription')}
         action={
           <Button asChild>
-            <Link href="/dashboard">{t('common.goHome')}</Link>
+            <Link href="/">{t('common.goHome')}</Link>
           </Button>
         }
       />

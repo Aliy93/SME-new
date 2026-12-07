@@ -29,7 +29,7 @@ body:has(.mini-app) {
   --surface-muted: #faf9f8;
   --muted: #f3f2f1;
   --muted-foreground: #605e5c;
-  --subtle-foreground: #8a8886;
+  --subtle-foreground: #706e6c; /* 4.5:1 or more on its surfaces */
   --border: #edebe9;
   --border-strong: #d2d0ce;
   --input: #c8c6c4;
@@ -38,7 +38,7 @@ body:has(.mini-app) {
   --success-soft: #dff6dd;
   --warning: #8a5d00;
   --warning-soft: #fff4ce;
-  --danger: #d13438;
+  --danger: #c4262e; /* 4.85:1 as text on --danger-soft */
   --danger-soft: #fde7e9;
   --info: #0063b1;
   --info-soft: #deecf9;

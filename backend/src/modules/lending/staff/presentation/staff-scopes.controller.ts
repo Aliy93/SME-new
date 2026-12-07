@@ -34,6 +34,8 @@ const StaffUnitsDto = apiSchema(
       z.object({ code: z.string(), name: z.string(), district: z.string().nullable(), active: z.boolean() }),
     ),
     districts: z.array(z.object({ code: z.string(), name: z.string() })),
+    /** The providers a person may be confined to (for users:read, without the lending catalogue). */
+    providers: z.array(z.object({ id: z.string(), name: z.string() })),
   }),
 );
 
@@ -92,8 +94,8 @@ export class StaffScopesController extends BaseController {
 
   @Get('units')
   @RequirePermissions('users:read')
-  @ApiOperation({ summary: 'The branches and districts a user may be confined to' })
-  @ApiEnvelope(200, 'Branches and districts', StaffUnitsDto)
+  @ApiOperation({ summary: 'The branches, districts and providers a user may be confined to' })
+  @ApiEnvelope(200, 'Branches, districts and providers', StaffUnitsDto)
   async units(
     @Query(zod(LocaleQuery)) query: z.infer<typeof LocaleQuery>,
   ): Promise<ApiResult<ApiDto<typeof StaffUnitsDto>>> {

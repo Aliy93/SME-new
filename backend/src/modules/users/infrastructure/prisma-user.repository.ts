@@ -75,20 +75,31 @@ export class PrismaUserRepository
     return this.findOneWhere({ externalProvider: provider, externalSubject: subject });
   }
 
+  /**
+   * filter[deleted]=true lists the deleted accounts instead (and only them):
+   * where they are found to be restored. Otherwise they are left out as always.
+   */
   findPageConstrained(
     request: PageRequest,
     constraints: UserAccessConstraint[] | null,
   ): Promise<Page<User>> {
-    if (!constraints) return this.findPage(request);
-    const or = constraints.map((c) =>
-      Object.fromEntries(
-        Object.entries(c).map(([attr, value]) => [
-          CONSTRAINT_COLUMNS[attr] ?? '__invalid__',
-          value,
-        ]),
-      ),
+    const deleted = request.filters.some(
+      (f) => f.field === 'deleted' && f.operator === 'eq' && f.value === 'true',
     );
-    return this.findPage(request, undefined, { OR: or });
+    const rest = { ...request, filters: request.filters.filter((f) => f.field !== 'deleted') };
+    const where: object[] = deleted ? [{ deletedAt: { not: null } }] : [];
+    if (constraints) {
+      const or = constraints.map((c) =>
+        Object.fromEntries(
+          Object.entries(c).map(([attr, value]) => [
+            CONSTRAINT_COLUMNS[attr] ?? '__invalid__',
+            value,
+          ]),
+        ),
+      );
+      where.push({ OR: or });
+    }
+    return this.findPage(rest, deleted ? { includeDeleted: true } : undefined, { AND: where });
   }
 
   async findRoles(codes: string[]): Promise<RoleSummary[]> {

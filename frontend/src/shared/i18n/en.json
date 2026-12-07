@@ -21,9 +21,11 @@
     "reference": "Reference",
     "stepOf": "Step {current} of {total}",
     "language": "Language",
-    "goHome": "Go to dashboard",
+    "goHome": "Go to the home page",
     "refresh": "Refresh",
-    "refreshing": "Refreshing…"
+    "refreshing": "Refreshing…",
+    "value": "Value",
+    "share": "Share"
   },
   "nav": {
     "dashboard": "Dashboard",
@@ -165,10 +167,28 @@
       "tooShort": "Type at least {min} characters"
     }
   },
+  "formRules": {
+    "required": "Required.",
+    "textMin": "Enter at least {min} characters.",
+    "textMax": "Enter at most {max} characters.",
+    "numberMin": "Enter {min} or more.",
+    "numberAbove": "Enter a number above {min}.",
+    "numberMax": "Enter {max} or less.",
+    "numberBelow": "Enter a number below {max}.",
+    "number": "Enter a number.",
+    "wholeNumber": "Enter a whole number.",
+    "itemsMin": "Choose at least {min}.",
+    "itemsMax": "Choose at most {max}.",
+    "email": "Enter a valid e-mail address.",
+    "format": "This is not in the expected format.",
+    "choice": "Choose one of the options.",
+    "multipleOf": "Use steps of {step}."
+  },
   "errors": {
     "title": "Something went wrong",
     "description": "An unexpected error occurred. Please try again. If the problem persists, contact support with the reference below.",
     "notFoundTitle": "Page not found",
+    "recordNotFound": "Not found",
     "notFoundDescription": "The page you are looking for does not exist or has been moved.",
     "forbiddenTitle": "Access denied",
     "forbiddenDescription": "You do not have permission to view this page. Contact your administrator if you believe this is a mistake.",

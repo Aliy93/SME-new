@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { homePathFor } from '@/features/auth/home-path';
 import { hasPermission } from '@/features/auth/permissions';
 import { BORROWER_COOKIE } from '@/features/lending/api/borrower-cookie-name';
 import { appConfig } from '@/infrastructure/config/app.config';
@@ -153,12 +154,17 @@ const ended = (endReason: 'idle' | 'expired'): SessionOutcome => ({
   endReason,
 });
 
-/** Idle timeout and proactive token refresh of the request's session. */
+/**
+ * Idle timeout and proactive token refresh of the request's session. `force`
+ * refreshes it however long the token still runs: the refresh re-reads the
+ * person's rights, and finds out whether the backend ended the session.
+ */
 async function resolveSession(
   req: NextRequest,
   token: Awaited<ReturnType<typeof decodeSession>>,
   correlationId: string,
   secret: string,
+  force = false,
 ): Promise<SessionOutcome> {
   const data = token?.appcore as AppCoreSessionData | undefined;
   const outcome: SessionOutcome = {
@@ -170,7 +176,7 @@ async function resolveSession(
   if (!data) return outcome;
   const state = sessionState(data);
   if (state !== 'active') return ended(state === 'idle' ? 'idle' : 'expired');
-  if (!needsRefresh(data, appConfig.auth.refreshLeewaySeconds)) return outcome;
+  if (!force && !needsRefresh(data, appConfig.auth.refreshLeewaySeconds)) return outcome;
   try {
     const refreshed = await refreshSession(data, {
       correlationId,
@@ -205,11 +211,18 @@ function signInRequired(
   return res;
 }
 
+/** A page the rights in the session cookie do not open (UX layer: the API decides). */
+function refusedPage(pathname: string, data: AppCoreSessionData | undefined): boolean {
+  if (!data || isApi(pathname)) return false;
+  const required = requiredPermissionsFor(pathname);
+  return !!required && !required.some((p) => hasPermission(data.user.permissions, p));
+}
+
 /** Where a page request goes instead, if anywhere: home, sign-in or forbidden. */
 function pageRedirect(req: NextRequest, data: AppCoreSessionData | undefined): NextResponse | null {
   const { pathname } = req.nextUrl;
   if (data && (pathname === appConfig.app.loginPath || pathname === '/')) {
-    return NextResponse.redirect(new URL(appConfig.app.homePath, req.url));
+    return NextResponse.redirect(new URL(homePathFor(data.user), req.url));
   }
   if (!data && pathname === '/') {
     // Borrowers enter through /connect and come back to the borrower app; staff sign in.
@@ -218,12 +231,7 @@ function pageRedirect(req: NextRequest, data: AppCoreSessionData | undefined): N
   }
   // Page-level permissions come from the navigation config (single source of truth).
   // UX layer only — the NestJS API enforces authorization on every call.
-  if (data && !isApi(pathname)) {
-    const required = requiredPermissionsFor(pathname);
-    if (required && !required.some((p) => hasPermission(data.user.permissions, p))) {
-      return NextResponse.redirect(new URL('/forbidden', req.url));
-    }
-  }
+  if (refusedPage(pathname, data)) return NextResponse.redirect(new URL('/forbidden', req.url));
   return null;
 }
 
@@ -266,7 +274,13 @@ export async function proxy(req: NextRequest): Promise<NextResponse> {
   // ── Session: idle timeout + proactive token refresh ───────────────────────
   const cookies = req.cookies.getAll();
   const token = await decodeSession(readSessionCookie(cookies), e.AUTH_SECRET);
-  const session = await resolveSession(req, token, correlationId, e.AUTH_SECRET);
+  let session = await resolveSession(req, token, correlationId, e.AUTH_SECRET);
+  // The rights in the cookie may be out of date: a change of roles ends the
+  // person's sessions. Before a page is refused the backend is asked again, so
+  // they are told to sign in again rather than that access is denied.
+  if (!session.refreshedCookies && refusedPage(pathname, session.data)) {
+    session = await resolveSession(req, token, correlationId, e.AUTH_SECRET, true);
+  }
 
   // ── Route protection ───────────────────────────────────────────────────────
   if (!session.data && !isPublic(pathname)) {

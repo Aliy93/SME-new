@@ -107,6 +107,7 @@ export function BorrowerDetailPage({ id }: Readonly<{ id: string }>) {
                   trigger={{ label: t('unblock.action'), icon: <CheckCircle2 aria-hidden /> }}
                   title={t('unblock.title')}
                   description={t('unblock.help')}
+                  submitLabel={t('unblock.action')}
                   successMessage={t('unblock.done')}
                   fields={[{ name: 'reason', label: tf('reason'), kind: 'textarea' }]}
                   onSubmit={(v) =>

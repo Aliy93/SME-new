@@ -64,6 +64,8 @@ const PUBLIC: Readonly<Record<string, string>> = {
   'POST /api/v1/auth/password/change': 'takes the change token of a sign-in, rate limited',
   'POST /api/v1/auth/password/forgot': 'answers the same for every address, rate limited',
   'POST /api/v1/auth/password/reset': 'takes the reset token from the e-mail, rate limited',
+  'POST /api/v1/auth/password/reset/check':
+    'says whether a reset link still works (the token in the body, not the URL); changes nothing, rate limited',
   'POST /api/v1/auth/token/exchange': 'takes a token of the bank’s identity provider, rate limited',
   'POST /api/v1/auth/token/refresh': 'takes a refresh token, rate limited',
   'POST /api/v1/lending/app/auth/connect': 'a borrower’s sign-in: the super app validates the token',

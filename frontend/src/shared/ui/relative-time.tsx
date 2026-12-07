@@ -22,12 +22,17 @@ export function RelativeTime({
   className?: string;
   refreshMs?: number;
 }>) {
-  const [now, setNow] = useState(() => Date.now());
+  const date = typeof value === 'string' ? new Date(value) : value;
+  const time = date.getTime();
+  // A new value is measured against the clock as it is now: a job that has just
+  // run read "in 1 second" against the clock of the previous render.
+  const [clock, setClock] = useState(() => ({ time, now: Date.now() }));
+  if (clock.time !== time) setClock({ time, now: Math.max(Date.now(), clock.now) });
+  const { now } = clock;
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), refreshMs);
+    const timer = setInterval(() => setClock((c) => ({ ...c, now: Date.now() })), refreshMs);
     return () => clearInterval(timer);
   }, [refreshMs]);
-  const date = typeof value === 'string' ? new Date(value) : value;
 
   return (
     <time

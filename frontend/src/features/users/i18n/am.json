@@ -18,7 +18,8 @@
       "ACTIVE": "ንቁ",
       "LOCKED": "የተቆለፈ",
       "DISABLED": "የተሰናከለ",
-      "PENDING_ACTIVATION": "በመጠባበቅ ላይ"
+      "PENDING_ACTIVATION": "በመጠባበቅ ላይ",
+      "DELETED": "የተሰረዘ"
     },
     "roles": {
       "SUPER_ADMIN": "ዋና አስተዳዳሪ",
@@ -116,7 +117,10 @@
       "mfaOn": "በርቷል",
       "mfaOff": "ጠፍቷል",
       "branch": "ቅርንጫፍ",
-      "created": "የተፈጠረበት"
+      "created": "የተፈጠረበት",
+      "deleted": "የተሰረዙ መለያዎች",
+      "deletedOnly": "እነዚህን ብቻ አሳይ",
+      "notDeleted": "ደብቃቸው"
     },
     "import": {
       "action": "አስገባ",

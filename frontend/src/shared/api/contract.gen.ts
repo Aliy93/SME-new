@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Hash of the contract this file was generated from. */
-export const CONTRACT_HASH = 'd7b8aef9381f7e04';
+export const CONTRACT_HASH = 'a649aea26ceb8dda';
 
 export interface ApprovalPolicyEntry {
   action: string;
@@ -1672,6 +1672,7 @@ export interface LendingListImport {
   summary: {
     added: number;
     duplicatesInFile: number;
+    inFile: number;
     rejected: number;
     removed: number;
     total: number;
@@ -2807,6 +2808,10 @@ export interface LendingStaffUnits {
     code: string;
     name: string;
   }[];
+  providers: {
+    id: string;
+    name: string;
+  }[];
 }
 
 export interface LendingTax {
@@ -2948,6 +2953,10 @@ export interface PasswordPolicy {
   requireLowercase: boolean;
   requireSymbol: boolean;
   requireUppercase: boolean;
+}
+
+export interface PasswordResetLink {
+  usable: boolean;
 }
 
 export interface PermissionDefinition {
@@ -3284,6 +3293,7 @@ export interface ApiSchemas {
   NotificationSummary: NotificationSummary;
   OptionSourceInfo: OptionSourceInfo;
   PasswordPolicy: PasswordPolicy;
+  PasswordResetLink: PasswordResetLink;
   PermissionDefinition: PermissionDefinition;
   PersonalActivityEntry: PersonalActivityEntry;
   PersonalActivityPage: PersonalActivityPage;
@@ -3560,6 +3570,16 @@ export interface ApiOperations {
       token: string;
     };
     data: Record<string, unknown>;
+    paginated: false;
+  };
+  "POST /auth/password/reset/check": {
+    /** Whether a reset link still works (changes nothing; the token stays out of the URL) */
+    params: never;
+    query: never;
+    body: {
+      token: string;
+    };
+    data: PasswordResetLink;
     paginated: false;
   };
   "GET /auth/session": {
@@ -5277,7 +5297,7 @@ export interface ApiOperations {
     paginated: false;
   };
   "GET /lending/staff-scopes/units": {
-    /** The branches and districts a user may be confined to */
+    /** The branches, districts and providers a user may be confined to */
     params: never;
     query: never;
     body: never;
@@ -5628,7 +5648,7 @@ export interface ApiOperations {
   "GET /users": {
     /** List users (scoped by the caller’s grant: all / branch / own) */
     params: never;
-    query: { page?: string; pageSize?: string; sort?: string; search?: string; "filter[id]"?: string; "filter[status]"?: string; "filter[branchCode]"?: string; "filter[mfaEnabled]"?: string; "filter[createdAt]"?: string };
+    query: { page?: string; pageSize?: string; sort?: string; search?: string; "filter[id]"?: string; "filter[status]"?: string; "filter[branchCode]"?: string; "filter[mfaEnabled]"?: string; "filter[createdAt]"?: string; "filter[deleted]"?: string };
     body: never;
     data: User[];
     paginated: true;

@@ -11,7 +11,7 @@ import { apiSchema, isoDateTime, type ApiDto } from '#core/presentation/openapi/
 import { ApiZodBody, zod } from '#core/presentation/pipes/zod-validation.pipe.js';
 import { RequirePermissions } from '#modules/authorization/presentation/authorization.decorators.js';
 import { lp } from '#modules/lending/domain/access/lending-permissions.js';
-import { dayToIso } from '#modules/lending/domain/business-date.js';
+import { dayToIso, today } from '#modules/lending/domain/business-date.js';
 import { binaryFile, LendingFileDto, type LendingFile } from '#modules/lending/kernel/presentation/lending-file.dto.js';
 import { LendingId } from '#modules/lending/kernel/presentation/lending-dto.js';
 import type { QueueDocument, StoredDocument } from '../application/ports/borrower-document.repository.js';
@@ -87,7 +87,9 @@ const core = (d: StoredDocument): z.infer<typeof DocumentCore> => ({
   documentTypeId: d.documentTypeId,
   providerId: d.providerId,
   version: d.version,
-  status: d.status,
+  // Past its expiry an approved document no longer counts, as the borrower is told:
+  // staff see it the same way.
+  status: d.status === 'APPROVED' && d.expiresDay !== null && d.expiresDay < today() ? 'EXPIRED' : d.status,
   fileName: d.fileName,
   mimeType: d.mimeType,
   sizeBytes: d.sizeBytes,

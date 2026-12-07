@@ -9,6 +9,7 @@ import { UserMenu } from '@/features/auth/components/user-menu';
 import { NotificationBell } from '@/features/notifications/components/notification-bell';
 import { AccountNotices } from '@/features/profile/components/account-notices';
 import { QuickSearch } from '@/features/quick-search/components/quick-search';
+import { homePathFor } from '@/features/auth/home-path';
 import { hasPermission, hasRole } from '@/features/auth/permissions';
 import { isFeatureEnabled } from '@/infrastructure/config/app-config.schema';
 import { appConfig } from '@/infrastructure/config/app.config';
@@ -71,6 +72,7 @@ export default async function AppLayout({ children }: Readonly<{ children: React
     label: i18n.localeLabels[code] ?? code,
   }));
   const Layout = theme.layout === 'horizontal' ? HorizontalLayout : VerticalLayout;
+  const home = homePathFor(user);
   const initialCollapsed =
     ((await cookies()).get(SIDEBAR_COOKIE)?.value ??
       (theme.sidebar.defaultCollapsed ? '1' : '0')) === '1';
@@ -80,14 +82,14 @@ export default async function AppLayout({ children }: Readonly<{ children: React
       <Layout
         sections={sections}
         labels={labels}
-        homeHref={app.homePath}
+        homeHref={home}
         brand={
           <Brand
             name={app.name}
             short={app.shortName}
             logo={app.logo}
             tagline={app.tagline ?? t('common.appTagline')}
-            href={app.homePath}
+            href={home}
           />
         }
         brandMark={<BrandMark short={app.shortName} logo={app.logo} size={28} />}

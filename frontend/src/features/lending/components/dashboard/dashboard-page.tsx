@@ -195,7 +195,11 @@ export function LendingDashboardPage() {
               title={t('loanStatus')}
               data={d.statuses
                 .filter((s) => s.loans > 0)
-                .map((s) => ({ label: s.label, value: s.loans }))}
+                // The backend's labels are English: each row is named by its key here.
+                .map((s) => ({
+                  label: t.has(`statuses.${s.key}`) ? t(`statuses.${s.key}`) : s.label,
+                  value: s.loans,
+                }))}
               centerLabel={t('loans')}
               centerValue={statusTotal}
               legend="bottom"

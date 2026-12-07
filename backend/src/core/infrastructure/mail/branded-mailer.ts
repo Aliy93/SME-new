@@ -50,7 +50,7 @@ ${draft.paragraphs.map((p) => paragraph(p)).join('\n')}
 ${button}
 ${draft.note ? paragraph(draft.note, 'font-size:12px;line-height:18px;color:#605e5c;') : ''}
 </td></tr>
-<tr><td style="padding:14px 28px 20px;border-top:1px solid #edebe9;font-size:12px;line-height:18px;color:#8a8886">${escapeHtml(brand.footer).replaceAll('\n', '<br>')}</td></tr>
+<tr><td style="padding:14px 28px 20px;border-top:1px solid #edebe9;font-size:12px;line-height:18px;color:#706e6c">${escapeHtml(brand.footer).replaceAll('\n', '<br>')}</td></tr>
 </table></td></tr></table></body></html>`;
 }
 

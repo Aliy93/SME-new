@@ -86,7 +86,7 @@ export class StaffEmailAlerts implements StaffAlerts {
 
       if (saved && !saved.active) {
         await this.log.record([
-          { ...entry, recipient: '', recipientName: null, status: 'SKIPPED', error: 'This e-mail is switched off under Notifications › Email.' },
+          { ...entry, recipient: '', recipientName: null, status: 'SKIPPED', error: 'This e-mail is switched off under SMS & email → Email.' },
         ]);
         return 0;
       }

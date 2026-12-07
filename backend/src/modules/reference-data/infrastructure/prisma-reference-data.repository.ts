@@ -94,8 +94,10 @@ export class PrismaReferenceDataTypeRepository
     return db.referenceDataType;
   }
 
-  findByCode(code: string, options?: FindOptions): Promise<ReferenceDataType | null> {
-    return this.findOneWhere({ code: code.trim().toLowerCase() }, options);
+  /** One list, with its active-item count as the page of lists gives it. */
+  async findByCode(code: string, options?: FindOptions): Promise<ReferenceDataType | null> {
+    const type = await this.findOneWhere({ code: code.trim().toLowerCase() }, options);
+    return type ? ((await this.withActiveCounts([type]))[0] ?? null) : null;
   }
 
   /** Adds the active-item count to each page (one grouped query). */
@@ -104,23 +106,23 @@ export class PrismaReferenceDataTypeRepository
     options?: FindOptions,
   ): Promise<Page<ReferenceDataType>> {
     const page = await super.findPage(request, options);
-    const ids = page.items.map((t) => t.id);
+    return { ...page, items: await this.withActiveCounts(page.items) };
+  }
+
+  /** The lists with how many of their items are active (one grouped query). */
+  private async withActiveCounts(types: ReferenceDataType[]): Promise<ReferenceDataType[]> {
     const active = await this.db.referenceDataItem.groupBy({
       by: ['typeId'],
-      where: { typeId: { in: ids }, deletedAt: null, active: true },
+      where: { typeId: { in: types.map((t) => t.id) }, deletedAt: null, active: true },
       _count: { _all: true },
     });
     const counts = new Map(active.map((a) => [a.typeId, a._count._all]));
-    return {
-      ...page,
-      items: page.items.map((t) => {
-        const s = t.toSnapshot();
-        return ReferenceDataType.reconstitute(t.metadata, {
-          ...s,
-          activeCount: counts.get(t.id) ?? 0,
-        });
+    return types.map((t) =>
+      ReferenceDataType.reconstitute(t.metadata, {
+        ...t.toSnapshot(),
+        activeCount: counts.get(t.id) ?? 0,
       }),
-    };
+    );
   }
 }
 

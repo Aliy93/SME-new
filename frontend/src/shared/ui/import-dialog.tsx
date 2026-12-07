@@ -505,7 +505,14 @@ function ResultStep({
                 {labels.line} {sent[f.index]?.line}
               </span>
               <span className="font-medium">{sent[f.index]?.values[firstColumn]}</span>
-              <span className="text-danger">{f.error?.message}</span>
+              {/* What was wrong with the row. A refused field ("NOWHERE is not an open
+                  branch…") says more than the general "invalid data"; any other answer
+                  ("Code taken") is its own message. */}
+              <span className="text-danger">
+                {f.error?.code === 'VALIDATION_FAILED' && f.error.details?.length
+                  ? f.error.details.map((d) => d.message).join(' ')
+                  : f.error?.message}
+              </span>
             </li>
           ))}
         </ul>

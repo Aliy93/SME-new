@@ -1,4 +1,4 @@
-import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Optional, type OnModuleInit } from '@nestjs/common';
 import {
   APPROVAL_GATE,
   type ApprovalGate,
@@ -14,6 +14,7 @@ import { phoneTaken } from './create-user.use-case.js';
 import { DeleteUserUseCase } from './delete-user.use-case.js';
 import { assertManageable, assertRestrictable } from './staff-account.rules.js';
 import { UpdateUserUseCase, type UpdateUserInput } from './update-user.use-case.js';
+import { assertOpenBranch, USER_BRANCHES, type UserBranches } from './user-branches.port.js';
 import { UserPermissions, userResource } from './user-resource.js';
 
 /** Reviewer's view of a user (no credentials, no MFA secrets). */
@@ -42,6 +43,7 @@ export class UserApprovalHandlers implements OnModuleInit {
     private readonly authz: AuthorizationService,
     private readonly updateUser: UpdateUserUseCase,
     private readonly deleteUser: DeleteUserUseCase,
+    @Optional() @Inject(USER_BRANCHES) private readonly branches?: UserBranches,
   ) {}
 
   onModuleInit(): void {
@@ -62,6 +64,9 @@ export class UserApprovalHandlers implements OnModuleInit {
           const holder = await this.users.signInNameHolder(phone);
           if (holder && holder.id !== user.id) throw phoneTaken(holder.deleted);
         }
+        // So is a branch that is not on the list, or closed.
+        if (p.branchCode !== undefined && p.branchCode !== user.branchCode)
+          await assertOpenBranch(this.branches, p.branchCode);
         const after = {
           ...before,
           ...Object.fromEntries(
@@ -77,7 +82,7 @@ export class UserApprovalHandlers implements OnModuleInit {
             }).filter(([, v]) => v !== undefined),
           ),
         };
-        return { resourceId: user.id, summary: `Update user ${user.username}`, before, after };
+        return { resourceId: user.id, summary: `Update user ${user.fullName} (${user.username})`, before, after };
       },
       execute: async (p, maker) =>
         userView(await this.updateUser.execute({ principal: maker, ...p })),
@@ -98,7 +103,7 @@ export class UserApprovalHandlers implements OnModuleInit {
         user.softDelete(maker.userId); // validates (e.g. not yourself)
         return {
           resourceId: user.id,
-          summary: `Delete user ${before.username}`,
+          summary: `Delete user ${before.fullName} (${before.username})`,
           before,
           after: null,
         };

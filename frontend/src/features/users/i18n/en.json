@@ -18,7 +18,8 @@
       "ACTIVE": "Active",
       "LOCKED": "Locked",
       "DISABLED": "Disabled",
-      "PENDING_ACTIVATION": "Pending"
+      "PENDING_ACTIVATION": "Pending",
+      "DELETED": "Deleted"
     },
     "roles": {
       "SUPER_ADMIN": "Super admin",
@@ -116,7 +117,10 @@
       "mfaOn": "On",
       "mfaOff": "Off",
       "branch": "Branch",
-      "created": "Created"
+      "created": "Created",
+      "deleted": "Deleted accounts",
+      "deletedOnly": "Show only these",
+      "notDeleted": "Hide them"
     },
     "import": {
       "action": "Import",

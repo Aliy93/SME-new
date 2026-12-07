@@ -24,7 +24,9 @@
       "space": "Space (1 000)",
       "none": "None (1000)",
       "A4": "A4",
-      "LETTER": "Letter"
+      "LETTER": "Letter",
+      "en": "English",
+      "am": "Amharic (አማርኛ)"
     },
     "image": {
       "choose": "Choose image",

@@ -12,8 +12,7 @@ import type { DataTableColumn } from '@/shared/ui/data-table';
 import { Alert, Skeleton } from '@/shared/ui/feedback';
 import { PageHeader } from '@/shared/ui/page-header';
 import { signInLabel } from '@/shared/lib/phone';
-import { useProviders } from '../../hooks/use-catalogue';
-import { useSetStaffScope, useStaffScopes } from '../../hooks/use-staff';
+import { useSetStaffScope, useStaffScopes, useStaffUnits } from '../../hooks/use-staff';
 import { useUrlState } from '../../hooks/use-url-state';
 import { ActionDialog } from '../shared/action-dialog';
 import { LendingTable } from '../shared/lending-table';
@@ -40,7 +39,9 @@ export function StaffPage() {
   });
   const ids = (users.data?.items ?? []).map((u) => u.id);
   const scopes = useStaffScopes(ids);
-  const providers = useProviders();
+  // The provider choices come with the staff units, not the lending catalogue:
+  // who may change scopes need not be allowed to read the products.
+  const choices = useStaffUnits(can('users:update'));
   const assign = useSetStaffScope();
   const [editing, setEditing] = useState<User | null>(null);
   const [placing, setPlacing] = useState<User | null>(null);
@@ -179,7 +180,7 @@ export function StaffPage() {
             defaultValue: current?.providerId ?? PLATFORM,
             options: [
               { value: PLATFORM, label: t('platform') },
-              ...(providers.data ?? []).map((p) => ({ value: p.id, label: p.name })),
+              ...(choices.data?.providers ?? []).map((p) => ({ value: p.id, label: p.name })),
             ],
           },
         ]}

@@ -3,6 +3,7 @@ import type { Principal } from '#core/application/security/principal.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
 import { normalizePhone } from '#modules/lending/domain/format.js';
 import {
+  allowedPlaceholders,
   checkTemplateBody,
   TEMPLATE_DEFINITIONS,
   TEMPLATES_BY_CODE,
@@ -59,7 +60,8 @@ export class NotificationsUseCases {
         code: definition.code,
         name: definition.name,
         trigger: definition.trigger,
-        placeholders: [...definition.placeholders],
+        // Every one a message may use, {platform} included, as the check on saving allows.
+        placeholders: allowedPlaceholders(definition),
         bodyEn: row?.bodyEn ?? definition.bodyEn,
         bodyAm: row ? (row.bodyAm ?? '') : definition.bodyAm,
         active: row?.active ?? true,

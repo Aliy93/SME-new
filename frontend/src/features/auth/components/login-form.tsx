@@ -285,7 +285,7 @@ export function LoginForm({
             loading={ssoPending}
             onClick={() =>
               startSsoTransition(() =>
-                startSso('oidc', { redirectTo: callbackUrl ?? '/dashboard' }),
+                startSso('oidc', { redirectTo: callbackUrl ?? '/' }),
               )
             }
           >

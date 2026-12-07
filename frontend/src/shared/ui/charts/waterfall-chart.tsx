@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { cn } from '@/shared/lib/cn';
 import { ChartDataTable, ChartLegend, ChartTooltip } from './chart-parts';
 import { niceTicks, useElementWidth, type ValueFormatter } from './chart-utils';
@@ -59,6 +60,7 @@ export function WaterfallChart({
   labels?: { total: string; increase: string; decrease: string };
   className?: string;
 }>) {
+  const tc = useTranslations('common');
   const [ref, width] = useElementWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const bars = layoutWaterfall(steps);
@@ -190,7 +192,7 @@ export function WaterfallChart({
       </div>
       <ChartDataTable
         caption={title}
-        headers={['', 'Value']}
+        headers={['', tc('value')]}
         rows={bars.map((b) => [b.label, formatValue(b.kind === 'total' ? b.end : b.value)])}
       />
     </figure>

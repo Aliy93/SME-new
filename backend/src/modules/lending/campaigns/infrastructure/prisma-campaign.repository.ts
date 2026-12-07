@@ -80,8 +80,9 @@ function audienceWhere({ purpose, providerId, audience, today }: AudienceQuery):
   return {
     AND: [
       { status: 'ACTIVE', mergedIntoId: null, phoneNumber: { startsWith: '251' } },
-      // Nobody seriously overdue is offered another loan.
-      purpose === 'OFFER' ? { isNpl: false } : {},
+      // Nobody seriously overdue is offered another loan, nor anyone who defaulted:
+      // the NPL flag clears once a loan is written off, the default does not.
+      purpose === 'OFFER' ? { isNpl: false, loans: { none: { status: 'WRITTEN_OFF' } } } : {},
       groups[audience.group],
     ],
   };

@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   PASSWORD_HASHER,
   type PasswordHasher,
@@ -11,11 +11,12 @@ import type { Principal } from '#core/application/security/principal.js';
 import type { UseCase } from '#core/application/use-case.js';
 import { ConflictError, ForbiddenError, ValidationError } from '#core/domain/errors/app-error.js';
 import { AuthorizationService } from '#modules/authorization/application/authorization.service.js';
-import { grantsUnscoped } from '#modules/authorization/domain/permission.js';
+import { covers } from '#modules/authorization/domain/permission.js';
 import { SIGN_IN_PHONE_MESSAGE, signInPhone } from '../domain/sign-in.js';
 import { User } from '../domain/user.entity.js';
 import { USER_REPOSITORY, type UserRepository } from '../domain/user.repository.js';
 import { PasswordPolicyService } from './password-policy.service.js';
+import { assertOpenBranch, USER_BRANCHES, type UserBranches } from './user-branches.port.js';
 
 /** A mobile number signs in to one account only, a deleted one included (it can be restored). */
 export function phoneTaken(deleted: boolean): ConflictError {
@@ -53,6 +54,7 @@ export class CreateUserUseCase implements UseCase<CreateUserInput, User> {
     @Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManager,
     private readonly authz: AuthorizationService,
     private readonly passwords: PasswordPolicyService,
+    @Optional() @Inject(USER_BRANCHES) private readonly branches?: UserBranches,
   ) {}
 
   async execute(input: CreateUserInput): Promise<User> {
@@ -60,6 +62,7 @@ export class CreateUserUseCase implements UseCase<CreateUserInput, User> {
     const phone = signInPhone(input.phoneNumber);
     if (!phone)
       throw new ValidationError([{ field: 'phoneNumber', message: SIGN_IN_PHONE_MESSAGE }]);
+    await assertOpenBranch(this.branches, input.branchCode);
     await this.passwords.assertAcceptable(input.password, 'password', {
       username: phone,
       email: input.email,
@@ -84,10 +87,7 @@ export class CreateUserUseCase implements UseCase<CreateUserInput, User> {
 
       const escalation = roles
         .flatMap((r) => r.permissions)
-        .filter(
-          (perm) =>
-            !principal.permissions.some((held) => grantsUnscoped(held, perm) || held === perm),
-        );
+        .filter((perm) => !principal.permissions.some((held) => covers(held, perm)));
       if (escalation.length) {
         this.authz.recordDenial(principal, `assign:${escalation.join(',')}`);
         throw new ForbiddenError('You cannot assign roles with permissions you do not hold.');

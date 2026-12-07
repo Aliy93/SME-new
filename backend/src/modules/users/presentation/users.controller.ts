@@ -78,7 +78,8 @@ import {
 
 export const USER_LIST_SPEC: ListQuerySpec = {
   sortable: ['username', 'fullName', 'email', 'status', 'createdAt', 'lastLoginAt'],
-  filterable: ['id', 'status', 'branchCode', 'mfaEnabled', 'createdAt'],
+  // deleted=true lists the deleted accounts, to restore them.
+  filterable: ['id', 'status', 'branchCode', 'mfaEnabled', 'createdAt', 'deleted'],
   searchable: true,
 };
 

@@ -17,7 +17,7 @@ import {
 } from '#core/domain/errors/app-error.js';
 import type { Page, PageRequest } from '#core/domain/pagination.js';
 import { AuthorizationService } from '#modules/authorization/application/authorization.service.js';
-import { grantsUnscoped } from '#modules/authorization/domain/permission.js';
+import { covers } from '#modules/authorization/domain/permission.js';
 import { Role } from '../domain/role.entity.js';
 import {
   ROLE_REPOSITORY,
@@ -44,9 +44,7 @@ export async function assertKnownAndGrantable(
       { field: 'permissions', message: `Unknown permissions: ${unknown.join(', ')}` },
     ]);
   }
-  const notHeld = codes.filter(
-    (perm) => !principal.permissions.some((held) => held === perm || grantsUnscoped(held, perm)),
-  );
+  const notHeld = codes.filter((perm) => !principal.permissions.some((held) => covers(held, perm)));
   if (notHeld.length) {
     authz.recordDenial(principal, `grant:${notHeld.join(',')}`);
     throw new ForbiddenError('You cannot grant permissions you do not hold.');

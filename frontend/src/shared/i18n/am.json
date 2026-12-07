@@ -21,9 +21,11 @@
     "reference": "ማጣቀሻ",
     "stepOf": "ደረጃ {current} ከ {total}",
     "language": "ቋንቋ",
-    "goHome": "ወደ ዳሽቦርድ ሂድ",
+    "goHome": "ወደ መነሻ ገጽ ሂድ",
     "refresh": "አድስ",
-    "refreshing": "በማደስ ላይ…"
+    "refreshing": "በማደስ ላይ…",
+    "value": "ዋጋ",
+    "share": "ድርሻ"
   },
   "nav": {
     "dashboard": "ዳሽቦርድ",
@@ -165,10 +167,28 @@
       "tooShort": "ቢያንስ {min} ፊደላት ይጻፉ"
     }
   },
+  "formRules": {
+    "required": "ይህ መሞላት አለበት።",
+    "textMin": "ቢያንስ {min} ፊደላት ያስገቡ።",
+    "textMax": "ከ{max} ፊደላት አይበልጥ።",
+    "numberMin": "{min} ወይም ከዚያ በላይ ያስገቡ።",
+    "numberAbove": "ከ{min} በላይ የሆነ ቁጥር ያስገቡ።",
+    "numberMax": "{max} ወይም ከዚያ በታች ያስገቡ።",
+    "numberBelow": "ከ{max} በታች የሆነ ቁጥር ያስገቡ።",
+    "number": "ቁጥር ያስገቡ።",
+    "wholeNumber": "ሙሉ ቁጥር ያስገቡ።",
+    "itemsMin": "ቢያንስ {min} ይምረጡ።",
+    "itemsMax": "ከ{max} አይበልጥ ይምረጡ።",
+    "email": "ትክክለኛ የኢሜይል አድራሻ ያስገቡ።",
+    "format": "ይህ በሚጠበቀው ቅርጽ አይደለም።",
+    "choice": "ከአማራጮቹ አንዱን ይምረጡ።",
+    "multipleOf": "በ{step} ደረጃዎች ያስገቡ።"
+  },
   "errors": {
     "title": "የሆነ ችግር ተፈጥሯል",
     "description": "ያልተጠበቀ ስህተት ተከስቷል። እባክዎ እንደገና ይሞክሩ። ችግሩ ከቀጠለ ከታች ያለውን ማጣቀሻ በመጠቀም ድጋፍ ያግኙ።",
     "notFoundTitle": "ገጹ አልተገኘም",
+    "recordNotFound": "አልተገኘም",
     "notFoundDescription": "የሚፈልጉት ገጽ የለም ወይም ተዛውሯል።",
     "forbiddenTitle": "መዳረሻ ተከልክሏል",
     "forbiddenDescription": "ይህን ገጽ ለማየት ፈቃድ የለዎትም። ስህተት ነው ብለው ካመኑ አስተዳዳሪዎን ያነጋግሩ።",

@@ -172,6 +172,7 @@ export class ApprovalUseCases {
       const result = await handler.execute(request.payload, maker, {
         approvalId: request.id,
         checker,
+        maker: request.maker,
       });
       request.markApplied(toJson(result));
       await this.repo.update(request);

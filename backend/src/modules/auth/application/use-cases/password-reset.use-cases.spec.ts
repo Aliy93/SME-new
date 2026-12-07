@@ -184,6 +184,17 @@ describe('ResetPasswordUseCase', () => {
     await expect(reset.execute({ token, newPassword: 'N3w-Passw0rd!' })).resolves.toBeDefined();
   });
 
+  it('says whether a link still works, without using it up', async () => {
+    const { requestLink, reset, state } = setup();
+    const token = (await requestLink('abebe'))!;
+    expect(await reset.isUsable(token)).toBe(true);
+    expect(await reset.isUsable(token)).toBe(true); // asking twice changes nothing
+    expect(state.passwordHash).toBe('old-hash');
+    expect(await reset.isUsable('x'.repeat(43))).toBe(false);
+    await reset.execute({ token, newPassword: 'N3w-Passw0rd!' });
+    expect(await reset.isUsable(token)).toBe(false);
+  });
+
   it('rejects unknown tokens and accounts disabled after the link was sent', async () => {
     const { requestLink, reset, state } = setup();
     await expect(

@@ -19,7 +19,7 @@
       "hours": "{count} ሰዓት",
       "minutes": "{count} ደቂቃ",
       "chars": "{count} ቁምፊዎች",
-      "lastN": "{count, plural, =0 {የአሁኑ ብቻ} other {ያለፉት # የይለፍ ቃላት}}",
+      "lastN": "{count, plural, =0 {የአሁኑ ብቻ} other {የአሁኑ እና ከዚያ በፊት የነበሩት #}}",
       "password": {
         "title": "የይለፍ ቃል ፖሊሲ",
         "minLength": "ዝቅተኛ ርዝመት",

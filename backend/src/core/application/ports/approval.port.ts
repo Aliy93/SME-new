@@ -73,6 +73,8 @@ export type RequestScope = Readonly<Record<string, string | readonly string[] | 
 export interface ApprovalExecution {
   approvalId: string;
   checker: { id: string; name: string };
+  /** Who asked for the change, by the name the request was recorded with. */
+  maker?: { id: string; name: string };
 }
 
 export interface ApprovalPresentationInput {

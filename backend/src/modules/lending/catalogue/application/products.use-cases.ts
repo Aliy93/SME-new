@@ -288,6 +288,17 @@ export class ProductsUseCases {
     });
   }
 
+  /**
+   * Refused when requested rather than left for the checker: a scored product
+   * without tiers, or whose provider has no scoring model, cannot be activated
+   * (`LoanProduct.setStatus`). A draft cannot change while its activation waits;
+   * the approval checks again, as the provider's model could change meanwhile.
+   */
+  async checkStatus(id: string, status: 'ACTIVE' | 'INACTIVE'): Promise<void> {
+    const product = await this.find(id);
+    product.setStatus(status, { providerHasScoringModel: await this.scoring.hasModel(product.providerId) }, null);
+  }
+
   /** Refused when requested, under the tier at fault, rather than left for the checker. */
   async checkTiers(id: string, tiers: readonly AmountTier[]): Promise<LoanProduct> {
     const product = await this.find(id);

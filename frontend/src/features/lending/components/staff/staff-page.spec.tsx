@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiFailure, mockApi, renderApp } from '@/testing/render';
 import { StaffPage } from './staff-page';
@@ -20,7 +20,11 @@ const open = (scopes: unknown) => {
   const api = mockApi({
     'GET /api/users': people,
     'GET /api/lending/staff-scopes': scopes,
-    'GET /api/lending/providers': [],
+    'GET /api/lending/staff-scopes/units': {
+      branches: [],
+      districts: [],
+      providers: [{ id: 'p1', name: 'Nile Microcredit' }],
+    },
   });
   renderApp(<StaffPage />, { permissions: ['users:read', 'users:update'] });
   return api;
@@ -45,7 +49,7 @@ describe('lending staff', () => {
     expect(within(last).getByText('Bole Branch, Amhara (district) and 1 more')).toBeTruthy();
     const first = screen.getByText('Staff Member 1').closest('tr')!;
     expect(within(first).getByText('Every branch')).toBeTruthy();
-    const asked = api.calls.find((c) => c.path.startsWith('/api/lending/staff-scopes'))!;
+    const asked = api.calls.find((c) => c.path === '/api/lending/staff-scopes')!;
     const ids = asked.query.get('userIds')!;
     expect(ids.split(',')).toHaveLength(25);
   });
@@ -54,10 +58,24 @@ describe('lending staff', () => {
     const api = open(new ApiFailure(503, 'SERVICE_UNAVAILABLE', 'down'));
     const row = (await screen.findByText('Staff Member 1')).closest('tr')!;
     await waitFor(() =>
-      expect(api.calls.some((c) => c.path.startsWith('/api/lending/staff-scopes'))).toBe(true),
+      expect(api.calls.some((c) => c.path === '/api/lending/staff-scopes')).toBe(true),
     );
     expect(within(row).queryByText('Every branch')).toBeNull();
     const button = within(row).getByRole<HTMLButtonElement>('button', { name: /branches of/ });
     expect(button.disabled).toBe(true);
+  });
+
+  it('offers the providers to choose from without asking the lending catalogue', async () => {
+    const api = open([]);
+    const row = (await screen.findByText('Staff Member 1')).closest('tr')!;
+    const change = within(row).getByRole<HTMLButtonElement>('button', {
+      name: 'Change the provider of Staff Member 1',
+    });
+    await waitFor(() => expect(change.disabled).toBe(false));
+    fireEvent.click(change);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.keyDown(within(dialog).getByRole('combobox'), { key: 'ArrowDown' });
+    expect(await screen.findByRole('option', { name: 'Nile Microcredit' })).toBeTruthy();
+    expect(api.calls.some((c) => c.path === '/api/lending/providers')).toBe(false);
   });
 });

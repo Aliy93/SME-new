@@ -18,6 +18,9 @@
       "action": "Action"
     },
     "sources": {
+      "borrowers": "Borrowers",
+      "loans": "Loans",
+      "applications": "Applications",
       "users": "Users",
       "roles": "Roles",
       "reference-data": "Reference data",

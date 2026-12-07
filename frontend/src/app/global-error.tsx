@@ -30,7 +30,7 @@ export default function GlobalError({
             An unexpected error occurred. Please try again.
           </p>
           {error.digest ? (
-            <p style={{ fontSize: 12, color: '#8a8886' }}>Reference: {error.digest}</p>
+            <p style={{ fontSize: 12, color: '#706e6c' }}>Reference: {error.digest}</p>
           ) : null}
           <button
             onClick={reset}
