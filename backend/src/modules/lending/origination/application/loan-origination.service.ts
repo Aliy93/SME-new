@@ -45,6 +45,16 @@ import {
   type DisbursementAttemptRepository,
 } from './ports/disbursement-attempt.repository.js';
 
+const NOT_LENDING = 'The provider is not currently lending.';
+const NOT_ENOUGH_FUNDS = 'The provider does not have enough available funds for this loan right now.';
+
+/** What stops a provider lending a principal now. `available` is what its fund can lend. */
+export type LendingProblem =
+  | { code: 'PROVIDER_NOT_LENDING'; message: string }
+  | { code: 'NOT_ENOUGH_FUNDS'; message: string; available: Cents };
+
+const isLending = <P extends { status: string }>(provider: P | null): provider is P => provider?.status === 'ACTIVE';
+
 /**
  * From an approved application to a loan on the books. Creating the loan only
  * reserves the principal against the provider's fund: nothing is posted and
@@ -94,6 +104,20 @@ export class LoanOrigination {
     return buildTerms(product.definition(), principal, taxes.map((t) => t.details()), currency);
   }
 
+  /**
+   * What would stop a loan of this principal being made now, or null: the
+   * provider not lending, or its fund short. Read-only and without the fund
+   * lock, so only an indication: making the loan checks both again.
+   */
+  async lendingProblem(providerId: string, principal: Cents): Promise<LendingProblem | null> {
+    if (!isLending(await this.providers.findById(providerId))) {
+      return { code: 'PROVIDER_NOT_LENDING', message: NOT_LENDING };
+    }
+    const { available } = await this.ledger.fundPosition(providerId);
+    if (principal > available) return { code: 'NOT_ENOUGH_FUNDS', message: NOT_ENOUGH_FUNDS, available };
+    return null;
+  }
+
   /** A loan awaiting disbursement, with its first attempt queued. In the caller's transaction. */
   createFromApplication(applicationId: string, principal: Cents, actor: LendingActor) {
     return this.tx.run(async () => {
@@ -106,9 +130,7 @@ export class LoanOrigination {
         this.providers.findById(application.providerId),
         this.products.findById(application.productId),
       ]);
-      if (!provider || provider.status !== 'ACTIVE') {
-        throw new ApiError(409, 'The provider is not currently lending.');
-      }
+      if (!isLending(provider)) throw new ApiError(409, NOT_LENDING);
       if (!product) throw new ApiError(404, 'Product not found.');
       const definition = product.definition();
       if (principal < toCents(definition.minAmount) || principal > toCents(definition.maxAmount)) {
@@ -117,9 +139,7 @@ export class LoanOrigination {
 
       await this.locks.acquire(lockNames.providerFunds(application.providerId));
       const funds = await this.ledger.fundPosition(application.providerId);
-      if (principal > funds.available) {
-        throw new ApiError(409, 'The provider does not have enough available funds for this loan right now.');
-      }
+      if (principal > funds.available) throw new ApiError(409, NOT_ENOUGH_FUNDS);
 
       const terms = await this.termsFor(product, principal);
       // Compiling proves the snapshot is usable before anything is written.

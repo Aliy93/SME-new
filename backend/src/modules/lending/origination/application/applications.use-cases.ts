@@ -55,6 +55,7 @@ import { EligibilityService, type EligibilityBorrower } from './eligibility.serv
 import { LoanOrigination } from './loan-origination.service.js';
 import { APPLICATIONS, type ApplicationRecord, type ApplicationRepository } from './ports/application.repository.js';
 import { ORIGINATION_QUERIES, type OriginationQueries } from './ports/origination-queries.port.js';
+import { WaitingApplications, type WaitingHold } from './waiting-applications.service.js';
 import { consolePages } from '#modules/lending/kernel/application/console-pages.js';
 import {
   STAFF_ALERTS,
@@ -148,6 +149,7 @@ export class ApplicationsUseCases {
     private readonly staffNames: StaffNames,
     private readonly audit: LendingAuditTrail,
     private readonly access: StaffAccess,
+    private readonly waiting: WaitingApplications,
   ) {}
 
   private async product(id: string): Promise<LoanProduct> {
@@ -394,13 +396,18 @@ export class ApplicationsUseCases {
     return application;
   }
 
-  /** An application with, while open, today's eligibility and document position. */
+  /**
+   * An application with, while open, today's eligibility and document position;
+   * and, while it waits with every document approved, what holds it.
+   */
   async detail(principal: Principal, id: string) {
     const application = await this.findFor(principal, id);
     const context = await this.queries.applicationContext(application);
-    const open = application.status === 'SUBMITTED' || application.status === 'AWAITING_DOCUMENTS';
+    const waiting = application.status === 'AWAITING_DOCUMENTS';
+    const open = application.status === 'SUBMITTED' || waiting;
     let checklist: Awaited<ReturnType<BorrowerDocuments['productChecklist']>> = [];
     let now = null;
+    let hold: WaitingHold | null = null;
     if (open) {
       const product = await this.product(application.productId);
       checklist = await this.documents.productChecklist(application.borrowerId, documentNeeds(product));
@@ -408,12 +415,24 @@ export class ApplicationsUseCases {
       now = await this.eligibility.evaluate(context.borrower, application.productId, {
         excludeApplicationId: application.id,
       });
+      if (waiting && outstandingDocuments(checklist).length === 0) {
+        hold = await this.waiting.holdUp(application, product, now);
+      }
     }
-    const lapsesAt =
-      application.status === 'AWAITING_DOCUMENTS'
-        ? new Date(application.createdAt.getTime() + (await this.settings.applicationWaitDays()) * 86_400_000)
-        : null;
-    return { application, context, open, checklist, now, lapsesAt };
+    const lapsesAt = waiting
+      ? new Date(application.createdAt.getTime() + (await this.settings.applicationWaitDays()) * 86_400_000)
+      : null;
+    return { application, context, open, checklist, now, lapsesAt, hold: hold && (await this.holdView(principal, hold)) };
+  }
+
+  /**
+   * A hold as this person may read it. A provider's fund has no branches, so
+   * branch staff learn that it is short but not what it holds.
+   */
+  private async holdView(principal: Principal, hold: WaitingHold) {
+    const available =
+      hold.code === 'NOT_ENOUGH_FUNDS' && (await this.access.branchesOf(principal)) === null ? hold.available : null;
+    return { code: hold.code, reason: hold.reason, available };
   }
 
   async legacyDocument(principal: Principal, documentId: string) {

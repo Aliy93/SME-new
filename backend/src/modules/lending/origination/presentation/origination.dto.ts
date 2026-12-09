@@ -120,6 +120,28 @@ export const ApplicationDetailDto = apiSchema(
     checklist: z.array(ChecklistItemSchema),
     /** While open: eligibility as of now. */
     now: EligibilitySchema.nullable(),
+    /**
+     * While it waits with every document approved: why it has not moved on, as
+     * the next look would find it. CLOSES: it closes then. BANK_CHECKING,
+     * BANK_UNAVAILABLE, APPLICATIONS_PAUSED: it waits for the bank or for
+     * applications to reopen. PROVIDER_NOT_LENDING, NOT_ENOUGH_FUNDS: it cannot
+     * become a loan yet. Null: nothing holds it.
+     */
+    hold: z
+      .object({
+        code: z.enum([
+          'CLOSES',
+          'BANK_CHECKING',
+          'BANK_UNAVAILABLE',
+          'APPLICATIONS_PAUSED',
+          'PROVIDER_NOT_LENDING',
+          'NOT_ENOUGH_FUNDS',
+        ]),
+        reason: z.string(),
+        /** NOT_ENOUGH_FUNDS: what the fund can lend now. Null for staff of some branches only. */
+        available: Money.nullable(),
+      })
+      .nullable(),
     legacyDocuments: z.array(
       z.object({
         id: z.string(),

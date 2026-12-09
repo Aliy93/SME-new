@@ -59,6 +59,7 @@ const application: Application = {
       outstandingWithProvider: 7_257_600,
     },
   },
+  hold: null,
 };
 
 describe('an application waiting for review', () => {
@@ -74,5 +75,83 @@ describe('an application waiting for review', () => {
       expect.stringMatching(/^Less what is already owed to this provider .*72,576\.00$/),
       expect.stringMatching(/^Can be lent today .*77,424\.00$/),
     ]);
+  });
+});
+
+// AP-000019 of the UAT: every document approved, but the lender's fund cannot lend 2,000.
+const stuck: Application = {
+  ...application,
+  id: 'ap-19',
+  applicationNo: 'AP-000019',
+  status: 'AWAITING_DOCUMENTS',
+  providerName: 'Bee Bank',
+  productName: 'Bee Product',
+  requiresReview: false,
+  requestedAmount: 200_000,
+  lapsesAt: '2026-12-16T07:45:00.000Z',
+  hold: {
+    code: 'NOT_ENOUGH_FUNDS',
+    reason: 'The provider does not have enough available funds for this loan right now.',
+    available: 0,
+  },
+};
+
+describe('an application waiting with every document approved', () => {
+  const show = (data: Application) => {
+    mockApi({ 'GET /api/lending/applications/ap-19': data });
+    renderApp(<ApplicationDetailPage id="ap-19" />, { permissions: ['lending.applications:read'] });
+  };
+
+  it('says the lender’s fund holds it, with what the fund can lend', async () => {
+    show(stuck);
+    expect(
+      await screen.findByText('Every document is approved, but it cannot move on yet'),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        /^Bee Bank has .*0\.00 available to lend; this loan needs .*2,000\.00\. It moves on by itself once capital is added under Accounting\.$/,
+      ),
+    ).toBeTruthy();
+  });
+
+  it('does not show the fund’s figure to staff who may not see it', async () => {
+    show({ ...stuck, hold: { ...stuck.hold!, available: null } });
+    expect(
+      await screen.findByText(/^Bee Bank does not have .*2,000\.00 available to lend\./),
+    ).toBeTruthy();
+    expect(screen.queryByText(/available to lend;/)).toBeNull();
+  });
+
+  it('says it closes at the next check, and why', async () => {
+    show({
+      ...stuck,
+      hold: { code: 'CLOSES', reason: 'The cost of this loan changed.', available: null },
+    });
+    expect(await screen.findByText('It closes at the next check')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'The cost of this loan changed. The borrower is told by SMS and can apply again.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('says when new applications are paused', async () => {
+    show({
+      ...stuck,
+      hold: {
+        code: 'APPLICATIONS_PAUSED',
+        reason: 'New applications are paused.',
+        available: null,
+      },
+    });
+    expect(
+      await screen.findByText(/^New applications are paused \(Settings › Lending\)\./),
+    ).toBeTruthy();
+  });
+
+  it('says nothing more when nothing holds it', async () => {
+    show({ ...stuck, hold: null });
+    expect(await screen.findByText('Waiting for the borrower’s documents')).toBeTruthy();
+    expect(screen.queryByText('Every document is approved, but it cannot move on yet')).toBeNull();
   });
 });

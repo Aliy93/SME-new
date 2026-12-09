@@ -74,6 +74,8 @@ function setup(options: {
   /** The price the borrower agreed to; the product's own price when left out. */
   agreedServiceFee?: string;
   createLoan?: () => Promise<{ loan: { id: string } }>;
+  /** What would stop the loan being made: the provider not lending, or its fund short. */
+  lendingProblem?: { code: string; message: string; available?: number } | null;
 } = {}) {
   const def = { ...definition, requiresReview: options.requiresReview ?? false };
   const agreed = termsFor({ ...def, serviceFeeValue: options.agreedServiceFee ?? def.serviceFeeValue }, 500_000);
@@ -111,6 +113,7 @@ function setup(options: {
   const origination = {
     termsFor: vi.fn((_p: unknown, principal: number) => Promise.resolve(termsFor(def, principal))),
     createFromApplication: vi.fn(options.createLoan ?? (() => Promise.resolve({ loan: { id: 'loan-1' } }))),
+    lendingProblem: vi.fn(() => Promise.resolve(options.lendingProblem ?? null)),
   };
   const disbursements = { execute: vi.fn(() => Promise.resolve('SUCCEEDED')) };
   const banking = {
@@ -152,7 +155,7 @@ function setup(options: {
     } as never,
     audit as never,
   );
-  return { service, application, applications, notifier, staffAlerts, origination, disbursements, banking, eligibility, audit };
+  return { service, application, product, applications, notifier, staffAlerts, origination, disbursements, banking, eligibility, audit };
 }
 
 describe('an application waiting for documents', () => {
@@ -253,6 +256,74 @@ describe('an application waiting for documents', () => {
   it('counts what a maintenance pass moved on and lapsed', async () => {
     const { service } = setup();
     expect(await service.sweep(NOW)).toEqual({ movedOn: 1, lapsed: 0 });
+  });
+});
+
+describe('what holds an application whose documents are all approved', () => {
+  const eligible = (change: Record<string, unknown> = {}) =>
+    ({ eligible: true, reason: 'You are eligible.', reasonCode: 'ELIGIBLE', minAmount: 50_000, maxAmount: 1_000_000, ...change }) as never;
+
+  /** The hold, and that finding it changed nothing. */
+  async function holdOf(options: Parameters<typeof setup>[0], eligibility = eligible(), now = NOW) {
+    const s = setup(options);
+    const hold = await s.service.holdUp(s.application, s.product as never, eligibility, now);
+    expect(s.applications.lapse).not.toHaveBeenCalled();
+    expect(s.applications.moveOn).not.toHaveBeenCalled();
+    expect(s.origination.createFromApplication).not.toHaveBeenCalled();
+    expect(s.notifier.notify).not.toHaveBeenCalled();
+    return { hold, ...s };
+  }
+
+  it('is nothing when the next look would make the loan', async () => {
+    expect((await holdOf({})).hold).toBeNull();
+  });
+
+  it('is the lender’s fund when it cannot cover the amount, with what it can lend', async () => {
+    const { hold } = await holdOf({
+      lendingProblem: { code: 'NOT_ENOUGH_FUNDS', message: 'The provider does not have enough available funds for this loan right now.', available: 120_000 },
+    });
+    expect(hold).toEqual({
+      code: 'NOT_ENOUGH_FUNDS',
+      reason: 'The provider does not have enough available funds for this loan right now.',
+      available: 120_000,
+    });
+  });
+
+  it('is the lender when it is not lending', async () => {
+    const { hold, origination } = await holdOf({
+      lendingProblem: { code: 'PROVIDER_NOT_LENDING', message: 'The provider is not currently lending.' },
+    });
+    expect(hold).toEqual({ code: 'PROVIDER_NOT_LENDING', reason: 'The provider is not currently lending.' });
+    expect(origination.lendingProblem).toHaveBeenCalledWith('prov-1', 500_000);
+  });
+
+  it('is the bank while it is being read, in eligibility’s words', async () => {
+    const { hold } = await holdOf({}, eligible({ eligible: false, reasonCode: 'BANK_CHECKING', reason: 'We are checking your bank records.' }));
+    expect(hold).toEqual({ code: 'BANK_CHECKING', reason: 'We are checking your bank records.' });
+  });
+
+  it('says it will close, and why, when something the borrower agreed to changed', async () => {
+    const { hold } = await holdOf({ agreedServiceFee: '1' });
+    expect(hold).toEqual({ code: 'CLOSES', reason: 'The cost of this loan changed.' });
+  });
+
+  it('says it will close once it has waited too long', async () => {
+    const { hold } = await holdOf({ ageDays: 8 });
+    expect(hold).toEqual({ code: 'CLOSES', reason: 'Your documents were not approved within 7 days.' });
+  });
+
+  it('is nothing for a reviewed product: a loan officer approves it on the money there is then', async () => {
+    const { hold, origination } = await holdOf({
+      requiresReview: true,
+      lendingProblem: { code: 'NOT_ENOUGH_FUNDS', message: 'short', available: 0 },
+    });
+    expect(hold).toBeNull();
+    expect(origination.lendingProblem).not.toHaveBeenCalled();
+  });
+
+  it('uses the eligibility it is given rather than working it out again', async () => {
+    const { eligibility } = await holdOf({});
+    expect(eligibility.evaluate).not.toHaveBeenCalled();
   });
 });
 

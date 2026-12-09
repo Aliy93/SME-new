@@ -7,7 +7,7 @@ import {
 } from '#core/application/ports/transaction.port.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
 import { lockNames } from '#modules/lending/domain/locks.js';
-import { formatMoney } from '#modules/lending/domain/money.js';
+import { formatMoney, type Cents } from '#modules/lending/domain/money.js';
 import { parseTerms, sameCost } from '#modules/lending/domain/terms.js';
 import { SYSTEM_ACTOR } from '#modules/lending/kernel/application/actor.js';
 import { LendingAuditTrail } from '#modules/lending/kernel/application/lending-audit-trail.js';
@@ -32,6 +32,7 @@ import {
   type TermsRepository,
 } from '#modules/lending/catalogue/domain/catalogue.repositories.js';
 import type { LoanProduct } from '#modules/lending/catalogue/domain/product.entity.js';
+import type { EligibilityResult } from '../domain/eligibility.js';
 import { Disbursements } from './disbursements.service.js';
 import { documentNeeds } from './document-needs.js';
 import { EligibilityService } from './eligibility.service.js';
@@ -52,15 +53,28 @@ export interface Closure {
   am: string;
 }
 
+/** Eligibility answers that pass by themselves: the application keeps waiting rather than close. */
+const PASSING_CODES = ['BANK_CHECKING', 'BANK_UNAVAILABLE', 'APPLICATIONS_PAUSED'] as const;
+type PassingCode = (typeof PASSING_CODES)[number];
+const PASSING = new Set<string>(PASSING_CODES);
+
+/**
+ * Why a waiting application whose documents are all approved has not moved
+ * on, as the next look would find it. CLOSES: it closes then, for this reason.
+ * BANK_CHECKING, BANK_UNAVAILABLE, APPLICATIONS_PAUSED: it waits for something
+ * that passes by itself. PROVIDER_NOT_LENDING, NOT_ENOUGH_FUNDS: it cannot
+ * become a loan until the lender is active again or its fund has the money.
+ */
+export type WaitingHold =
+  | { code: 'CLOSES' | PassingCode | 'PROVIDER_NOT_LENDING'; reason: string }
+  | { code: 'NOT_ENOUGH_FUNDS'; reason: string; available: Cents };
+
 /**
  * What became of one look at a waiting application: still waiting, with a
  * loan officer now (SUBMITTED), made into a loan (LOAN), closed (LAPSED), or
  * already gone on by another way (GONE: withdrawn, rejected, moved on).
  */
 export type WaitingOutcome = 'WAITING' | 'SUBMITTED' | 'LOAN' | 'LAPSED' | 'GONE';
-
-/** Eligibility answers that pass by themselves: the application keeps waiting rather than close. */
-const PASSING = new Set(['BANK_CHECKING', 'BANK_UNAVAILABLE', 'APPLICATIONS_PAUSED']);
 
 const DAY_MS = 86_400_000;
 /** Waiting applications looked at in one maintenance pass; the rest are next. */
@@ -158,14 +172,8 @@ export class WaitingApplications implements OnModuleInit, OnModuleDestroy {
 
   /** Moves one waiting application on, closes it, or leaves it waiting. */
   async moveOn(header: ApplicationRecord, now: Date = new Date()): Promise<WaitingOutcome> {
-    const waitDays = await this.settings.applicationWaitDays();
-    if (now.getTime() - header.createdAt.getTime() > waitDays * DAY_MS) {
-      return this.close(header, {
-        code: 'TIMED_OUT',
-        en: `Your documents were not approved within ${waitDays} days.`,
-        am: `ሰነዶችዎ በ${waitDays} ቀናት ውስጥ አልጸደቁም።`,
-      });
-    }
+    const timedOut = await this.timedOut(header, now);
+    if (timedOut) return this.close(header, timedOut);
     const product = await this.products.findById(header.productId);
     if (!product) return this.close(header, PRODUCT_GONE);
     // Until every document is approved there is nothing to do, and the bank is not asked.
@@ -257,15 +265,59 @@ export class WaitingApplications implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * What holds a waiting application whose documents are all approved, or null
+   * when nothing does and the next look moves it on. Read-only, for the staff
+   * page, which has today's eligibility worked out already. An unexpected
+   * failure of the next look is not foreseen here: it is only in the log.
+   */
+  async holdUp(
+    application: ApplicationRecord,
+    product: LoanProduct,
+    eligibility: EligibilityResult,
+    now: Date = new Date(),
+  ): Promise<WaitingHold | null> {
+    const timedOut = await this.timedOut(application, now);
+    if (timedOut) return { code: 'CLOSES', reason: timedOut.en };
+    const changed = await this.changedSince(application, product, eligibility);
+    // WAIT is only ever one of the passing answers of this eligibility.
+    if (changed === 'WAIT') return { code: eligibility.reasonCode as PassingCode, reason: eligibility.reason };
+    if (changed) return { code: 'CLOSES', reason: changed.en };
+    // A reviewed product goes to a loan officer, who approves it on the money there is then.
+    if (product.definition().requiresReview) return null;
+    const problem = await this.origination.lendingProblem(application.providerId, application.requestedAmount);
+    if (!problem) return null;
+    return problem.code === 'NOT_ENOUGH_FUNDS'
+      ? { code: problem.code, reason: problem.message, available: problem.available }
+      : { code: problem.code, reason: problem.message };
+  }
+
+  /** Why it closes for having waited too long, or null while it still may wait. */
+  private async timedOut(application: ApplicationRecord, now: Date): Promise<Closure | null> {
+    const waitDays = await this.settings.applicationWaitDays();
+    if (now.getTime() - application.createdAt.getTime() <= waitDays * DAY_MS) return null;
+    return {
+      code: 'TIMED_OUT',
+      en: `Your documents were not approved within ${waitDays} days.`,
+      am: `ሰነዶችዎ በ${waitDays} ቀናት ውስጥ አልጸደቁም።`,
+    };
+  }
+
+  /**
    * What changed since the borrower applied that the application cannot go on
    * with, null when nothing did, or WAIT when the answer is only for now (the
-   * bank is being read, applications are paused).
+   * bank is being read, applications are paused). Today's eligibility is worked
+   * out unless the caller has it.
    */
-  private async changedSince(application: ApplicationRecord, product: LoanProduct): Promise<Closure | 'WAIT' | null> {
-    const borrower = await this.identity.find(application.borrowerId);
-    const eligibility = await this.eligibility.evaluate(borrower, application.productId, {
-      excludeApplicationId: application.id,
-    });
+  private async changedSince(
+    application: ApplicationRecord,
+    product: LoanProduct,
+    known?: EligibilityResult,
+  ): Promise<Closure | 'WAIT' | null> {
+    const eligibility =
+      known ??
+      (await this.eligibility.evaluate(await this.identity.find(application.borrowerId), application.productId, {
+        excludeApplicationId: application.id,
+      }));
     if (!eligibility.eligible) {
       if (PASSING.has(eligibility.reasonCode)) return 'WAIT';
       return { code: 'NOT_ELIGIBLE', en: eligibility.reason, am: 'ለዚህ ብድር ያለዎት ብቁነት ተቀይሯል።' };

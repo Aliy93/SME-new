@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Hash of the contract this file was generated from. */
-export const CONTRACT_HASH = 'b7270604728322d4';
+export const CONTRACT_HASH = 'a2e9f78c1332da2d';
 
 export interface ApprovalPolicyEntry {
   action: string;
@@ -464,6 +464,11 @@ export interface LendingApplicationDetail {
     version: number;
   }>;
   eligibleAmount: number | null;
+  hold: {
+    available: number | null;
+    code: "CLOSES" | "BANK_CHECKING" | "BANK_UNAVAILABLE" | "APPLICATIONS_PAUSED" | "PROVIDER_NOT_LENDING" | "NOT_ENOUGH_FUNDS";
+    reason: string;
+  } | null;
   id: string;
   lapsesAt: string | null;
   legacyDocuments: {

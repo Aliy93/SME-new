@@ -2357,6 +2357,38 @@
             "nullable": true,
             "type": "integer"
           },
+          "hold": {
+            "additionalProperties": false,
+            "nullable": true,
+            "properties": {
+              "available": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "nullable": true,
+                "type": "integer"
+              },
+              "code": {
+                "enum": [
+                  "CLOSES",
+                  "BANK_CHECKING",
+                  "BANK_UNAVAILABLE",
+                  "APPLICATIONS_PAUSED",
+                  "PROVIDER_NOT_LENDING",
+                  "NOT_ENOUGH_FUNDS"
+                ],
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "reason",
+              "available"
+            ],
+            "type": "object"
+          },
           "id": {
             "type": "string"
           },
@@ -2594,6 +2626,7 @@
           "documentSnapshot",
           "checklist",
           "now",
+          "hold",
           "legacyDocuments",
           "answers"
         ],

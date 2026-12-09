@@ -58,6 +58,28 @@ export function ApplicationDetailPage({ id }: Readonly<{ id: string }>) {
   const approvable = !!now?.eligible && missing.length === 0;
   const suggested = now ? Math.min(a.requestedAmount, now.maxAmount) : a.requestedAmount;
 
+  /** Why a waiting application whose documents are all approved has not moved on. */
+  const holdMessage = (hold: NonNullable<typeof a.hold>): string => {
+    const provider = a.providerName;
+    const amount = money(a.requestedAmount);
+    switch (hold.code) {
+      case 'NOT_ENOUGH_FUNDS':
+        return hold.available === null
+          ? t('hold.fundsHidden', { provider, amount })
+          : t('hold.funds', { provider, amount, available: money(hold.available) });
+      case 'PROVIDER_NOT_LENDING':
+        return t('hold.notLending', { provider });
+      case 'CLOSES':
+        return t('hold.closes', { reason: hold.reason });
+      case 'BANK_CHECKING':
+        return t('hold.bankChecking');
+      case 'BANK_UNAVAILABLE':
+        return t('hold.bankUnavailable');
+      case 'APPLICATIONS_PAUSED':
+        return t('hold.paused');
+    }
+  };
+
   return (
     <>
       <PageHeader
@@ -131,6 +153,14 @@ export function ApplicationDetailPage({ id }: Readonly<{ id: string }>) {
             {t(a.requiresReview ? 'waitingReview' : 'waitingLoan', {
               date: formatDateTime(a.lapsesAt, locale),
             })}
+          </Alert>
+        ) : null}
+        {waiting && a.hold ? (
+          <Alert
+            tone="warning"
+            title={t(a.hold.code === 'CLOSES' ? 'hold.closesTitle' : 'hold.title')}
+          >
+            {holdMessage(a.hold)}
           </Alert>
         ) : null}
         {open && canDecide && !approvable ? (

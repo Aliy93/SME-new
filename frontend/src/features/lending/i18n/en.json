@@ -306,7 +306,18 @@
       "waitingLoan": "It moves on by itself once every document is approved: the loan is made and paid out, on the terms the borrower agreed to. If they are not all approved by {date}, it lapses and the borrower is told by SMS.",
       "waitingReview": "It moves on by itself once every document is approved, and comes to a loan officer. If they are not all approved by {date}, it lapses and the borrower is told by SMS.",
       "lapsesAt": "Lapses if not ready by",
-      "closedReason": "Why it closed"
+      "closedReason": "Why it closed",
+      "hold": {
+        "title": "Every document is approved, but it cannot move on yet",
+        "closesTitle": "It closes at the next check",
+        "funds": "{provider} has {available} available to lend; this loan needs {amount}. It moves on by itself once capital is added under Accounting.",
+        "fundsHidden": "{provider} does not have {amount} available to lend. It moves on by itself once capital is added under Accounting.",
+        "notLending": "{provider} is not lending: it is not active. It moves on by itself once the provider is active again.",
+        "bankChecking": "Core banking is still sending the borrower’s records. It moves on by itself once they arrive.",
+        "bankUnavailable": "Core banking did not answer when the borrower’s records were asked for. They are asked for again at the next check.",
+        "paused": "New applications are paused (Settings › Lending). It moves on by itself once they are accepted again.",
+        "closes": "{reason} The borrower is told by SMS and can apply again."
+      }
     },
     "disbursements": {
       "title": "Disbursements",
