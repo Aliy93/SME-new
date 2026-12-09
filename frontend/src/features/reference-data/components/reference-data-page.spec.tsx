@@ -170,6 +170,53 @@ describe('ReferenceDataPage', () => {
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/reference-data'));
   });
 
+  it('imports items from a CSV whose column names sit below a title line', async () => {
+    setLocation('/reference-data', 'list=branches');
+    const api = routes({
+      'POST /api/reference-data/types/branches/items/import': envelope({
+        total: 2,
+        created: 2,
+        failed: 0,
+        results: [
+          { index: 0, status: 'created', id: 'b-2' },
+          { index: 1, status: 'created', id: 'b-3' },
+        ],
+      }),
+    });
+    renderApp(<ReferenceDataPage />, { permissions: ['reference-data:manage'] });
+    await screen.findByText('Head office');
+
+    fireEvent.click(screen.getByRole('button', { name: /^Import$/ }));
+    const dialog = await screen.findByRole('dialog');
+    const csv =
+      '﻿" EB.BRANCH - Default List"\n' +
+      '"Id","Branch name","District","Reserved 1"\n' +
+      '"0101","Bole","01",""\n' +
+      '"0102","Piassa","",""\n';
+    const input = dialog.querySelector<HTMLInputElement>('input[type=file]')!;
+    fireEvent.change(input, {
+      target: { files: [new File([csv], 'branches.csv', { type: 'text/csv' })] },
+    });
+    fireEvent.click(await within(dialog).findByRole('button', { name: /Import 2 rows/ }));
+
+    await waitFor(() =>
+      expect(api.calls.some((c) => c.method === 'POST' && c.path.endsWith('/items/import'))).toBe(
+        true,
+      ),
+    );
+    const sent = api.calls.find((c) => c.path.endsWith('/items/import'))!.body as {
+      rows: Array<Record<string, unknown>>;
+      batchId: string;
+    };
+    // The title line is skipped; an empty parent is left out, not sent blank.
+    expect(sent.rows).toEqual([
+      { code: '0101', label: 'Bole', parentCode: '01' },
+      { code: '0102', label: 'Piassa' },
+    ]);
+    expect(sent.batchId).toBeTruthy();
+    expect(await within(dialog).findByText(/2 records created/)).toBeTruthy();
+  });
+
   it('closes the delete-list dialog when the delete fails', async () => {
     setLocation('/reference-data', 'list=branches');
     routes({ 'DELETE /api/reference-data/types/branches': new ApiFailure(409, 'CONFLICT') });

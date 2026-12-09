@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Hash of the contract this file was generated from. */
-export const CONTRACT_HASH = 'a2e9f78c1332da2d';
+export const CONTRACT_HASH = 'e4080190eec5dbd4';
 
 export interface ApprovalPolicyEntry {
   action: string;
@@ -3038,6 +3038,25 @@ export interface RecordOption {
   value: string;
 }
 
+export interface ReferenceDataImport {
+  created: number;
+  failed: number;
+  results: Array<{
+    error?: {
+      code: string;
+      details?: {
+        field: string;
+        message: string;
+      }[];
+      message: string;
+    };
+    id?: string;
+    index: number;
+    status: "created" | "failed";
+  }>;
+  total: number;
+}
+
 export interface ReferenceDataItem {
   active: boolean;
   attributes: Record<string, string | number | boolean | null | null>;
@@ -3320,6 +3339,7 @@ export interface ApiSchemas {
   PersonalActivitySummary: PersonalActivitySummary;
   PublicSettings: PublicSettings;
   RecordOption: RecordOption;
+  ReferenceDataImport: ReferenceDataImport;
   ReferenceDataItem: ReferenceDataItem;
   ReferenceDataType: ReferenceDataType;
   RetentionRun: RetentionRun;
@@ -5595,6 +5615,16 @@ export interface ApiOperations {
       validTo?: string | string | null;
     };
     data: ReferenceDataItem;
+    paginated: false;
+  };
+  "POST /reference-data/types/{type}/items/import": {
+    /** Add the items of a file; each row is added or refused on its own */
+    params: { type: string };
+    query: never;
+    body: {
+      rows: Record<string, unknown>[];
+    };
+    data: ReferenceDataImport;
     paginated: false;
   };
   "GET /roles": {

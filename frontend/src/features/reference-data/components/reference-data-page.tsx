@@ -1,9 +1,10 @@
 'use client';
 
-import { Database, Eye, EyeOff, Lock, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Database, Eye, EyeOff, Lock, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
+import { z } from 'zod';
 import { ApprovalNotice } from '@/features/approvals/components/approval-notice';
 import { PendingApprovalBadge } from '@/features/approvals/components/approval-status';
 import { usePendingApprovals } from '@/features/approvals/hooks/use-approvals';
@@ -25,6 +26,7 @@ import {
 import { useDataTableLabels, useTableToolLabels } from '@/shared/ui/data-table-labels';
 import { DataTableFilters } from '@/shared/ui/data-table-filters';
 import { EmptyState, ErrorState, Skeleton } from '@/shared/ui/feedback';
+import { ImportDialog } from '@/shared/ui/import-dialog';
 import { Input } from '@/shared/ui/input';
 import { ConfirmDialog } from '@/shared/ui/overlay';
 import { PageHeader } from '@/shared/ui/page-header';
@@ -33,6 +35,7 @@ import { toast } from '@/shared/ui/toaster';
 import {
   useDeleteReferenceItem,
   useDeleteReferenceType,
+  useImportReferenceItems,
   useReferenceItems,
   useReferenceTypes,
   useSaveReferenceItem,
@@ -300,10 +303,28 @@ function ListHeader({
   );
 }
 
-/** Add, refresh, the status filter and search above the items table. */
+/** One CSV row as the preview checks it; the server checks every row again. */
+const importRowSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/),
+  label: z.string().trim().min(1).max(160),
+  parentCode: z.string().trim().max(64).optional(),
+  description: z.string().trim().max(500).optional(),
+});
+
+/** Empty cells are left out, so an empty parent or description is "none", not "". */
+const withoutBlanks = (rows: Array<Record<string, string>>) =>
+  rows.map((row) => Object.fromEntries(Object.entries(row).filter(([, v]) => v.trim() !== '')));
+
+/** Add, import, refresh, the status filter and search above the items table. */
 function ItemsToolbar({
   canManage,
   onAdd,
+  onImport,
   refreshing,
   onRefresh,
   params,
@@ -311,6 +332,7 @@ function ItemsToolbar({
 }: Readonly<{
   canManage: boolean;
   onAdd: () => void;
+  onImport: () => void;
   refreshing: boolean;
   onRefresh: () => void;
   params: ListParams;
@@ -326,6 +348,11 @@ function ItemsToolbar({
           {canManage ? (
             <Button size="sm" className="h-[30px] px-3" onClick={onAdd}>
               <Plus /> {t('addItem')}
+            </Button>
+          ) : null}
+          {canManage ? (
+            <Button size="sm" variant="outline" className="h-[30px] px-3" onClick={onImport}>
+              <Upload /> {t('importItems.action')}
             </Button>
           ) : null}
           <RefreshButton
@@ -394,6 +421,9 @@ export function ReferenceDataPage() {
     ).data ?? {};
   const saveItem = useSaveReferenceItem();
   const deleteItem = useDeleteReferenceItem();
+  const importItems = useImportReferenceItems();
+  const tools = useTableToolLabels();
+  const [importing, setImporting] = useState(false);
   const deleteType = useDeleteReferenceType({ meta: { notify: { error: true } } });
   const feedback = useSaveFeedback();
 
@@ -521,6 +551,7 @@ export function ReferenceDataPage() {
                   <ItemsToolbar
                     canManage={canManage}
                     onAdd={() => setItemForm({ item: null })}
+                    onImport={() => setImporting(true)}
                     refreshing={items.isFetching}
                     onRefresh={() => items.refetch()}
                     params={params}
@@ -542,6 +573,44 @@ export function ReferenceDataPage() {
         onOpenChange={(open) => !open && setTypeForm(null)}
         onSaved={(code) => selectList(code)}
       />
+      {selected ? (
+        <ImportDialog
+          open={importing}
+          onOpenChange={setImporting}
+          title={t('importItems.title', { name: selected.name })}
+          description={t('importItems.description')}
+          fileName={selected.code}
+          schema={importRowSchema}
+          maxRows={2000}
+          columns={[
+            {
+              key: 'code',
+              label: t('fields.code'),
+              required: true,
+              example: 'ET0010052',
+              aliases: ['id'],
+            },
+            {
+              key: 'label',
+              label: t('fields.label'),
+              required: true,
+              example: 'Shashemene Branch',
+              aliases: ['name', 'company name', 'branch name', 'district name'],
+            },
+            {
+              key: 'parentCode',
+              label: t('fields.parent'),
+              example: selected.parentTypeCode ? '06' : '',
+              aliases: ['parent', 'parent code', 'district', 'district id', 'region'],
+            },
+            { key: 'description', label: t('fields.description') },
+          ]}
+          onImport={(rows, batchId) =>
+            importItems.mutateAsync({ type: selected.code, rows: withoutBlanks(rows), batchId })
+          }
+          labels={tools.import}
+        />
+      ) : null}
       {selected ? (
         <ItemFormDialog
           type={selected}

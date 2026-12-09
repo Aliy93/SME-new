@@ -6,6 +6,7 @@ import {
 } from '#core/application/ports/transaction.port.js';
 import type { Principal } from '#core/application/security/principal.js';
 import {
+  AppError,
   ConcurrencyError,
   ConflictError,
   NotFoundError,
@@ -36,6 +37,31 @@ export interface LookupOption {
   parentCode: string | null;
   attributes: Record<string, AttributeValue>;
   active: boolean;
+}
+
+/** One row of a file import: its place in the file, and the item it asks for. */
+export interface ItemImportRow {
+  index: number;
+  input: ItemInput & { code: string; label: string };
+}
+
+/** What became of one imported row. */
+export interface ItemImportResult {
+  index: number;
+  status: 'created' | 'failed';
+  id?: string;
+  error?: { code: string; message: string; details?: Array<{ field: string; message: string }> };
+}
+
+/** A refused row, in the words the error gives, with the fields it names. */
+function importError(error: AppError): NonNullable<ItemImportResult['error']> {
+  const { details } = error;
+  const fields = Array.isArray(details)
+    ? details.map((d) => ({ field: d.field, message: d.message }))
+    : typeof details?.['field'] === 'string'
+      ? [{ field: details['field'], message: error.message }]
+      : undefined;
+  return { code: error.code, message: error.message, ...(fields ? { details: fields } : {}) };
 }
 
 export interface TypeInput {
@@ -155,6 +181,39 @@ export class ReferenceDataUseCases {
       await this.invalidate();
       return item;
     });
+  }
+
+  /**
+   * Adds the items of a file, each in its own transaction: a refused row (a
+   * code already used, an unknown parent) is reported and the rest go in. Rows
+   * are added in file order, so a code repeated in the file is refused the
+   * second time. A failure that is not about the row (the database gone) stops
+   * the import; the rows added until then stay, and a retry reports them as
+   * already there.
+   */
+  async importItems(
+    principal: Principal,
+    typeCode: string,
+    rows: readonly ItemImportRow[],
+  ): Promise<ItemImportResult[]> {
+    await this.getType(typeCode);
+    const results: ItemImportResult[] = [];
+    try {
+      for (const { index, input } of rows) {
+        try {
+          const item = await this.tx.run(async () =>
+            this.items.save(await this.draftItem(principal, typeCode, input)),
+          );
+          results.push({ index, status: 'created', id: item.id });
+        } catch (error) {
+          if (!(error instanceof AppError)) throw error;
+          results.push({ index, status: 'failed', error: importError(error) });
+        }
+      }
+    } finally {
+      await this.invalidate();
+    }
+    return results;
   }
 
   /** Applies changes to a loaded item (validation only; not saved). */

@@ -18,6 +18,7 @@ import {
   type ApprovalTicket,
 } from '#core/application/ports/approval.port.js';
 import type { Principal } from '#core/application/security/principal.js';
+import { ConflictError } from '#core/domain/errors/app-error.js';
 import type { PageRequest } from '#core/domain/pagination.js';
 import { BaseController } from '#core/presentation/base.controller.js';
 import {
@@ -30,7 +31,7 @@ import {
   ChangeReason,
 } from '#core/presentation/decorators/change-reason.decorator.js';
 import { CurrentPrincipal } from '#core/presentation/decorators/current-principal.decorator.js';
-import { Audit } from '#core/presentation/decorators/metadata.decorators.js';
+import { Audit, Idempotent } from '#core/presentation/decorators/metadata.decorators.js';
 import type { ApiResult } from '#core/presentation/http/api-response.js';
 import {
   apiSchema,
@@ -204,6 +205,38 @@ const UpdateItemSchema = z.strictObject({
   label: itemFields.label.optional(),
 });
 
+/** Rows one import may hold: a bank's branches fit in one file. */
+const MAX_IMPORT_ROWS = 2000;
+const ImportItemsSchema = z.strictObject({
+  // Each row is checked on its own below, so one bad row does not refuse the file.
+  rows: z.array(z.record(z.string(), z.unknown())).min(1).max(MAX_IMPORT_ROWS),
+});
+
+export const ReferenceDataImportDto = apiSchema(
+  'ReferenceDataImport',
+  z.object({
+    total: z.int(),
+    created: z.int(),
+    failed: z.int(),
+    results: z.array(
+      z.object({
+        /** 0-based place of the row in the request. */
+        index: z.int(),
+        status: z.enum(['created', 'failed']),
+        id: z.uuid().optional(),
+        error: z
+          .object({
+            code: z.string(),
+            message: z.string(),
+            details: z.array(z.object({ field: z.string(), message: z.string() })).optional(),
+          })
+          .optional(),
+      }),
+    ),
+  }),
+);
+type ImportDto = ApiDto<typeof ReferenceDataImportDto>;
+
 const LookupQuery = z.object({
   locale: z.string().trim().max(10).optional(),
   parent: z.string().trim().max(64).optional(),
@@ -374,6 +407,67 @@ export class ReferenceDataController extends BaseController {
       execute: () => this.refdata.createItem(principal, type, toDates(body)),
     });
     return this.gated(outcome, itemDto, 'Item added.');
+  }
+
+  @Post('types/:type/items/import')
+  @HttpCode(200)
+  @RequirePermissions('reference-data:manage')
+  // A retried upload replays its result. Without a key a repeat is still
+  // harmless: codes already in the list are refused.
+  @Idempotent({ required: false })
+  @Audit({
+    action: 'REFDATA_ITEMS_IMPORT',
+    category: 'DATA_CHANGE',
+    resourceType: 'ReferenceDataType',
+    resourceId: (req) => String(req.params['type'] ?? '') || null,
+    metadata: (_req, data) => {
+      const { total, created, failed } = (data ?? {}) as Partial<ImportDto>;
+      return { total, created, failed };
+    },
+  })
+  @ApiOperation({
+    summary: 'Add the items of a file; each row is added or refused on its own',
+    description:
+      'Refused (409) where adding an item needs approval: a file must not get round dual ' +
+      'control, so there items are added one at a time.',
+  })
+  @ApiZodBody(ImportItemsSchema)
+  @ApiEnvelope(200, 'Imported', ReferenceDataImportDto)
+  async importItems(
+    @CurrentPrincipal() principal: Principal,
+    @Param('type', zod(TypeCode)) type: string,
+    @Body(zod(ImportItemsSchema)) body: z.infer<typeof ImportItemsSchema>,
+  ): Promise<ApiResult<ImportDto>> {
+    if (this.approvals.isRequired('reference-data.items.create')) {
+      throw new ConflictError(
+        'Adding items to a list needs approval here, so they cannot be imported from a file. Add them one at a time.',
+      );
+    }
+    const parsed = body.rows.map((raw) => CreateItemSchema.safeParse(raw));
+    const refused = parsed.flatMap((p, index) =>
+      p.success
+        ? []
+        : [
+            {
+              index,
+              status: 'failed' as const,
+              error: {
+                code: 'VALIDATION_FAILED',
+                message: 'This row is not a valid item.',
+                details: p.error.issues.map((i) => ({ field: i.path.join('.'), message: i.message })),
+              },
+            },
+          ],
+    );
+    const rows = parsed.flatMap((p, index) => (p.success ? [{ index, input: toDates(p.data) }] : []));
+    const results = [...(await this.refdata.importItems(principal, type, rows)), ...refused].sort(
+      (a, b) => a.index - b.index,
+    );
+    const created = results.filter((r) => r.status === 'created').length;
+    return this.ok(
+      { total: body.rows.length, created, failed: body.rows.length - created, results },
+      'Import finished.',
+    );
   }
 
   @Patch('items/:id')

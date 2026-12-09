@@ -128,6 +128,103 @@ describe('reference data', () => {
     ).toBe(403);
   });
 
+  it('imports the items of a file row by row, refusing only the bad rows', async () => {
+    interface Import {
+      total: number;
+      created: number;
+      failed: number;
+      results: Array<{
+        index: number;
+        status: 'created' | 'failed';
+        error?: { code: string; message: string; details?: Array<{ field: string }> };
+      }>;
+    }
+    const districts = unique('districts-').toLowerCase();
+    const branches = unique('branches-').toLowerCase();
+    expect(
+      (await admin.post('/api/v1/reference-data/types', { code: districts, name: 'Districts' }))
+        .status,
+    ).toBe(201);
+    expect(
+      (
+        await admin.post('/api/v1/reference-data/types', {
+          code: branches,
+          name: 'Branches',
+          parentTypeCode: districts,
+        })
+      ).status,
+    ).toBe(201);
+
+    const parents = await admin.post<Import>(
+      `/api/v1/reference-data/types/${districts}/items/import`,
+      {
+        rows: [
+          { code: '01', label: 'Central AA District' },
+          { code: '06', label: 'Hawassa District' },
+        ],
+      },
+    );
+    expect(parents.status).toBe(200);
+    expect(parents.body.data).toMatchObject({ total: 2, created: 2, failed: 0 });
+
+    const imported = await admin.post<Import>(
+      `/api/v1/reference-data/types/${branches}/items/import`,
+      {
+        rows: [
+          { code: 'ET0010001', label: 'NIB Head Office', parentCode: '01' },
+          { code: 'ET0010052', label: 'Shashemene Branch' },
+          { code: 'ET0010052', label: 'The same code again' },
+          { code: 'ET0010099', label: 'Unknown district', parentCode: '99' },
+          { code: 'ET0010100', label: '' },
+        ],
+      },
+    );
+    expect(imported.status).toBe(200);
+    const { data } = imported.body;
+    expect(data).toMatchObject({ total: 5, created: 2, failed: 3 });
+    expect(data.results.map((r) => r.status)).toEqual([
+      'created',
+      'created',
+      'failed',
+      'failed',
+      'failed',
+    ]);
+    expect(data.results[2]!.error!.message).toMatch(/already exists/);
+    expect(data.results[3]!.error!.details).toEqual([
+      expect.objectContaining({ field: 'parentCode' }),
+    ]);
+    expect(data.results[4]!.error!.code).toBe('VALIDATION_FAILED');
+
+    // At once in the pickers, under their district.
+    const options = await user.get<Array<{ code: string; parentCode: string | null }>>(
+      `/api/v1/reference-data/lookups/${branches}`,
+    );
+    expect(options.body.data.map((o) => [o.code, o.parentCode])).toEqual(
+      expect.arrayContaining([
+        ['ET0010001', '01'],
+        ['ET0010052', null],
+      ]),
+    );
+    expect(options.body.data).toHaveLength(2);
+
+    await vi.waitFor(
+      async () => {
+        const audit = await admin.get<unknown[]>(
+          `/api/v1/audit-logs?filter[action]=REFDATA_ITEMS_IMPORT&filter[resourceId]=${branches}`,
+        );
+        expect(audit.body.data.length).toBeGreaterThan(0);
+      },
+      { timeout: 5000 },
+    );
+    const row = { rows: [{ code: 'X1', label: 'X' }] };
+    expect(
+      (await user.post(`/api/v1/reference-data/types/${branches}/items/import`, row)).status,
+    ).toBe(403);
+    expect(
+      (await admin.post('/api/v1/reference-data/types/no-such-list/items/import', row)).status,
+    ).toBe(404);
+  });
+
   it('serves lookups of the seeded lists, by parent', async () => {
     const lists = await admin.get<Type[]>('/api/v1/reference-data/types?pageSize=100');
     for (const list of lists.body.data.slice(0, 6)) {

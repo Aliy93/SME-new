@@ -2,7 +2,9 @@ import { getLocale } from 'next-intl/server';
 import { z } from 'zod';
 import { apiRoute, listParamsOf, parseWith, readJson } from '@/features/auth/api/api-route';
 import { resourceRoutes } from '@/features/auth/api/resource-routes';
+import { rateLimit } from '@/infrastructure/security/rate-limit';
 import type { ApiData } from '@/shared/api';
+import { ApiClientError } from '@/shared/errors/api-client-error';
 import { toListQuery } from '@/shared/types';
 import { referenceTypesResource } from '../resource';
 import type { ReferenceDataType } from '../types';
@@ -121,6 +123,42 @@ export const deleteItem = apiRoute<unknown, { id: string }>(
       await api.delete(`/reference-data/items/${seg(params.id)}`, { headers: reasonHeader(req) }),
     ),
 );
+
+const importBody = z.object({
+  batchId: z.uuid(),
+  rows: z.array(z.record(z.string(), z.unknown())).min(1).max(2000),
+});
+
+/**
+ * Adds the rows of a CSV file to a list in ONE backend call, which adds or
+ * refuses each row on its own (row by row through the create route would run
+ * into the rate limit for a bank's branches). The upload's batch id is the
+ * idempotency key, so a retried upload replays its result.
+ */
+export const importItems = apiRoute<
+  ApiData<'POST /reference-data/types/{type}/items/import'>,
+  {
+    id: string;
+  }
+>({ requires: { permission: 'reference-data:manage' } }, async ({ req, api, user, params }) => {
+  const limit = rateLimit(`import:${user.id}`, 5, 60);
+  if (!limit.allowed) {
+    throw new ApiClientError({
+      code: 'RATE_LIMITED',
+      message: 'Too many imports. Please wait a moment.',
+      status: 429,
+      retryAfterSeconds: limit.retryAfterSeconds,
+    });
+  }
+  const { batchId, rows } = await readJson(req, parseWith(importBody));
+  const res = await api.post<ApiData<'POST /reference-data/types/{type}/items/import'>>(
+    `/reference-data/types/${seg(params.id)}/items/import`,
+    { rows },
+    // Thousands of rows take a while; one attempt, never a duplicate one.
+    { idempotencyKey: batchId, timeoutMs: 300_000, retries: 0 },
+  );
+  return { data: res.data, message: res.message };
+});
 
 /** Dropdown options in the reader's language (any signed-in user). */
 export const lookup = apiRoute<ApiData<'GET /reference-data/lookups/{type}'>, { type: string }>(

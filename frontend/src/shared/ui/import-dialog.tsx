@@ -75,6 +75,9 @@ interface ParsedRow {
   errors: string[];
 }
 
+/** Opening lines searched for the column names (a title may stand above them). */
+const HEADER_SEARCH_LINES = 5;
+
 const normalise = (h: string) =>
   h
     .trim()
@@ -135,14 +138,24 @@ export function ImportDialog<TRow>({
     const file = selected[0];
     if (!file) return;
     const table = parseCsv(await file.text());
-    if (table.length < 2) return setProblem(labels.emptyFile);
-    const header = table[0]!.map(normalise);
-    const indexOf = (c: ImportColumn) =>
-      header.findIndex((h) => [c.key, c.label, ...(c.aliases ?? [])].map(normalise).includes(h));
+    const names = (c: ImportColumn) => [c.key, c.label, ...(c.aliases ?? [])].map(normalise);
+    // Exports from other systems may put a title line above the column names:
+    // the header is the first of the opening lines naming every required column.
+    const found = table
+      .slice(0, HEADER_SEARCH_LINES)
+      .findIndex((row) =>
+        columns
+          .filter((c) => c.required)
+          .every((c) => row.some((cell) => names(c).includes(normalise(cell)))),
+      );
+    const start = Math.max(found, 0);
+    if (table.length - start < 2) return setProblem(labels.emptyFile);
+    const header = table[start]!.map(normalise);
+    const indexOf = (c: ImportColumn) => header.findIndex((h) => names(c).includes(h));
     const missing = columns.filter((c) => c.required && indexOf(c) < 0);
     if (missing.length)
       return setProblem(labels.missingColumns(missing.map((c) => c.key).join(', ')));
-    const body = table.slice(1);
+    const body = table.slice(start + 1);
     if (body.length > maxRows) return setProblem(labels.tooManyRows(maxRows));
 
     const positions = columns.map((c) => [c.key, indexOf(c)] as const);
@@ -153,7 +166,7 @@ export function ImportDialog<TRow>({
         );
         const result = schema.safeParse(values);
         return {
-          line: i + 2,
+          line: start + i + 2,
           values,
           errors: result.success
             ? []

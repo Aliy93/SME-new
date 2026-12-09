@@ -10,6 +10,11 @@
     "deleteList": "Delete list",
     "deleteListBlocked": "Delete or move the list's items first",
     "addItem": "Add item",
+    "importItems": {
+      "action": "Import",
+      "title": "Import items into {name}",
+      "description": "A CSV file with a code and a label on each row (Excel: Save as › CSV). A parent code links an item to the parent list, e.g. a branch to its district. Lines above the column names are skipped; a code already in the list is refused."
+    },
     "searchItems": "Search code, label or description",
     "emptyItems": "This list has no items yet",
     "noLists": "No reference lists yet",

@@ -6,7 +6,7 @@ import { apiFetch } from '@/infrastructure/api/api-fetch';
 import { changeReasonHeaders, type ApprovalTicket } from '@/shared/data/approval';
 import { recordOptionKeys } from '@/shared/data/record-options';
 import { createResourceHooks } from '@/shared/data/resource-hooks';
-import { normaliseParams, toPaginated } from '@/shared/data/resource';
+import { normaliseParams, toPaginated, type ImportSummary } from '@/shared/data/resource';
 import { toListQuery, type ListParams } from '@/shared/types';
 import { REFERENCE_DATA_API, referenceTypesResource } from '../resource';
 import type {
@@ -84,6 +84,29 @@ export function useSaveReferenceItem() {
             ? `${REFERENCE_DATA_API}/items/${encodeURIComponent(id)}`
             : `${REFERENCE_DATA_API}/types/${encodeURIComponent(type)}/items`,
           { method: id ? 'PATCH' : 'POST', body: input, headers: changeReasonHeaders(reason) },
+        )
+      ).data,
+    onSuccess: invalidate,
+  });
+}
+
+/** Adds the rows of a CSV file to a list; each row is added or refused on its own. */
+export function useImportReferenceItems() {
+  const invalidate = useInvalidateReferenceData();
+  return useMutation({
+    mutationFn: async ({
+      type,
+      rows,
+      batchId,
+    }: {
+      type: string;
+      rows: Array<Record<string, string>>;
+      batchId: string;
+    }) =>
+      (
+        await apiFetch<ImportSummary>(
+          `${REFERENCE_DATA_API}/types/${encodeURIComponent(type)}/items/import`,
+          { method: 'POST', body: { rows, batchId } },
         )
       ).data,
     onSuccess: invalidate,
