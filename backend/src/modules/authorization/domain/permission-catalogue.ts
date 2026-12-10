@@ -1,5 +1,6 @@
 import {
   LENDING_AUDITOR_PERMISSIONS,
+  LENDING_BRANCH_MANAGER_PERMISSIONS,
   LENDING_PERMISSION_CATALOGUE,
   LENDING_ROLES,
 } from '#modules/lending/domain/access/permission-codes.js';
@@ -25,6 +26,7 @@ export const PERMISSION_CATALOGUE: Record<string, string> = {
   'users:delete': 'Delete users',
   'users:restore': 'Restore deleted users',
   'users:reset-password': 'Reset passwords of other users',
+  'users:assign-roles': 'Give any user any role except Super Administrator',
   'roles:read': 'View roles and the permission catalogue',
   'roles:create': 'Create roles',
   'roles:update': 'Change roles and their permissions',
@@ -68,6 +70,7 @@ export const SYSTEM_ROLES: Record<string, SystemRoleDefinition> = {
       'users:delete',
       'users:restore',
       'users:reset-password',
+      'users:assign-roles',
       'roles:read',
       'roles:create',
       'roles:update',
@@ -85,8 +88,13 @@ export const SYSTEM_ROLES: Record<string, SystemRoleDefinition> = {
   },
   BRANCH_MANAGER: {
     name: 'Branch Manager',
-    description: 'Manages users of their own branch',
-    permissions: ['users:read:branch', 'users:create:branch', 'users:update:branch'],
+    description: 'Manages users of their own branch, and does the work of a loan officer',
+    permissions: [
+      'users:read:branch',
+      'users:create:branch',
+      'users:update:branch',
+      ...LENDING_BRANCH_MANAGER_PERMISSIONS,
+    ],
   },
   AUDITOR: {
     name: 'Auditor',

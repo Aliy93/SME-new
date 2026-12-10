@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '#generated/prisma/client.js';
 import { PrismaService } from '#core/infrastructure/prisma/prisma.service.js';
 import { dateFromDay, dayFromDate, type Day } from '#modules/lending/domain/business-date.js';
-import { normalizePhone } from '#modules/lending/domain/format.js';
+import { phoneSearchTerm } from '#modules/lending/domain/format.js';
 import { toCents } from '#modules/lending/domain/money.js';
 import { borrowersIn } from '#modules/lending/kernel/infrastructure/staff-scope.where.js';
 import type {
@@ -336,7 +336,7 @@ export class PrismaBorrowerDocumentRepository implements BorrowerDocumentReposit
     const q = filter.search?.trim();
     where.borrower = {
       ...borrowersIn(filter),
-      ...(q ? { OR: [{ phoneNumber: { contains: normalizePhone(q) || q } }, { fullName: { contains: q } }] } : {}),
+      ...(q ? { OR: [{ phoneNumber: { contains: phoneSearchTerm(q) ?? q } }, { fullName: { contains: q } }] } : {}),
       ...(filter.loanWaiting ? { applications: { some: { status: 'AWAITING_DOCUMENTS' } } } : {}),
     };
     const oldestFirst = status === 'PENDING';

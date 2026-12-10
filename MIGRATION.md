@@ -111,7 +111,10 @@ In this order, on an installation that already runs an earlier version:
    older installations); 2 fits the super app's PIN screen.
 6. Branches: bring the `branches` list (Administration › Reference data) in
    line with core banking's branch codes, each under its district. A code may
-   be written 222 or 0222. Borrowers get their branch at their next sign-in,
+   be written 222 or 0222. Where core banking names a branch by its number
+   (132) and the list has the full code (ET0010132), borrowers get the list's
+   code; those who already have the number, within one maintenance pass.
+   Borrowers get their branch at their next sign-in,
    and 500 a day from the maintenance pass.
 7. The Approver role, on an installation that already has it
    (`permissions:sync` reports the difference and changes no existing role):
@@ -121,6 +124,29 @@ In this order, on an installation that already runs an earlier version:
    by who may manage settings). Where the standard roles were never edited,
    `npm run cli -- permissions:sync --reset-roles` does it.
 8. `npm run cli -- lending:ledger-verify`.
+
+### Branch managers in lending, administrators and roles (10 December 2026)
+
+**The Branch Manager role does the work of a loan officer** next to managing
+the users of the branch: it reads the dashboard, borrowers, loans and reports,
+decides applications and documents, and records repayments for approval.
+
+**An Administrator changes the roles of any account but a Super Admin's**
+(`users:assign-roles`), also to roles that grant what they do not hold
+themselves. Never to Super Admin, never their own, and only the roles: such an
+account's e-mail address, phone, branch and password stay a Super Admin's
+matter. The change waits for a second person (`users.update` in
+`APPROVAL_ACTIONS`; keep it there), who may not be the one who gets the roles.
+Creating an account needs no approval, so an administrator makes it a User
+first and changes the role after.
+
+1. Before the update: under Lending staff, give every Branch Manager their
+   branch. One who shows *Every branch* sees every borrower of the bank from
+   then on.
+2. `npm run db:setup`: the migration `20261210120000` gives both roles the
+   permissions on an installation that has them (Branch Manager only while it
+   has no lending permission at all). It changes no other role.
+3. `npm run cli -- permissions:sync`.
 
 ### Applying while documents are checked (30 November 2026)
 
@@ -364,6 +390,12 @@ under one item of the list the `branches` list points to.
 | Staff with branches or districts | Those branches' borrowers, loans, applications, documents, repayments, messages, reports, exports, PDFs and maker–checker requests; another branch's record answers 404. A branch opened later in their district is seen at once |
 | Also confined to a provider | What is both |
 
+- An account given a branch under Users works for that branch from then on, in
+  the same transaction (`StaffScopeAttributes.placed`). Accounts whose roles
+  grant one of `WITHHELD_PERMISSIONS` (administrators, auditors) are left at
+  every branch, and so are accounts without a branch. Moving an account to
+  another branch moves the limit with it, unless Lending staff has set
+  something else. Accounts made before this keep what Lending staff shows.
 - What has no branch is refused to staff of some branches: accounting,
   transfers, customer lists, scoring, campaigns, the income and fund reports,
   and the fund figures on the dashboard. Products and providers stay readable.

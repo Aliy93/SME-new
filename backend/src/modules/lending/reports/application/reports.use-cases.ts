@@ -4,7 +4,7 @@ import { AuthorizationService } from '#modules/authorization/application/authori
 import { lp, type LendingArea } from '#modules/lending/domain/access/lending-permissions.js';
 import { dayToIso, isoToDay, today, type Day } from '#modules/lending/domain/business-date.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
-import { normalizePhone } from '#modules/lending/domain/format.js';
+import { phoneSearchTerm } from '#modules/lending/domain/format.js';
 import { branchesOfUnits, type StaffUnit } from '#modules/lending/domain/branches.js';
 import { trendGranularity, type NbeClass } from '#modules/lending/domain/report-helpers.js';
 import {
@@ -69,7 +69,7 @@ type Searched<F extends { q: string | null; phone: string | null }> = Omit<F, 'p
 
 function searchOf<F extends { q: string | null }>(filter: F): F & { phone: string | null } {
   const q = filter.q?.trim() || null;
-  return { ...filter, q, phone: q ? normalizePhone(q) || null : null };
+  return { ...filter, q, phone: q ? phoneSearchTerm(q) : null };
 }
 
 const sumAllocation = (days: readonly Allocation[]) =>
@@ -263,7 +263,7 @@ export class ReportsUseCases {
 
   private borrowersIn(loans: readonly ActiveLoanRow[], filter: { classification: NbeClass | null; q: string | null }) {
     const q = filter.q?.trim() || null;
-    return borrowerAging(loans, { classification: filter.classification, q, phone: q ? normalizePhone(q) : '' });
+    return borrowerAging(loans, { classification: filter.classification, q, phone: (q && phoneSearchTerm(q)) ?? '' });
   }
 
   /** Receipts per provider and value date, with the principal still owed at the end of each day. */
@@ -317,7 +317,7 @@ export class ReportsUseCases {
   async regulatory(scope: ReportScope, r: ReportRange, options: { q: string | null; skip?: number; take?: number }) {
     const q = options.q?.trim() || null;
     const [{ loans, total }, documentTypes] = await Promise.all([
-      this.queries.regulatoryLoans(r.from, r.to, scope, { q, phone: q ? normalizePhone(q) : null }, options),
+      this.queries.regulatoryLoans(r.from, r.to, scope, { q, phone: q ? phoneSearchTerm(q) : null }, options),
       this.queries.registerDocumentTypes(),
     ]);
     const borrowerIds = [...new Set(loans.map((l) => l.borrowerId))];

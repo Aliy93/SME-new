@@ -89,6 +89,23 @@ export class PrismaBorrowerRepository implements BorrowerRepository {
     return changed.count > 0;
   }
 
+  async bankBranches(): Promise<string[]> {
+    const rows = await this.db.borrower.findMany({
+      where: { branchCode: { not: null }, branchSource: 'CBS' },
+      distinct: ['branchCode'],
+      select: { branchCode: true },
+    });
+    return rows.flatMap((r) => r.branchCode ?? []);
+  }
+
+  async renameBankBranch(from: string, to: string): Promise<number> {
+    const { count } = await this.db.borrower.updateMany({
+      where: { branchCode: from, branchSource: 'CBS' },
+      data: { branchCode: to },
+    });
+    return count;
+  }
+
   async withoutBranch(limit: number): Promise<string[]> {
     const rows = await this.db.borrower.findMany({
       where: { branchCode: null, status: { not: 'MERGED' }, accounts: { some: {} } },

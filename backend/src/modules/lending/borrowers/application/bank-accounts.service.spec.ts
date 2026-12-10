@@ -9,7 +9,14 @@ const DAY = 86_400_000;
 
 /** The bank: each read waits until the test answers it. `chosen` is the account the borrower chose. */
 function setup(
-  options: { accounts?: string[]; chosen?: string; profile?: Partial<CoreBankingProfileRecord> } = {},
+  options: {
+    accounts?: string[];
+    chosen?: string;
+    profile?: Partial<CoreBankingProfileRecord>;
+    /** The branch core banking names, and the codes on the bank's list. */
+    branch?: string;
+    list?: string[];
+  } = {},
 ) {
   const pending: Array<{ account: string; answer: () => void; fail: () => void }> = [];
   const asked = { info: [] as string[], statement: [] as string[] };
@@ -19,6 +26,8 @@ function setup(
   let chosen = options.chosen ?? null;
   const repository = {
     noteBankBranch: vi.fn((_id: string, _branch: string | null) => Promise.resolve(false)),
+    bankBranches: vi.fn(() => Promise.resolve<string[]>([])),
+    renameBankBranch: vi.fn((_from: string, _to: string) => Promise.resolve(1)),
     accounts: () =>
       Promise.resolve(
         (options.accounts ?? ['1000000000001']).map((accountNumber) => ({
@@ -60,7 +69,7 @@ function setup(
         occupation: null,
         region: null,
         city: null,
-        branchCode: `ADD0${account.slice(-1)}`,
+        branchCode: options.branch ?? `ADD0${account.slice(-1)}`,
       });
     },
     statement: (account: string) => {
@@ -81,6 +90,13 @@ function setup(
     { bankDataRefreshHours: () => Promise.resolve(24), bankDataMaxAgeDays: () => Promise.resolve(31) } as never,
     audit as never,
     { acquire: vi.fn(() => Promise.resolve()) },
+    {
+      branches: () =>
+        Promise.resolve(
+          (options.list ?? []).map((code) => ({ code, name: code, district: null, active: true })),
+        ),
+      districts: () => Promise.resolve([]),
+    },
   );
   return { banking, repository, pending, asked, audit, profile: () => profile };
 }
@@ -219,6 +235,41 @@ describe('bank records with a slow bank', () => {
     await banking.prefetch({ id: 'b2', phoneNumber: '251911223345', branchCode: 'ADD01' });
     await settle();
     expect(repository.noteBankBranch).not.toHaveBeenCalled();
+  });
+});
+
+describe('a branch core banking names by its number', () => {
+  const list = ['ET0010001', 'ET0010132'];
+
+  it('is kept as the list writes it, so staff of that branch see the borrower', async () => {
+    const { banking, repository } = setup({ branch: '132', list });
+    await banking.prefetch({ id: 'b1', phoneNumber: '251911223344', branchCode: null });
+    await settle();
+    expect(repository.noteBankBranch).toHaveBeenCalledWith('b1', 'ET0010132', expect.any(Date));
+  });
+
+  it('is kept as core banking has it when the list does not say', async () => {
+    const { banking, repository } = setup({ branch: '777', list });
+    await banking.relearnBranch('b1');
+    expect(repository.noteBankBranch).toHaveBeenCalledWith('b1', '777', expect.any(Date));
+  });
+
+  it('is put right for borrowers who already have it, on the record', async () => {
+    const { banking, repository, audit } = setup({ list });
+    repository.bankBranches.mockResolvedValue(['132', '1', '777', 'ET0010132']);
+    repository.renameBankBranch.mockResolvedValueOnce(3).mockResolvedValueOnce(0);
+    expect(await banking.matchBranchesToList()).toBe(3);
+    expect(repository.renameBankBranch.mock.calls).toEqual([
+      ['132', 'ET0010132'],
+      ['1', 'ET0010001'],
+    ]);
+    expect(audit.record).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'BORROWER_BRANCH_CHANGED',
+        details: { from: '132', branchCode: 'ET0010132', borrowers: 3, source: 'CBS' },
+      }),
+    );
   });
 });
 

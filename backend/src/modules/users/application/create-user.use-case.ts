@@ -4,6 +4,10 @@ import {
   type PasswordHasher,
 } from '#core/application/ports/password-hasher.port.js';
 import {
+  PRINCIPAL_ATTRIBUTES,
+  type PrincipalAttributes,
+} from '#core/application/ports/principal-attributes.port.js';
+import {
   TRANSACTION_MANAGER,
   type TransactionManager,
 } from '#core/application/ports/transaction.port.js';
@@ -11,11 +15,12 @@ import type { Principal } from '#core/application/security/principal.js';
 import type { UseCase } from '#core/application/use-case.js';
 import { ConflictError, ForbiddenError, ValidationError } from '#core/domain/errors/app-error.js';
 import { AuthorizationService } from '#modules/authorization/application/authorization.service.js';
-import { covers } from '#modules/authorization/domain/permission.js';
+import { covers, grantsUnscoped } from '#modules/authorization/domain/permission.js';
 import { SIGN_IN_PHONE_MESSAGE, signInPhone } from '../domain/sign-in.js';
 import { User } from '../domain/user.entity.js';
 import { USER_REPOSITORY, type UserRepository } from '../domain/user.repository.js';
 import { PasswordPolicyService } from './password-policy.service.js';
+import { ASSIGN_ROLES } from './staff-account.rules.js';
 import { assertOpenBranch, USER_BRANCHES, type UserBranches } from './user-branches.port.js';
 
 /** A mobile number signs in to one account only, a deleted one included (it can be restored). */
@@ -55,6 +60,7 @@ export class CreateUserUseCase implements UseCase<CreateUserInput, User> {
     private readonly authz: AuthorizationService,
     private readonly passwords: PasswordPolicyService,
     @Optional() @Inject(USER_BRANCHES) private readonly branches?: UserBranches,
+    @Optional() @Inject(PRINCIPAL_ATTRIBUTES) private readonly attributes?: PrincipalAttributes,
   ) {}
 
   async execute(input: CreateUserInput): Promise<User> {
@@ -90,7 +96,15 @@ export class CreateUserUseCase implements UseCase<CreateUserInput, User> {
         .filter((perm) => !principal.permissions.some((held) => covers(held, perm)));
       if (escalation.length) {
         this.authz.recordDenial(principal, `assign:${escalation.join(',')}`);
-        throw new ForbiddenError('You cannot assign roles with permissions you do not hold.');
+        // Creating an account needs no approval; changing its roles does.
+        const later =
+          !escalation.includes('*') &&
+          principal.permissions.some((held) => grantsUnscoped(held, ASSIGN_ROLES));
+        throw new ForbiddenError(
+          later
+            ? 'You cannot create an account with permissions you do not hold. Give it the role User, then change its roles: a second person approves that.'
+            : 'You cannot assign roles with permissions you do not hold.',
+        );
       }
 
       const user = User.create(
@@ -109,7 +123,18 @@ export class CreateUserUseCase implements UseCase<CreateUserInput, User> {
       );
       // Branch-scoped creators may only create users in their own branch.
       this.authz.assert(principal, UserPermissions.create, userResource(user));
-      return this.users.save(user);
+      const saved = await this.users.save(user);
+      // Features that confine staff to branches confine the account to this one.
+      if (saved.branchCode) {
+        await this.attributes?.placed?.({
+          userId: saved.id,
+          branchCode: saved.branchCode,
+          previousBranchCode: null,
+          permissions: roles.flatMap((r) => r.permissions),
+          actor: principal,
+        });
+      }
+      return saved;
     });
   }
 }

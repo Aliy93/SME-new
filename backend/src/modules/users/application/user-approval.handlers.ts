@@ -4,7 +4,7 @@ import {
   type ApprovalGate,
   type ApprovalHandler,
 } from '#core/application/ports/approval.port.js';
-import { ConcurrencyError } from '#core/domain/errors/app-error.js';
+import { ConcurrencyError, ForbiddenError } from '#core/domain/errors/app-error.js';
 import { compareCodeUnits } from '#core/domain/strings.js';
 import { AuthorizationService } from '#modules/authorization/application/authorization.service.js';
 import { signInPhone } from '../domain/sign-in.js';
@@ -12,7 +12,7 @@ import type { User } from '../domain/user.entity.js';
 import { USER_REPOSITORY, type UserRepository } from '../domain/user.repository.js';
 import { phoneTaken } from './create-user.use-case.js';
 import { DeleteUserUseCase } from './delete-user.use-case.js';
-import { assertManageable, assertRestrictable } from './staff-account.rules.js';
+import { assertRestrictable, assertUpdatable, isSuperUser, sameRoles } from './staff-account.rules.js';
 import { UpdateUserUseCase, type UpdateUserInput } from './update-user.use-case.js';
 import { assertOpenBranch, USER_BRANCHES, type UserBranches } from './user-branches.port.js';
 import { UserPermissions, userResource } from './user-resource.js';
@@ -54,11 +54,13 @@ export class UserApprovalHandlers implements OnModuleInit {
       describe: async (p, maker) => {
         const user = await this.users.getById(p.id);
         this.authz.assert(maker, UserPermissions.update, userResource(user));
-        assertManageable(this.authz, maker, user, UserPermissions.update);
-        if (!user.assertVersion(p.version)) throw new ConcurrencyError('User', user.id, p.version);
-        const before = userView(user);
         const phone =
           p.phoneNumber === undefined ? undefined : (signInPhone(p.phoneNumber) ?? p.phoneNumber);
+        assertUpdatable(this.authz, maker, user, { ...p, phoneNumber: phone }, UserPermissions.update);
+        // Roles they may not give are refused now too, not when a checker approves.
+        if (p.roles) await this.updateUser.assertRoles(maker, user, p.roles);
+        if (!user.assertVersion(p.version)) throw new ConcurrencyError('User', user.id, p.version);
+        const before = userView(user);
         // A number that signs someone else in is refused now, not only when approved.
         if (phone !== undefined && phone !== user.username) {
           const holder = await this.users.signInNameHolder(phone);
@@ -84,8 +86,15 @@ export class UserApprovalHandlers implements OnModuleInit {
         };
         return { resourceId: user.id, summary: `Update user ${user.fullName} (${user.username})`, before, after };
       },
-      execute: async (p, maker) =>
-        userView(await this.updateUser.execute({ principal: maker, ...p })),
+      execute: async (p, maker, context) => {
+        // An administrator may give roles they do not hold: the one who gets them is no check on that.
+        if (context?.checker.id === p.id && p.roles && !isSuperUser(maker)) {
+          const user = await this.users.getById(p.id);
+          if (!sameRoles(p.roles, user.roleCodes))
+            throw new ForbiddenError('You cannot approve a change of your own roles.');
+        }
+        return userView(await this.updateUser.execute({ principal: maker, ...p }));
+      },
     };
 
     const remove: ApprovalHandler<{ id: string; version?: number }> = {

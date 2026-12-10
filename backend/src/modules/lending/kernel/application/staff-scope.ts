@@ -1,13 +1,16 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import {
   PRINCIPAL_ATTRIBUTES,
+  type AccountPlacement,
   type PrincipalAttributes,
 } from '#core/application/ports/principal-attributes.port.js';
 import type { Principal, ResourceContext } from '#core/application/security/principal.js';
 import { AuthorizationService } from '#modules/authorization/application/authorization.service.js';
 import type { ScopePolicy } from '#modules/authorization/application/scope-policy.js';
-import { parseUnits, unitKey, type StaffUnit } from '#modules/lending/domain/branches.js';
+import { grantsUnscoped } from '#modules/authorization/domain/permission.js';
+import { branchCodeOf, parseUnits, unitKey, type StaffUnit } from '#modules/lending/domain/branches.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
+import { LendingAuditTrail } from './lending-audit-trail.js';
 import { BRANCH_DIRECTORY, type BranchDirectory } from './ports/branch-directory.port.js';
 import { STAFF_SCOPES, type StaffScopeRepository } from './ports/staff-scope.repository.js';
 
@@ -63,12 +66,24 @@ export const WITHHELD_PERMISSIONS: readonly string[] = [
   'users:delete',
   'users:restore',
   'users:reset-password',
+  'users:assign-roles',
   'roles:create',
   'roles:update',
   'roles:delete',
   'settings:manage',
   'reference-data:manage',
 ];
+
+/**
+ * Do these roles cover the whole bank (administrators, auditors)? A branch is
+ * only where such a person sits: confining them to it would take away the very
+ * permissions their role was given for.
+ */
+export function coversEveryBranch(permissions: readonly string[]): boolean {
+  return WITHHELD_PERMISSIONS.some((withheld) =>
+    permissions.some((held) => grantsUnscoped(held, withheld)),
+  );
+}
 
 /** The units a staff member is confined to, or null for staff who see every branch. */
 export function unitsOf(principal: Principal): StaffUnit[] | null {
@@ -137,6 +152,7 @@ export class StaffScopeAttributes implements OnModuleInit {
     @Inject(STAFF_SCOPES) private readonly scopes: StaffScopeRepository,
     @Inject(BRANCH_DIRECTORY) private readonly directory: BranchDirectory,
     private readonly authz: AuthorizationService,
+    private readonly audit: LendingAuditTrail,
   ) {}
 
   onModuleInit(): void {
@@ -146,6 +162,7 @@ export class StaffScopeAttributes implements OnModuleInit {
       scoping: [PROVIDER_ATTRIBUTE, UNIT_ATTRIBUTE],
       withholds: WITHHELD_PERMISSIONS,
       narrows: { key: UNIT_ATTRIBUTE, scope: BRANCHES_SCOPE, permissions: NARROWED_PERMISSIONS },
+      placed: (placement) => this.placed(placement),
       resolve: async (userId) => {
         const [provider, units] = await Promise.all([
           this.scopes.providerOf(userId),
@@ -157,6 +174,34 @@ export class StaffScopeAttributes implements OnModuleInit {
           [BRANCHES_ATTRIBUTE]: units.length ? (await this.branchCodes(units)).join(',') : null,
         };
       },
+    });
+  }
+
+  /**
+   * An account given a branch works for that branch, until Lending staff says
+   * otherwise: nobody sees every branch for want of a second step. One moved to
+   * another branch takes the limit along; one that Lending staff gave other
+   * branches, a district or every branch keeps them.
+   */
+  private async placed({ userId, branchCode, previousBranchCode, permissions, actor }: AccountPlacement): Promise<void> {
+    const code = branchCodeOf(branchCode);
+    if (!code) return;
+    const left = branchCodeOf(previousBranchCode);
+    const units = (await this.scopes.unitsOf(userId)).map(unitKey);
+    const unit: StaffUnit = { kind: 'BRANCH', code };
+    const joins = left === null && units.length === 0 && !coversEveryBranch(permissions);
+    const moves = left !== null && units.join() === unitKey({ kind: 'BRANCH', code: left });
+    if (!joins && !moves) return;
+
+    await this.scopes.assignUnits(userId, [unit], actor.userId);
+    this.audit.recordOnCommit({
+      actorId: actor.userId,
+      actorName: actor.username,
+      actorType: 'ADMIN',
+      action: 'STAFF_SCOPE_CHANGED',
+      entity: 'User',
+      entityId: userId,
+      details: { units: { from: units, to: [unitKey(unit)] } },
     });
   }
 

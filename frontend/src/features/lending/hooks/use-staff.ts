@@ -15,7 +15,8 @@ export const useStaffScopes = (userIds: string[]) =>
   useLendingData<'GET /lending/staff-scopes'>(
     '/staff-scopes',
     { userIds: [...userIds].sort().join(','), locale: useLocale() },
-    { enabled: userIds.length > 0 },
+    // Read again on each visit: giving someone a branch on Users changes it too.
+    { enabled: userIds.length > 0, staleTime: 0 },
   );
 
 export const useStaffUnits = (enabled: boolean) =>

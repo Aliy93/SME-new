@@ -26,6 +26,19 @@ export function branchCodeOf(value: unknown): string | null {
   return /^[A-Z0-9][A-Z0-9_-]{0,63}$/.test(code) ? code : null;
 }
 
+/**
+ * A branch as the bank's list writes it. Core banking names one by its number
+ * alone: 132 for ET0010132, 1 for ET0010001 (letters, the bank's number, then
+ * four digits for the branch). A code on the list stays, and so does one that
+ * fits no branch or several: a guess would show a borrower to the wrong staff.
+ */
+export function listedBranch(code: string, list: readonly string[]): string {
+  if (list.includes(code) || !/^\d{1,4}$/.test(code)) return code;
+  const ending = code.padStart(4, '0');
+  const [branch, another] = list.filter((c) => /^[A-Z]/.test(c) && c.endsWith(ending));
+  return branch !== undefined && another === undefined ? branch : code;
+}
+
 export const unitKey = (unit: StaffUnit): string => `${unit.kind}:${unit.code}`;
 
 /** "BRANCH:ADD01,DISTRICT:AA" → units; anything else in the text confines to nothing. */

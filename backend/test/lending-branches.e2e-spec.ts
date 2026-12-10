@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { LENDING_PERMISSION_CATALOGUE } from '#modules/lending/domain/access/permission-codes.js';
 import { dayFromInstant, dayToIso } from '#modules/lending/domain/business-date.js';
+import { PrismaService } from '#core/infrastructure/prisma/prisma.service.js';
+import { BorrowerBanking } from '#modules/lending/borrowers/application/bank-accounts.service.js';
 import { readXlsxRows } from '#modules/lending/kernel/infrastructure/xlsx-reader.js';
 import {
   freshIp,
@@ -322,6 +324,46 @@ describe('a borrower’s branch', () => {
     ['something that is not a code', { branchCode: "A'; DROP TABLE" }, 400],
   ])('cannot be %s', async (_name, body, status) => {
     expect((await admin.put(`${L}/borrowers/${bole.id}/branch`, body)).status).toBe(status);
+  });
+
+  it('that core banking names by its number gets the code of the list, and staff of that branch see the borrower', async () => {
+    const number = String(1000 + Math.floor(Math.random() * 9000));
+    const code = `ET001${number}`;
+    const added = await admin.post(`${V1}/reference-data/types/branches/items`, {
+      code,
+      label: `Branch ${code}`,
+      parentCode: 'AA',
+      attributes: { city: 'Addis Ababa', kind: 'BRANCH' },
+    });
+    expect(added.status, JSON.stringify(added.body.error)).toBe(201);
+
+    const party = { phone: `09${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`, ip: freshIp(), session: '' } as Party;
+    await borrowerCall(party)('POST', '/auth/test-login', { phone: party.phone });
+    const { client } = await newStaff([{ kind: 'BRANCH', code }]);
+    const branchOf = async (as: ApiClient) => {
+      const found = await as.get<Array<{ branchCode: string | null }>>(`${L}/borrowers?q=${party.phone}`);
+      expect(found.status, JSON.stringify(found.body.error)).toBe(200);
+      return found.body.data[0]?.branchCode;
+    };
+    await expect.poll(() => branchOf(admin), { timeout: 15_000 }).toMatch(/^[A-Z]/);
+
+    // As core banking wrote it before the list was matched: 132 for ET0010132.
+    const borrowers = api.app.get(PrismaService).client.borrower;
+    const phoneNumber = `251${party.phone.slice(1)}`;
+    await borrowers.update({ where: { phoneNumber }, data: { branchCode: number, branchSource: 'CBS' } });
+    expect(await branchOf(admin)).toBe(number);
+    expect(await branchOf(client)).toBeUndefined();
+
+    const banking = api.app.get(BorrowerBanking, { strict: false });
+    expect(await banking.matchBranchesToList()).toBe(1);
+    expect(await branchOf(admin)).toBe(code);
+    expect(await branchOf(client)).toBe(code);
+    expect(await branchOf(officer)).toBeUndefined();
+
+    // A branch staff chose is left alone, and so is everything already matched.
+    await borrowers.update({ where: { phoneNumber }, data: { branchCode: number, branchSource: 'STAFF' } });
+    expect(await banking.matchBranchesToList()).toBe(0);
+    expect(await branchOf(admin)).toBe(number);
   });
 
   it('is not changed by staff of some branches', async () => {
@@ -699,6 +741,83 @@ describe('approvals', () => {
     });
     expect(asked.status, JSON.stringify(asked.body.error)).toBe(202);
     await approve(asked.body.data.approvalId, manager);
+  });
+});
+
+describe('an account created in a branch', () => {
+  const scopeOf = async (id: string) =>
+    (await admin.get<{ units: Array<{ kind: string; code: string }> }>(`${L}/staff-scopes/${id}`)).body.data.units.map(
+      (u) => `${u.kind}:${u.code}`,
+    );
+  const create = async (roles: string[], branchCode?: string) => {
+    const phoneNumber = uniquePhone();
+    const created = await admin.post<{ id: string; version: number }>(
+      `${V1}/users`,
+      { phoneNumber, email: `${unique('made.')}@example.com`, fullName: 'Made In A Branch', password: FIRST_PASSWORD, roles, branchCode },
+      { 'idempotency-key': crypto.randomUUID() },
+    );
+    expect(created.status, JSON.stringify(created.body.error)).toBe(201);
+    return { ...created.body.data, phoneNumber };
+  };
+  const found = async (client: ApiClient, list: string, q: string) => {
+    const reply = await client.get<Array<{ id: string }>>(`${L}/${list}?q=${encodeURIComponent(q)}&pageSize=5`);
+    expect(reply.status, `${list} ${q}`).toBe(200);
+    return reply.body.data.map((row) => row.id);
+  };
+
+  it.each(['LOAN_OFFICER', 'BRANCH_MANAGER'])('works for that branch at once as %s: quick search finds its borrowers and loans, and no others', async (role) => {
+    const made = await create([role], 'ADD01');
+    expect(await scopeOf(made.id)).toEqual(['BRANCH:ADD01']);
+    const client = await api.signInFirstTime(made.phoneNumber, FIRST_PASSWORD, NEW_PASSWORD);
+    // Quick search (Ctrl+K) asks these three lists.
+    expect(await found(client, 'borrowers', bole.phone)).toEqual([bole.id]);
+    expect(await found(client, 'loans', bole.loanNumber)).toEqual([bole.loanId]);
+    expect(await found(client, 'loans', bole.phone)).toContain(bole.loanId);
+    expect(await found(client, 'applications', bole.applicationNo)).toEqual([bole.applicationId]);
+    for (const other of [piassa, bahirDar]) {
+      expect(await found(client, 'borrowers', other.phone)).toEqual([]);
+      for (const q of [other.phone, other.loanNumber]) expect(await found(client, 'loans', q)).toEqual([]);
+      for (const q of [other.phone, other.applicationNo]) expect(await found(client, 'applications', q)).toEqual([]);
+    }
+  });
+
+  it('finds no borrower or loan in a role without lending rights', async () => {
+    const made = await create(['USER'], 'ADD01');
+    expect(await scopeOf(made.id)).toEqual(['BRANCH:ADD01']);
+    const client = await api.signInFirstTime(made.phoneNumber, FIRST_PASSWORD, NEW_PASSWORD);
+    for (const list of ['borrowers', 'loans', 'applications']) {
+      expect((await client.get(`${L}/${list}?q=${bole.phone}`)).status).toBe(403);
+    }
+  });
+
+  it('sees every branch without one, or in a role that covers the whole bank', async () => {
+    expect(await scopeOf((await create(['LOAN_OFFICER'])).id)).toEqual([]);
+    expect(await scopeOf((await create(['ADMIN'], 'ADD01')).id)).toEqual([]);
+  });
+
+  it('takes its limit along when it moves, and keeps what Lending staff set', async () => {
+    const made = await create(['USER'], 'ADD01');
+    const move = async (branchCode: string) => {
+      const { version } = (await admin.get<{ version: number }>(`${V1}/users/${made.id}`)).body.data;
+      const moved = await admin.patch<{ approvalId?: string }>(`${V1}/users/${made.id}`, { version, branchCode });
+      expect([200, 202], JSON.stringify(moved.body.error)).toContain(moved.status);
+      if (moved.status === 202) {
+        const checker = await api.as('useradmin');
+        const decided = await checker.post<{ status: string }>(`${V1}/approvals/${moved.body.data.approvalId}/approve`, {});
+        expect(decided.body.data.status, JSON.stringify(decided.body)).toBe('APPROVED');
+      }
+    };
+    await move('BHD01');
+    expect(await scopeOf(made.id)).toEqual(['BRANCH:BHD01']);
+    await admin.put(`${L}/staff-scopes/${made.id}/units`, { units: [] });
+    await move('HAW01');
+    expect(await scopeOf(made.id)).toEqual([]);
+  });
+
+  it('is not listed among all borrowers for part of a loan number', async () => {
+    // "LN-0" was read as the phone number 251, which every borrower has.
+    const all = await admin.get<unknown[]>(`${L}/borrowers?q=LN-0`);
+    expect(all.body.data).toEqual([]);
   });
 });
 

@@ -108,7 +108,8 @@
       "update": "Update",
       "delete": "Delete",
       "restore": "Restore",
-      "reset-password": "Reset password"
+      "reset-password": "Reset password",
+      "assign-roles": "Change anyone's roles (not Super Admin)"
     },
     "scopes": {
       "own": "Own record",

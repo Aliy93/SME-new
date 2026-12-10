@@ -50,6 +50,7 @@ const BRANCHES_PER_DAY = 500;
  *  - due-date and document-expiry reminders, and overdue notices the day after an
  *    installment falls due unpaid, go out once per business day, from the configured hour;
  *  - receipts of repayment requests that were never approved are removed, once per business day;
+ *  - branches core banking wrote its own way get the code of the bank's list;
  *  - core banking is asked for the branch of borrowers who have none, once per business day;
  *  - approved SMS campaigns go on sending, within their daily limit and hours.
  *
@@ -127,6 +128,7 @@ export class LendingMaintenance {
       if (await this.claims.claim('receiptCleanup', day)) {
         summary.receiptsRemoved = await this.evidence.purgeUnlinked();
       }
+      await this.banking.matchBranchesToList();
       if (await this.claims.claim('borrowerBranches', day)) {
         summary.branchesAsked = await this.banking.learnMissingBranches(BRANCHES_PER_DAY);
       }

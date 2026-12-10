@@ -1553,7 +1553,7 @@
     "staff": {
       "title": "Lending staff",
       "description": "Which lending provider, branches and districts each staff account works for.",
-      "help": "A provider's staff only see that provider's applications, loans, borrowers and change requests; branch staff those of their branches' borrowers. Roles are managed under Roles & permissions.",
+      "help": "A provider's staff only see that provider's applications, loans, borrowers and change requests; branch staff those of their branches' borrowers. A new account works for the branch it is created in; administrators, auditors and accounts without a branch work for every branch. Roles are managed under Roles & permissions.",
       "search": "Name or username",
       "person": "Staff member",
       "roles": "Roles",

@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { smsAccount, timeAgo } from './format.js';
+import { phoneSearchTerm, smsAccount, timeAgo } from './format.js';
+
+describe('phoneSearchTerm', () => {
+  it('reads what is written as a phone number, whole or in part', () => {
+    expect(phoneSearchTerm('0911 22 33 44')).toBe('251911223344');
+    expect(phoneSearchTerm('+251 911-22')).toBe('25191122');
+    expect(phoneSearchTerm('2233')).toBe('2233');
+  });
+
+  it('does not take the digits of a loan number or a name for one', () => {
+    // "LN-0" read as 251 matched every borrower there is.
+    expect(phoneSearchTerm('LN-0')).toBeNull();
+    expect(phoneSearchTerm('AP-000013')).toBeNull();
+    expect(phoneSearchTerm('Abebe 2')).toBeNull();
+    expect(phoneSearchTerm('  ')).toBeNull();
+  });
+});
 
 describe('smsAccount', () => {
   it('keeps only the last four digits, as the app shows an account', () => {

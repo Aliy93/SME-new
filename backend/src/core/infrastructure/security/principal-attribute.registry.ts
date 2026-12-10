@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type {
+  AccountPlacement,
   PrincipalAttributeContributor,
   PrincipalAttributes,
 } from '#core/application/ports/principal-attributes.port.js';
@@ -24,6 +25,11 @@ export class PrincipalAttributeRegistry implements PrincipalAttributes {
       }),
     );
     return Object.assign({}, ...parts) as Record<string, string | null>;
+  }
+
+  async placed(placement: AccountPlacement): Promise<void> {
+    // One after the other: they write in the same transaction.
+    for (const contributor of this.contributors) await contributor.placed?.(placement);
   }
 
   scopingKeys(): string[] {

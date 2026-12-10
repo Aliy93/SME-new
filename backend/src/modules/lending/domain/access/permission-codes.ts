@@ -133,7 +133,11 @@ export const LENDING_ROLES: LendingRoleDefinition[] = ROLE_PRESETS.filter(
   permissions: codesFromMatrix(preset.permissions),
 }));
 
+const presetCodes = (name: string): string[] =>
+  codesFromMatrix(ROLE_PRESETS.find((preset) => preset.name === name)?.permissions ?? {});
+
 /** What AppCore's Auditor role is given on top: read-only access to every lending module. */
-export const LENDING_AUDITOR_PERMISSIONS: string[] = codesFromMatrix(
-  ROLE_PRESETS.find((preset) => preset.name === 'Auditor')?.permissions ?? {},
-);
+export const LENDING_AUDITOR_PERMISSIONS: string[] = presetCodes('Auditor');
+
+/** What AppCore's Branch Manager role is given on top: the work of a loan officer. */
+export const LENDING_BRANCH_MANAGER_PERMISSIONS: string[] = presetCodes('Loan Officer');

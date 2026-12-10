@@ -1,5 +1,24 @@
 import { PrincipalAttributeRegistry } from './principal-attribute.registry.js';
 
+describe('an account given a branch', () => {
+  it('is told to every contributor that asked to know', async () => {
+    const registry = new PrincipalAttributeRegistry();
+    const placed = vi.fn(() => Promise.resolve());
+    const resolve = () => Promise.resolve({});
+    registry.register({ keys: ['a'], resolve });
+    registry.register({ keys: ['b'], resolve, placed });
+    const placement = {
+      userId: 'u1',
+      branchCode: 'HAW01',
+      previousBranchCode: null,
+      permissions: [],
+      actor: { userId: 'admin', username: 'admin' },
+    };
+    await registry.placed(placement);
+    expect(placed).toHaveBeenCalledExactlyOnceWith(placement);
+  });
+});
+
 describe('the attributes that confine a person', () => {
   const registry = new PrincipalAttributeRegistry();
   registry.register({

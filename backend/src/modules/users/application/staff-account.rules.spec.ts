@@ -3,8 +3,11 @@ import { ForbiddenError } from '#core/domain/errors/app-error.js';
 import { SYSTEM_ROLES } from '#modules/authorization/domain/permission-catalogue.js';
 import { User, type UserStatus } from '../domain/user.entity.js';
 import {
+  assertAssignable,
   assertManageable,
   assertRestrictable,
+  assertUpdatable,
+  onlyChangesRoles,
   onlyTakesAccessAway,
   permissionsBeyond,
   sameRoles,
@@ -57,7 +60,7 @@ const denials = () => {
 };
 
 describe('who may manage whose account', () => {
-  it.each(['SUPER_ADMIN', 'LOAN_OFFICER', 'CREDIT_MANAGER', 'FINANCE', 'AUDITOR'])(
+  it.each(['SUPER_ADMIN', 'BRANCH_MANAGER', 'LOAN_OFFICER', 'CREDIT_MANAGER', 'FINANCE', 'AUDITOR'])(
     'an administrator does not manage a %s account, and the attempt is audited',
     (role) => {
       const { authz, recordDenial } = denials();
@@ -73,7 +76,7 @@ describe('who may manage whose account', () => {
     },
   );
 
-  it.each(['ADMIN', 'BRANCH_MANAGER', 'USER'])('an administrator manages a %s account', (role) => {
+  it.each(['ADMIN', 'USER'])('an administrator manages a %s account', (role) => {
     const { authz, recordDenial } = denials();
     expect(() =>
       assertManageable(authz, holding('ADMIN'), account(role), 'users:update'),
@@ -96,9 +99,9 @@ describe('who may manage whose account', () => {
     expect(() =>
       assertManageable(authz, holding('BRANCH_MANAGER'), account('ADMIN'), 'users:update'),
     ).toThrow();
-    expect(
-      permissionsBeyond(principal(['users:update:branch']), account('BRANCH_MANAGER')),
-    ).toEqual(['users:create:branch', 'users:read:branch']);
+    const beyond = permissionsBeyond(principal(['users:update:branch']), account('BRANCH_MANAGER'));
+    expect(beyond).toEqual(expect.arrayContaining(['users:create:branch', 'users:read:branch']));
+    expect(beyond).not.toContain('users:update:branch');
   });
 
   it('counts a permission over everything as more than the same one in a branch', () => {
@@ -133,6 +136,79 @@ describe('who may manage whose account', () => {
     expect(() =>
       assertRestrictable(authz, holding('SUPER_ADMIN'), account('SUPER_ADMIN'), 'users:update'),
     ).not.toThrow();
+  });
+});
+
+describe('changing who works in which role', () => {
+  const same = {
+    fullName: 'Target Person',
+    email: 'TARGET@nib.et',
+    phoneNumber: PHONE,
+    branchCode: 'HQ',
+    status: 'ACTIVE' as const,
+  };
+  const roleOf = (code: string) => ({ code, permissions: SYSTEM_ROLES[code]!.permissions });
+  const lending = ['BRANCH_MANAGER', 'LOAN_OFFICER', 'CREDIT_MANAGER', 'FINANCE', 'APPROVER', 'AUDITOR'];
+  const update = (by: Principal, target: User, changes: object, authz = denials().authz) =>
+    assertUpdatable(authz, by, target, { ...same, ...changes }, 'users:update');
+
+  it.each(lending)('an administrator changes the roles of a %s account, and gives that role', (role) => {
+    const { authz, recordDenial } = denials();
+    expect(() => update(holding('ADMIN'), account(role), { roles: ['USER'] }, authz)).not.toThrow();
+    expect(() => update(holding('ADMIN'), account('USER'), { roles: [role] }, authz)).not.toThrow();
+    expect(() => assertAssignable(authz, holding('ADMIN'), account('USER'), [roleOf(role)])).not.toThrow();
+    expect(recordDenial).not.toHaveBeenCalled();
+  });
+
+  it('not those of a Super Admin, and never to Super Admin', () => {
+    const { authz, recordDenial } = denials();
+    expect(() => update(holding('ADMIN'), account('SUPER_ADMIN'), { roles: ['USER'] }, authz)).toThrow(
+      'Only a Super Admin can manage a Super Admin account.',
+    );
+    expect(() =>
+      assertAssignable(authz, holding('ADMIN'), account('USER'), [roleOf('USER'), roleOf('SUPER_ADMIN')]),
+    ).toThrow('Only a Super Admin can give the Super Admin role.');
+    // Nor a role of the bank's own that grants everything.
+    expect(() =>
+      assertAssignable(authz, holding('ADMIN'), account('USER'), [{ code: 'ROOT', permissions: ['*'] }]),
+    ).toThrow(ForbiddenError);
+    expect(recordDenial).toHaveBeenCalledTimes(3);
+    expect(() =>
+      assertAssignable(authz, holding('SUPER_ADMIN'), account('USER'), [roleOf('SUPER_ADMIN')]),
+    ).not.toThrow();
+  });
+
+  it('not their own: nobody gives themselves more', () => {
+    const target = account('ADMIN');
+    const { authz } = denials();
+    const self = principal(SYSTEM_ROLES['ADMIN']!.permissions, target.id);
+    expect(() => assertAssignable(authz, self, target, [roleOf('ADMIN'), roleOf('FINANCE')])).toThrow(
+      'You cannot assign roles with permissions you do not hold.',
+    );
+    expect(() => assertAssignable(authz, self, target, [roleOf('USER')])).not.toThrow();
+  });
+
+  it.each([
+    ['e-mail address', { email: 'mine@nib.et' }],
+    ['phone number', { phoneNumber: '0911000111' }],
+    ['name', { fullName: 'Someone Else' }],
+    ['branch', { branchCode: 'ADD01' }],
+    ['status', { status: 'PENDING_ACTIVATION' as const }],
+  ])('and not with a new %s beside it: a role given is not an account taken', (_label, changes) => {
+    const officer = account('LOAN_OFFICER');
+    expect(() => update(holding('ADMIN'), officer, { roles: ['FINANCE'], ...changes })).toThrow(
+      'Change its roles on their own',
+    );
+    expect(onlyChangesRoles(officer, { ...same, roles: ['FINANCE'], ...changes })).toBe(false);
+    expect(onlyChangesRoles(officer, { ...same, roles: ['FINANCE'] })).toBe(true);
+    expect(onlyChangesRoles(officer, { ...same, roles: ['LOAN_OFFICER'] })).toBe(false);
+  });
+
+  it('is for administrators: a branch manager gives what they hold', () => {
+    const { authz } = denials();
+    const manager = holding('BRANCH_MANAGER');
+    expect(() => assertAssignable(authz, manager, account('USER'), [roleOf('FINANCE')])).toThrow(ForbiddenError);
+    expect(() => assertAssignable(authz, manager, account('USER'), [roleOf('LOAN_OFFICER')])).not.toThrow();
   });
 });
 

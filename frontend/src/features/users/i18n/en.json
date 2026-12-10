@@ -51,6 +51,8 @@
       "passwordsMatch": "Passwords match",
       "signsOut": "When this change is applied, the person is signed out and signs in again with the new rights.",
       "phoneHint": "Used to sign in, e.g. 0911223344.",
+      "branchHint": "They work for this branch only. Administrators and auditors, or no branch: every branch. Change it under Lending staff.",
+      "branchChangeHint": "Someone who works for the old branch only moves to the new one. Check it under Lending staff.",
       "phoneChangeHint": "Used to sign in. A new number signs the person out; from then on they sign in with it.",
       "olderAccount": "This account still signs in with the username “{username}”. Enter the person’s mobile number: from then on they sign in with it."
     },

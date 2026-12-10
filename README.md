@@ -75,7 +75,7 @@ Staff sign in with their mobile number (written any way: `0911000010`, `91100001
 |---|---|---|---|
 | admin | 0911000010 | SUPER_ADMIN | Everything |
 | useradmin | 0911000011 | ADMIN | User management and audit log |
-| manager | 0911000012 | BRANCH_MANAGER | ABAC: only users of branch ADD01 |
+| manager | 0911000012 | BRANCH_MANAGER | ABAC: only users of branch ADD01; lending as a loan officer |
 | auditor | 0911000013 | AUDITOR | Read-only users and audit |
 | jdoe | 0911000001 | USER | ABAC: only their own record |
 | mfa.demo | 0911000014 | ADMIN + TOTP | MFA. Add the secret the seed shows to an authenticator app |

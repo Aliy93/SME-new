@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '#generated/prisma/client.js';
 import { PrismaService } from '#core/infrastructure/prisma/prisma.service.js';
-import { normalizePhone } from '#modules/lending/domain/format.js';
+import { phoneSearchTerm } from '#modules/lending/domain/format.js';
 import { centsToDecimal, toCents, type Cents } from '#modules/lending/domain/money.js';
 import type { StaffScope } from '#modules/lending/kernel/application/staff-access.js';
 import { recordsIn } from '#modules/lending/kernel/infrastructure/staff-scope.where.js';
@@ -170,7 +170,7 @@ export class PrismaPaymentIntentRepository implements PaymentIntentRepository {
                   { transactionId: { contains: q } },
                   { gatewayReference: { contains: q } },
                   { loan: { loanNumber: { contains: q } } },
-                  { borrower: { phoneNumber: { contains: normalizePhone(q) || q } } },
+                  { borrower: { phoneNumber: { contains: phoneSearchTerm(q) ?? q } } },
                   { borrower: { fullName: { contains: q } } },
                 ],
               },

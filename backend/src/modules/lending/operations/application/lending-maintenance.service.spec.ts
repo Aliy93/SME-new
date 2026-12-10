@@ -28,7 +28,7 @@ function setup(options: { claimFree?: boolean; accrued?: number; expired?: numbe
     documents as never,
     { purgeUnlinked: () => Promise.resolve(0) } as never,
     { run: () => Promise.resolve({ sent: 0, failed: 0, skipped: 0 }) } as never,
-    { learnMissingBranches: () => Promise.resolve(0) } as never,
+    { learnMissingBranches: () => Promise.resolve(0), matchBranchesToList: () => Promise.resolve(0) } as never,
     { reminderHour: () => Promise.resolve(9) } as never,
     audit as never,
     { sweep: () => Promise.resolve({ movedOn: 0, lapsed: 0 }) } as never,

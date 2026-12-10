@@ -7,6 +7,7 @@ import {
   TRANSACTION_MANAGER,
   type TransactionManager,
 } from '#core/application/ports/transaction.port.js';
+import { listedBranch } from '#modules/lending/domain/branches.js';
 import { dayToIso, today } from '#modules/lending/domain/business-date.js';
 import type { CbsAccount, CbsCustomerInfo } from '#modules/lending/domain/core-banking-data.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
@@ -15,6 +16,10 @@ import { normalizeFieldName } from '#modules/lending/domain/scoring.js';
 import { CORE_BANKING_FIELD_KEYS } from '#modules/lending/domain/scoring-fields.js';
 import { LendingAuditTrail } from '#modules/lending/kernel/application/lending-audit-trail.js';
 import { LendingSettings } from '#modules/lending/kernel/application/lending-settings.js';
+import {
+  BRANCH_DIRECTORY,
+  type BranchDirectory,
+} from '#modules/lending/kernel/application/ports/branch-directory.port.js';
 import {
   LENDING_CORE_BANKING,
   type LendingCoreBanking,
@@ -84,6 +89,7 @@ export class BorrowerBanking implements OnApplicationShutdown {
     private readonly settings: LendingSettings,
     private readonly audit: LendingAuditTrail,
     @Inject(LENDING_LOCKS) private readonly locks: LendingLocks,
+    @Inject(BRANCH_DIRECTORY) private readonly branches: BranchDirectory,
   ) {
     this.queue = new FetchQueue({
       workers: config.lending.coreBanking.statementWorkers,
@@ -333,7 +339,8 @@ export class BorrowerBanking implements OnApplicationShutdown {
   // ── Home branch ───────────────────────────────────────────────────────────
 
   private async noteBranch(borrowerId: string, infos: CbsCustomerInfo[]): Promise<void> {
-    const branch = homeBranch(infos);
+    const named = homeBranch(infos);
+    const branch = named && listedBranch(named, await this.branchList());
     if (!(await this.borrowers.noteBankBranch(borrowerId, branch, new Date()))) return;
     await this.audit.record({
       actorId: 'SYSTEM',
@@ -343,6 +350,38 @@ export class BorrowerBanking implements OnApplicationShutdown {
       entityId: borrowerId,
       details: { branchCode: branch, source: 'CBS' },
     });
+  }
+
+  /** The codes on the bank's list of branches. */
+  private async branchList(): Promise<string[]> {
+    return (await this.branches.branches()).map((b) => b.code);
+  }
+
+  /**
+   * Borrowers whose branch is written as core banking has it (132) get the
+   * code of the bank's list (ET0010132), the one staff are confined by. Those
+   * who came before the list did are put right by the next maintenance pass.
+   */
+  async matchBranchesToList(): Promise<number> {
+    const used = await this.borrowers.bankBranches();
+    if (used.length === 0) return 0;
+    const list = await this.branchList();
+    let matched = 0;
+    for (const from of used) {
+      const to = listedBranch(from, list);
+      if (to === from) continue;
+      const borrowers = await this.borrowers.renameBankBranch(from, to);
+      if (borrowers === 0) continue;
+      matched += borrowers;
+      await this.audit.record({
+        actorId: 'SYSTEM',
+        actorType: 'SYSTEM',
+        action: 'BORROWER_BRANCH_CHANGED',
+        entity: 'Borrower',
+        details: { from, branchCode: to, borrowers, source: 'CBS' },
+      });
+    }
+    return matched;
   }
 
   /** Asks core banking for a borrower's home branch now: staff handed it back to core banking. Never throws. */

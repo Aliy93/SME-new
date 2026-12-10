@@ -1,5 +1,9 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
+  PRINCIPAL_ATTRIBUTES,
+  type PrincipalAttributes,
+} from '#core/application/ports/principal-attributes.port.js';
+import {
   SESSION_TERMINATOR,
   type SessionTerminator,
 } from '#core/application/ports/session-terminator.port.js';
@@ -9,21 +13,15 @@ import {
 } from '#core/application/ports/transaction.port.js';
 import type { Principal } from '#core/application/security/principal.js';
 import type { UseCase } from '#core/application/use-case.js';
-import {
-  ConcurrencyError,
-  ConflictError,
-  ForbiddenError,
-  ValidationError,
-} from '#core/domain/errors/app-error.js';
+import { ConcurrencyError, ConflictError, ValidationError } from '#core/domain/errors/app-error.js';
 import { AuthorizationService } from '#modules/authorization/application/authorization.service.js';
-import { covers } from '#modules/authorization/domain/permission.js';
 import { SIGN_IN_PHONE_MESSAGE, signInPhone } from '../domain/sign-in.js';
 import type { User, UserStatus } from '../domain/user.entity.js';
 import { USER_REPOSITORY, type UserRepository } from '../domain/user.repository.js';
 import { phoneTaken } from './create-user.use-case.js';
 import {
-  assertManageable,
-  assertRestrictable,
+  assertAssignable,
+  assertUpdatable,
   onlyTakesAccessAway,
   sameRoles,
 } from './staff-account.rules.js';
@@ -60,6 +58,7 @@ export class UpdateUserUseCase implements UseCase<UpdateUserInput, User> {
     @Inject(SESSION_TERMINATOR) private readonly sessions: SessionTerminator,
     private readonly authz: AuthorizationService,
     @Optional() @Inject(USER_BRANCHES) private readonly branches?: UserBranches,
+    @Optional() @Inject(PRINCIPAL_ATTRIBUTES) private readonly attributes?: PrincipalAttributes,
   ) {}
 
   /**
@@ -72,15 +71,26 @@ export class UpdateUserUseCase implements UseCase<UpdateUserInput, User> {
     return onlyTakesAccessAway(user, withStoredPhone(input));
   }
 
+  /** The roles exist, and the principal may give them to this account. */
+  async assertRoles(principal: Principal, user: User, codes: readonly string[]): Promise<void> {
+    const roles = await this.users.findRoles([...codes]);
+    const missing = codes.filter((code) => !roles.some((r) => r.code === code));
+    if (missing.length)
+      throw new ValidationError([
+        { field: 'roles', message: `Unknown roles: ${missing.join(', ')}` },
+      ]);
+    assertAssignable(this.authz, principal, user, roles);
+  }
+
   async execute(raw: UpdateUserInput): Promise<User> {
     const input = withStoredPhone(raw);
     const { principal } = input;
     const { updated, signOut } = await this.tx.run(async () => {
       const user = await this.users.getById(input.id);
       this.authz.assert(principal, UserPermissions.update, userResource(user));
-      const assertAllowed = onlyTakesAccessAway(user, input) ? assertRestrictable : assertManageable;
-      assertAllowed(this.authz, principal, user, UserPermissions.update);
+      assertUpdatable(this.authz, principal, user, input, UserPermissions.update);
       let signOut: string | null = null;
+      const previousBranchCode = user.branchCode;
       if (!user.assertVersion(input.version))
         throw new ConcurrencyError('User', user.id, input.version);
 
@@ -110,19 +120,7 @@ export class UpdateUserUseCase implements UseCase<UpdateUserInput, User> {
       }
 
       if (input.roles) {
-        const roles = await this.users.findRoles(input.roles);
-        const missing = input.roles.filter((code) => !roles.some((r) => r.code === code));
-        if (missing.length)
-          throw new ValidationError([
-            { field: 'roles', message: `Unknown roles: ${missing.join(', ')}` },
-          ]);
-        const escalation = roles
-          .flatMap((r) => r.permissions)
-          .some((perm) => !principal.permissions.some((held) => covers(held, perm)));
-        if (escalation) {
-          this.authz.recordDenial(principal, `assign:${input.roles.join(',')}`, userResource(user));
-          throw new ForbiddenError('You cannot assign roles with permissions you do not hold.');
-        }
+        await this.assertRoles(principal, user, input.roles);
         if (!sameRoles(input.roles, user.roleCodes)) signOut = 'role_changed';
         user.assignRoles(input.roles, principal.userId);
       }
@@ -134,7 +132,18 @@ export class UpdateUserUseCase implements UseCase<UpdateUserInput, User> {
 
       // Re-check scope after the change (e.g. moving a user out of your branch).
       this.authz.assert(principal, UserPermissions.update, userResource(user));
-      return { updated: await this.users.update(user), signOut };
+      const updated = await this.users.update(user);
+      // Staff confined to the branch they leave are confined to the one they join.
+      if (updated.branchCode && updated.branchCode !== previousBranchCode) {
+        await this.attributes?.placed?.({
+          userId: updated.id,
+          branchCode: updated.branchCode,
+          previousBranchCode,
+          permissions: updated.permissions,
+          actor: principal,
+        });
+      }
+      return { updated, signOut };
     });
 
     // Permissions travel in the access token: the account signs in again with its new rights.

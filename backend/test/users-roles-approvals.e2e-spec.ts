@@ -232,6 +232,68 @@ describe('users', () => {
     expect(disabled.body.data.status).toBe('DISABLED');
   });
 
+  it('lets an administrator change anyone’s roles but a Super Admin’s, once a second person approves', async () => {
+    // checker is the Administrator here, admin the Super Admin who approves.
+    const officer = await createUser({ roles: ['LOAN_OFFICER'] });
+    const signedIn = await api.signInFirstTime(officer.username, PASSWORD, 'Hn7!vTq2Lp@9');
+    const read = async () => (await admin.get<User>(`/api/v1/users/${officer.id}`)).body.data;
+    const before = await read();
+    // The console sends the whole form.
+    const form = { version: before.version, fullName: 'Managed User', email: before.email, phoneNumber: before.username, branchCode: 'HQ', status: 'ACTIVE' };
+
+    const asked = await checker.patch<Ticket>(`/api/v1/users/${officer.id}`, { ...form, roles: ['LOAN_OFFICER', 'BRANCH_MANAGER'] });
+    expect(asked.status, JSON.stringify(asked.body.error)).toBe(202);
+    expect((await read()).roles).toEqual(['LOAN_OFFICER']);
+    const approved = await admin.post<Approval>(`/api/v1/approvals/${asked.body.data.approvalId}/approve`, {});
+    expect(approved.body.data.status, JSON.stringify(approved.body)).toBe('APPROVED');
+    expect([...(await read()).roles].sort()).toEqual(['BRANCH_MANAGER', 'LOAN_OFFICER']);
+    expect((await signedIn.get('/api/v1/users/me')).status).toBe(401);
+
+    // Not with their sign-in details, not to Super Admin: refused at once, with nothing waiting for a checker.
+    const now = { ...form, version: (await read()).version };
+    for (const change of [
+      { roles: ['USER'], email: `${unique('taken.')}@example.com` },
+      { roles: ['LOAN_OFFICER', 'SUPER_ADMIN'] },
+    ]) {
+      const refused = await checker.patch(`/api/v1/users/${officer.id}`, { ...now, ...change });
+      expect(refused.status, JSON.stringify(change)).toBe(403);
+    }
+    const list = await admin.get<User[]>('/api/v1/users?search=admin&pageSize=50');
+    const root = list.body.data.find((u) => u.email === 'admin@nib.et')!;
+    expect((await checker.patch(`/api/v1/users/${root.id}`, { version: root.version, roles: ['USER'] })).status).toBe(403);
+  });
+
+  it('does not let the person who gets the roles approve them', async () => {
+    const other = await createUser({ roles: ['ADMIN'] });
+    const second = await api.signInFirstTime(other.username, PASSWORD, 'Hn7!vTq2Lp@9');
+    const ask = async () => {
+      const { version } = (await admin.get<User>(`/api/v1/users/${other.id}`)).body.data;
+      const asked = await checker.patch<Ticket>(`/api/v1/users/${other.id}`, { version, roles: ['ADMIN', 'FINANCE'] });
+      expect(asked.status, JSON.stringify(asked.body.error)).toBe(202);
+      return asked.body.data.approvalId;
+    };
+    const own = await second.post<Approval>(`/api/v1/approvals/${await ask()}/approve`, {});
+    expect(own.body.data.status, JSON.stringify(own.body)).toBe('FAILED');
+    expect((await admin.get<User>(`/api/v1/users/${other.id}`)).body.data.roles).toEqual(['ADMIN']);
+
+    const approved = await admin.post<Approval>(`/api/v1/approvals/${await ask()}/approve`, {});
+    expect(approved.body.data.status, JSON.stringify(approved.body)).toBe('APPROVED');
+  });
+
+  it('has an administrator make the account first, and give it lending roles after', async () => {
+    const body = { email: `${unique('new.')}@example.com`, fullName: 'New Person', phoneNumber: uniquePhone(), password: PASSWORD };
+    const refused = await checker.post('/api/v1/users', { ...body, roles: ['BRANCH_MANAGER'] }, idempotent());
+    expect(refused.status).toBe(403);
+    expect(refused.body.error?.message).toContain('Give it the role User, then change its roles');
+    const created = await checker.post<User>('/api/v1/users', { ...body, roles: ['USER'] }, idempotent());
+    expect(created.status, JSON.stringify(created.body.error)).toBe(201);
+    const asked = await checker.patch<Ticket>(`/api/v1/users/${created.body.data.id}`, {
+      version: created.body.data.version,
+      roles: ['BRANCH_MANAGER'],
+    });
+    expect(asked.status, JSON.stringify(asked.body.error)).toBe(202);
+  });
+
   it('shows lending scopes only of the people the caller may read, and changes only those', async () => {
     const scopes = '/api/v1/lending/staff-scopes';
     const other = await createUser({ roles: ['USER'], branchCode: 'HAW01' });

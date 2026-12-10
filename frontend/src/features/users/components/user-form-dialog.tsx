@@ -154,6 +154,7 @@ function CreateForm({
         <ReferenceSelectField<CreateUserFormInput>
           name="branchCode"
           label={t('fields.branch')}
+          description={t('form.branchHint')}
           type="branches"
           allowEmpty
         />
@@ -250,6 +251,7 @@ function EditForm({
         <ReferenceSelectField<UpdateUserInput>
           name="branchCode"
           label={t('fields.branch')}
+          description={t('form.branchChangeHint')}
           type="branches"
           allowEmpty
         />

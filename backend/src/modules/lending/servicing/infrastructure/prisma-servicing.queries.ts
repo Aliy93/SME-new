@@ -8,7 +8,7 @@ import {
   dayStart,
   type Day,
 } from '#modules/lending/domain/business-date.js';
-import { normalizePhone } from '#modules/lending/domain/format.js';
+import { phoneSearchTerm } from '#modules/lending/domain/format.js';
 import { toCents } from '#modules/lending/domain/money.js';
 import type { StaffScope } from '#modules/lending/kernel/application/staff-access.js';
 import { recordsIn } from '#modules/lending/kernel/infrastructure/staff-scope.where.js';
@@ -55,7 +55,7 @@ export class PrismaServicingQueries implements ServicingQueries {
     if (q) {
       where.OR = [
         { loanNumber: { contains: q } },
-        { borrower: { phoneNumber: { contains: normalizePhone(q) || q } } },
+        { borrower: { phoneNumber: { contains: phoneSearchTerm(q) ?? q } } },
         { borrower: { fullName: { contains: q } } },
         // The search box promises "loan number, borrower or account".
         { disbursementAccount: { contains: q } },

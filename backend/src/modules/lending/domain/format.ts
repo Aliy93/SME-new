@@ -39,6 +39,15 @@ export function looksLikePhoneNumber(raw: string): boolean {
   return /^[+]?[0-9 ()-]+$/.test(raw.trim());
 }
 
+/**
+ * A search box's text as it is looked for in stored phone numbers ("0911 22"
+ * is 25191122), or null when it is not written as a phone number. Only the
+ * digits of "LN-0" would be 251, which is in every number there is.
+ */
+export function phoneSearchTerm(raw: string): string | null {
+  return looksLikePhoneNumber(raw) ? normalizePhone(raw) || null : null;
+}
+
 /** A raw entry read as an Ethiopian mobile number, or null if it is not one. */
 export function parseEthiopianMobile(raw: string): string | null {
   const trimmed = (raw || '').trim();

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '#generated/prisma/client.js';
 import { PrismaService } from '#core/infrastructure/prisma/prisma.service.js';
-import { normalizePhone } from '#modules/lending/domain/format.js';
+import { phoneSearchTerm } from '#modules/lending/domain/format.js';
 import { centsToDecimal, toCents, type Cents } from '#modules/lending/domain/money.js';
 import { OPEN_APPLICATION_STATUSES } from '#modules/lending/domain/types.js';
 import type { StaffScope } from '#modules/lending/kernel/application/staff-access.js';
@@ -442,7 +442,7 @@ export class PrismaOriginationQueries implements OriginationQueries {
     if (q) {
       where.OR = [
         { applicationNo: { contains: q } },
-        { borrower: { phoneNumber: { contains: normalizePhone(q) || q } } },
+        { borrower: { phoneNumber: { contains: phoneSearchTerm(q) ?? q } } },
         { borrower: { fullName: { contains: q } } },
       ];
     }

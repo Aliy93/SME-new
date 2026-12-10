@@ -119,15 +119,43 @@ describe('managing privileged accounts', () => {
       await expect(update.execute(change(user, admin, { email: 'mine@nib.et' }))).rejects.toThrow(
         ForbiddenError,
       );
-      await expect(update.execute(change(user, admin, { roles: ['USER'] }))).rejects.toThrow(
-        ForbiddenError,
-      );
+      await expect(
+        update.execute(change(user, admin, { roles: ['USER'], email: 'mine@nib.et' })),
+      ).rejects.toThrow(ForbiddenError);
       expect(user.passwordHash).toBe('old-hash');
       expect(user.email).toBe('target@nib.et');
+      expect(user.roleCodes).toEqual([role]);
       expect(repository.update).not.toHaveBeenCalled();
       expect(recordDenial).toHaveBeenCalledTimes(3);
     },
   );
+
+  it('an administrator changes the roles of lending staff, and signs them out', async () => {
+    const user = account('LOAN_OFFICER');
+    const { update, sessions, recordDenial } = setup(user);
+    await update.execute(change(user, actor('ADMIN'), { roles: ['LOAN_OFFICER', 'BRANCH_MANAGER'] }));
+    expect(user.roleCodes).toEqual(['LOAN_OFFICER', 'BRANCH_MANAGER']);
+    await update.execute(change(user, actor('ADMIN'), { roles: ['FINANCE'] }));
+    expect(user.roleCodes).toEqual(['FINANCE']);
+    expect(sessions.terminateAllForUser).toHaveBeenLastCalledWith(user.id, 'role_changed');
+    expect(recordDenial).not.toHaveBeenCalled();
+  });
+
+  it('an administrator neither makes a Super Admin nor changes one', async () => {
+    const officer = account('LOAN_OFFICER');
+    const made = setup(officer);
+    await expect(
+      made.update.execute(change(officer, actor('ADMIN'), { roles: ['LOAN_OFFICER', 'SUPER_ADMIN'] })),
+    ).rejects.toThrow('Only a Super Admin can give the Super Admin role.');
+    expect(made.repository.update).not.toHaveBeenCalled();
+
+    const root = account('SUPER_ADMIN');
+    const changed = setup(root);
+    await expect(changed.update.execute(change(root, actor('ADMIN'), { roles: ['USER'] }))).rejects.toThrow(
+      'Only a Super Admin can manage a Super Admin account.',
+    );
+    expect(changed.repository.update).not.toHaveBeenCalled();
+  });
 
   it('a Super Admin still can', async () => {
     const user = account('LOAN_OFFICER');
@@ -219,6 +247,43 @@ describe('a change of what an account may do', () => {
     expect(user.branchCode).toBe('HQ');
     await update.execute(change(user, admin, { branchCode: 'ADD01' }));
     expect(user.branchCode).toBe('ADD01');
+  });
+
+  it('tells the features that confine staff to a branch, in the same transaction', async () => {
+    const user = account('USER'); // in HQ
+    const { repository, sessions } = setup(user);
+    let open = false;
+    const placed = vi.fn(() => {
+      expect(open).toBe(true);
+      return Promise.resolve();
+    });
+    const tx = {
+      run: async <T>(work: () => Promise<T>) => {
+        open = true;
+        try {
+          return await work();
+        } finally {
+          open = false;
+        }
+      },
+    };
+    const update = new UpdateUserUseCase(
+      repository as never,
+      tx as never,
+      sessions,
+      { assert: () => undefined, recordDenial: vi.fn() } as never,
+      undefined,
+      { placed } as never,
+    );
+    await update.execute(change(user, admin, { fullName: 'Renamed', branchCode: 'HQ' }));
+    expect(placed).not.toHaveBeenCalled();
+    await update.execute(change(user, admin, { branchCode: 'ADD01' }));
+    expect(placed).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ userId: user.id, branchCode: 'ADD01', previousBranchCode: 'HQ', actor: admin }),
+    );
+    // Losing the branch confines nobody, and frees nobody either.
+    await update.execute(change(user, admin, { branchCode: null }));
+    expect(placed).toHaveBeenCalledTimes(1);
   });
 
   it('ends its sessions when the branch changes', async () => {

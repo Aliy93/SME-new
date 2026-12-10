@@ -108,7 +108,8 @@
       "update": "ማዘመን",
       "delete": "መሰረዝ",
       "restore": "መመለስ",
-      "reset-password": "የይለፍ ቃል ዳግም ማስጀመር"
+      "reset-password": "የይለፍ ቃል ዳግም ማስጀመር",
+      "assign-roles": "የማንኛውንም ተጠቃሚ ሚና መቀየር (ከሱፐር አድሚን በስተቀር)"
     },
     "scopes": {
       "own": "የራስ መዝገብ",

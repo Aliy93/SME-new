@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '#generated/prisma/client.js';
 import { PrismaService } from '#core/infrastructure/prisma/prisma.service.js';
-import { normalizePhone } from '#modules/lending/domain/format.js';
+import { phoneSearchTerm } from '#modules/lending/domain/format.js';
 import { toCents } from '#modules/lending/domain/money.js';
 import type { StaffScope } from '#modules/lending/kernel/application/staff-access.js';
 import { borrowersIn } from '#modules/lending/kernel/infrastructure/staff-scope.where.js';
@@ -27,7 +27,7 @@ export class PrismaBorrowerQueries implements BorrowerQueries {
     if (q) {
       // The search box promises "name, phone or account".
       where.OR = [
-        { phoneNumber: { contains: normalizePhone(q) || q } },
+        { phoneNumber: { contains: phoneSearchTerm(q) ?? q } },
         { fullName: { contains: q } },
         { accounts: { some: { accountNumber: { contains: q } } } },
       ];

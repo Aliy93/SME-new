@@ -54,6 +54,16 @@ describe('lending staff', () => {
     expect(ids.split(',')).toHaveLength(25);
   });
 
+  it('is read again by Refresh, for a limit set elsewhere since', async () => {
+    const api = open([]);
+    const row = (await screen.findByText('Staff Member 1')).closest('tr')!;
+    expect(await within(row).findByText('Every branch')).toBeTruthy();
+    const asked = () => api.calls.filter((c) => c.path === '/api/lending/staff-scopes').length;
+    const before = asked();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(asked()).toBe(before + 1));
+  });
+
   it('is not taken for unconfined, or changed, while that cannot be read', async () => {
     const api = open(new ApiFailure(503, 'SERVICE_UNAVAILABLE', 'down'));
     const row = (await screen.findByText('Staff Member 1')).closest('tr')!;

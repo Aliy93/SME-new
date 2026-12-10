@@ -39,6 +39,10 @@ export interface BorrowerRepository {
    * branch set by staff stays. True when the branch changed.
    */
   noteBankBranch(id: string, branchCode: string | null, askedAt: Date): Promise<boolean>;
+  /** The branch codes borrowers have from core banking (not from staff). */
+  bankBranches(): Promise<string[]>;
+  /** Writes a branch core banking named in another way. Returns the borrowers changed; those staff placed stay. */
+  renameBankBranch(from: string, to: string): Promise<number>;
   /** Borrowers with accounts and no branch, those not asked about for longest first. */
   withoutBranch(limit: number): Promise<string[]>;
 

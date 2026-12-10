@@ -1,3 +1,15 @@
+/** An account given a branch: a new one, or one moved there. */
+export interface AccountPlacement {
+  readonly userId: string;
+  readonly branchCode: string;
+  /** The branch it was in until now (null: a new account, or one without a branch). */
+  readonly previousBranchCode: string | null;
+  /** What its roles grant. */
+  readonly permissions: readonly string[];
+  /** Who gave it the branch. */
+  readonly actor: { readonly userId: string; readonly username: string };
+}
+
 /**
  * ABAC attributes contributed by feature modules.
  *
@@ -43,6 +55,12 @@ export interface PrincipalAttributeContributor {
     readonly permissions: readonly string[];
   };
   resolve(userId: string): Promise<Record<string, string | null>>;
+  /**
+   * An account was given a branch. Runs inside the transaction that does it:
+   * a feature that confines people by branch confines the account there and
+   * then, so it never exists without its limits.
+   */
+  placed?(placement: AccountPlacement): Promise<void>;
 }
 
 export interface PrincipalAttributes {
@@ -55,6 +73,8 @@ export interface PrincipalAttributes {
   withheld(attributes: Record<string, string | null>, permission: string): boolean;
   /** The scope an unscoped grant of this permission is narrowed to for such a person, if any. */
   narrowedScope?(attributes: Record<string, string | null>, permission: string): string | null;
+  /** Tells every contributor that an account was given a branch (call it inside the transaction). */
+  placed?(placement: AccountPlacement): Promise<void>;
 }
 
 export const PRINCIPAL_ATTRIBUTES = Symbol('PrincipalAttributes');

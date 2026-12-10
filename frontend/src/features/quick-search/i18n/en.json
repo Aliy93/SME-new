@@ -3,7 +3,7 @@
     "open": "Open quick search",
     "trigger": "Search…",
     "title": "Quick search",
-    "placeholder": "Search pages, settings, users, roles…",
+    "placeholder": "Search pages, borrowers, loans, users…",
     "close": "Close",
     "clear": "Clear search",
     "searching": "Searching…",

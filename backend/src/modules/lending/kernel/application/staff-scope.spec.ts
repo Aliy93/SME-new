@@ -1,9 +1,11 @@
 import type {
+  AccountPlacement,
   PrincipalAttributeContributor,
   PrincipalAttributes,
 } from '#core/application/ports/principal-attributes.port.js';
 import type { Principal } from '#core/application/security/principal.js';
 import { AuthorizationService } from '#modules/authorization/application/authorization.service.js';
+import { SYSTEM_ROLES } from '#modules/authorization/domain/permission-catalogue.js';
 import type { StaffUnit } from '#modules/lending/domain/branches.js';
 import {
   BRANCHES_ATTRIBUTE,
@@ -26,6 +28,7 @@ function fakeRegistry() {
   const registry = {
     register: (c: PrincipalAttributeContributor) => void (contributor = c),
     resolve: (userId: string) => contributor!.resolve(userId),
+    placed: (placement: AccountPlacement) => contributor!.placed!(placement),
     scopingKeys: () => [...(contributor?.scoping ?? [])],
     withheld: () => false,
     narrowedScope: (attributes: Record<string, string | null>, permission: string) =>
@@ -38,18 +41,24 @@ function fakeRegistry() {
 
 function setup(unitsByUser: Record<string, StaffUnit[]>) {
   const registry = fakeRegistry();
+  const recordOnCommit = vi.fn();
   const authz = new AuthorizationService({ record: vi.fn().mockResolvedValue(undefined) }, registry);
   const attributes = new StaffScopeAttributes(
     registry,
     {
       providerOf: () => Promise.resolve(null),
       unitsOf: (id: string) => Promise.resolve(unitsByUser[id] ?? []),
+      assignUnits: (id: string, units: StaffUnit[]) => {
+        unitsByUser[id] = units;
+        return Promise.resolve();
+      },
     } as never,
     { branches: () => Promise.resolve(BRANCHES) } as never,
     authz,
+    { recordOnCommit } as never,
   );
   attributes.onModuleInit();
-  return { registry, authz };
+  return { registry, authz, recordOnCommit };
 }
 
 const staff = (userId: string, attributes: Record<string, string | null>, permissions = ['users:read']): Principal => ({
@@ -100,5 +109,62 @@ describe('staff confined to some branches', () => {
     const p = staff('admin', { [UNIT_ATTRIBUTE]: 'DISTRICT:XX', [BRANCHES_ATTRIBUTE]: null });
     expect(BranchesScopePolicy.toConstraint(p)).toEqual([{ ownerId: 'admin' }]);
     expect(BranchesScopePolicy.scope).toBe(BRANCHES_SCOPE);
+  });
+});
+
+describe('an account given a branch', () => {
+  const branch = (code: string): StaffUnit => ({ kind: 'BRANCH', code });
+  const place = async (
+    units: StaffUnit[],
+    { to, from = null, role = 'BRANCH_MANAGER' }: { to: string; from?: string | null; role?: string },
+  ) => {
+    const unitsByUser: Record<string, StaffUnit[]> = { person: units };
+    const { registry, recordOnCommit } = setup(unitsByUser);
+    await registry.placed({
+      userId: 'person',
+      branchCode: to,
+      previousBranchCode: from,
+      permissions: SYSTEM_ROLES[role]!.permissions,
+      actor: { userId: 'admin', username: 'admin' },
+    });
+    return { units: unitsByUser['person'], recorded: recordOnCommit.mock.calls.map(([entry]) => entry as unknown) };
+  };
+
+  it.each(['BRANCH_MANAGER', 'LOAN_OFFICER', 'CREDIT_MANAGER', 'FINANCE', 'APPROVER', 'USER'])(
+    'works for that branch from the start: %s',
+    async (role) => {
+      const { units, recorded } = await place([], { to: 'ET0010132', role });
+      expect(units).toEqual([branch('ET0010132')]);
+      expect(recorded).toEqual([
+        expect.objectContaining({
+          actorId: 'admin',
+          action: 'STAFF_SCOPE_CHANGED',
+          entityId: 'person',
+          details: { units: { from: [], to: ['BRANCH:ET0010132'] } },
+        }),
+      ]);
+    },
+  );
+
+  it.each(['SUPER_ADMIN', 'ADMIN', 'AUDITOR'])('is not confined in a role that covers the whole bank: %s', async (role) => {
+    expect(await place([], { to: 'HAW01', role })).toEqual({ units: [], recorded: [] });
+  });
+
+  it('is known by the code borrowers carry', async () => {
+    expect((await place([], { to: '0222' })).units).toEqual([branch('222')]);
+  });
+
+  it('takes its limit along to another branch', async () => {
+    expect((await place([branch('ADD01')], { from: 'ADD01', to: 'HAW01' })).units).toEqual([branch('HAW01')]);
+  });
+
+  it.each<[string, StaffUnit[], string | null]>([
+    ['every branch', [], 'ADD01'],
+    ['a district', [{ kind: 'DISTRICT', code: 'AA' }], 'ADD01'],
+    ['another branch', [branch('BHD01')], 'ADD01'],
+    ['several branches', [branch('ADD01'), branch('ADD02')], 'ADD01'],
+    ['a branch, before it had one itself', [branch('BHD01')], null],
+  ])('keeps what Lending staff set: %s', async (_what, units, from) => {
+    expect(await place(units, { from, to: 'HAW01' })).toEqual({ units, recorded: [] });
   });
 });

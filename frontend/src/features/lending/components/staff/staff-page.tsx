@@ -127,7 +127,12 @@ export function StaffPage() {
       </Alert>
       <LendingTable
         caption={t('title')}
-        query={users}
+        query={{
+          ...users,
+          isFetching: users.isFetching || scopes.isFetching,
+          // Refresh reads what they work for again too, not only who they are.
+          refetch: () => Promise.all([users.refetch(), ids.length ? scopes.refetch() : null]),
+        }}
         url={url}
         columns={columns}
         getRowId={(u) => u.id}
