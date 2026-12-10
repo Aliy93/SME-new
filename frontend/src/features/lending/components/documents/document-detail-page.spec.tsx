@@ -32,8 +32,6 @@ const detail = {
     requiresExpiry: false,
   },
   history: [version('doc-2', 2), version('doc-1', 1)],
-  duplicates: [],
-  duplicatesElsewhere: 0,
   scopeNote: null,
 };
 

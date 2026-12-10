@@ -492,7 +492,6 @@
       "reviewedBy": "የገመገመው",
       "download": "አውርድ",
       "openBorrower": "ተበዳሪውን ክፈት",
-      "duplicates": "ተመሳሳይ ፋይል በሌላ ተበዳሪ ተልኳል",
       "owners": {
         "bank": "የባንኩ",
         "providers": "የአበዳሪዎች",
@@ -517,7 +516,6 @@
         "reason": "ለተበዳሪው የሚታይ ምክንያት",
         "done": "ሰነዱ ውድቅ ተደርጓል።"
       },
-      "duplicatesElsewhere": "{count, plural, one {የሌላ ቅርንጫፍ # ተበዳሪ} other {የሌሎች ቅርንጫፎች # ተበዳሪዎች}}",
       "only": "አሳይ",
       "onlyAll": "ሁሉንም",
       "onlyOptions": {

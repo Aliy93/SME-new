@@ -348,20 +348,13 @@ export class BorrowerDocuments {
   async detail(principal: Principal, id: string) {
     const doc = await this.documents.find(id);
     if (!doc || !(await this.canView(principal, doc))) throw new ApiError(404, 'Document not found.');
-    const [type, history, sameFile, branches] = await Promise.all([
+    const [type, history] = await Promise.all([
       this.documents.type(doc.documentTypeId),
       this.documents.history(doc.borrowerId, doc.documentTypeId),
-      // The same file under another borrower is worth a second look before approving.
-      doc.sha256 ? this.documents.sameFileElsewhere(doc.sha256, doc.borrowerId) : Promise.resolve([]),
-      this.access.branchesOf(principal),
     ]);
-    // Of a borrower of another branch a reviewer learns only that there is one.
-    const duplicates = sameFile.filter(
-      (d) => !branches || (d.branchCode !== null && branches.includes(d.branchCode)),
-    );
     const open = doc.status === 'PENDING';
     const scopeNote = open ? reviewerScopeError(providerScopeOf(principal), doc.providerId) : null;
-    return { doc, type, history, duplicates, duplicatesElsewhere: sameFile.length - duplicates.length, scopeNote };
+    return { doc, type, history, scopeNote };
   }
 
   async file(principal: Principal, id: string) {

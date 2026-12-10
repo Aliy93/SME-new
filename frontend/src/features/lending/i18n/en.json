@@ -492,7 +492,6 @@
       "reviewedBy": "Reviewed by",
       "download": "Download",
       "openBorrower": "Open the borrower",
-      "duplicates": "The same file was sent by another borrower",
       "owners": {
         "bank": "The bank's",
         "providers": "Providers'",
@@ -517,7 +516,6 @@
         "reason": "Reason shown to the borrower",
         "done": "Document rejected."
       },
-      "duplicatesElsewhere": "{count, plural, one {# borrower of another branch} other {# borrowers of other branches}}",
       "only": "Show",
       "onlyAll": "Everything",
       "onlyOptions": {

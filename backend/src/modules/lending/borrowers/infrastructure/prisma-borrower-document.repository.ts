@@ -241,24 +241,6 @@ export class PrismaBorrowerDocumentRepository implements BorrowerDocumentReposit
     return rows.map(toStored);
   }
 
-  async sameFileElsewhere(sha256: string, borrowerId: string) {
-    const rows = await this.db.borrowerDocument.findMany({
-      where: { sha256, NOT: { borrowerId } },
-      select: {
-        id: true,
-        borrower: { select: { id: true, fullName: true, phoneNumber: true, branchCode: true } },
-        documentType: { select: { name: true } },
-      },
-      take: 10,
-    });
-    return rows.map(({ id, borrower: { branchCode, ...borrower }, documentType }) => ({
-      id,
-      borrower,
-      branchCode,
-      typeName: documentType.name,
-    }));
-  }
-
   async askedForByAProduct(typeId: string, providerId: string): Promise<boolean> {
     const count = await this.db.loanProduct.count({
       where: { providerId, status: 'ACTIVE', deletedAt: null, documentTypeIds: { contains: `"${typeId}"` } },

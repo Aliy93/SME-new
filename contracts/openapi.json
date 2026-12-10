@@ -3677,52 +3677,6 @@
             ],
             "type": "object"
           },
-          "duplicates": {
-            "items": {
-              "additionalProperties": false,
-              "properties": {
-                "borrower": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "fullName": {
-                      "nullable": true,
-                      "type": "string"
-                    },
-                    "id": {
-                      "type": "string"
-                    },
-                    "phoneNumber": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "fullName",
-                    "phoneNumber"
-                  ],
-                  "type": "object"
-                },
-                "id": {
-                  "type": "string"
-                },
-                "typeName": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "id",
-                "typeName",
-                "borrower"
-              ],
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "duplicatesElsewhere": {
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer"
-          },
           "history": {
             "items": {
               "additionalProperties": false,
@@ -3857,8 +3811,6 @@
           "document",
           "type",
           "history",
-          "duplicates",
-          "duplicatesElsewhere",
           "scopeNote"
         ],
         "type": "object"

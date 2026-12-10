@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Hash of the contract this file was generated from. */
-export const CONTRACT_HASH = '609383f978fec354';
+export const CONTRACT_HASH = 'e5e9c2cd8428c5de';
 
 export interface ApprovalPolicyEntry {
   action: string;
@@ -739,16 +739,6 @@ export interface LendingBorrowerDocumentDetail {
     value: string | null;
     version: number;
   };
-  duplicates: Array<{
-    borrower: {
-      fullName: string | null;
-      id: string;
-      phoneNumber: string;
-    };
-    id: string;
-    typeName: string;
-  }>;
-  duplicatesElsewhere: number;
   history: Array<{
     borrowerId: string;
     documentTypeId: string;

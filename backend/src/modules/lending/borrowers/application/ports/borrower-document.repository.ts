@@ -45,14 +45,6 @@ export interface WaitingLoan {
   productName: string;
 }
 
-/** The same file, sent for another borrower. */
-export interface SameFile {
-  id: string;
-  borrower: { id: string; fullName: string | null; phoneNumber: string };
-  branchCode: string | null;
-  typeName: string;
-}
-
 export interface QueueDocument extends StoredDocument {
   borrower: { id: string; fullName: string | null; phoneNumber: string };
   typeName: string;
@@ -105,10 +97,6 @@ export interface BorrowerDocumentRepository {
   /** Marks older approved versions superseded; returns how many. */
   supersedeApproved(borrowerId: string, typeId: string, exceptId: string): Promise<number>;
   history(borrowerId: string, typeId: string): Promise<StoredDocument[]>;
-  sameFileElsewhere(
-    sha256: string,
-    borrowerId: string,
-  ): Promise<SameFile[]>;
   /** Active products of the provider listing the type. */
   askedForByAProduct(typeId: string, providerId: string): Promise<boolean>;
   /** The borrower applied to, or sent a document to, the provider. */

@@ -28,12 +28,10 @@ const size = (bytes: number | null) =>
       : `${Math.ceil(bytes / KB)} KB`;
 
 /**
- * One borrower document: the version under review (a photo shown in the page),
- * its history, and any other borrower who sent the very same file (a warning
- * sign, found by the file's fingerprint, which is kept but not shown). The
- * reviewer approves — giving the expiry date when the type has one — or
- * rejects with a reason the borrower is sent. Opened from an application or a
- * borrower, the back arrow returns there.
+ * One borrower document: the version under review (a photo shown in the page)
+ * and its history. The reviewer approves — giving the expiry date when the
+ * type has one — or rejects with a reason the borrower is sent. Opened from an
+ * application or a borrower, the back arrow returns there.
  */
 export function DocumentDetailPage({ id }: Readonly<{ id: string }>) {
   const t = useTranslations('lending.documents');
@@ -48,7 +46,7 @@ export function DocumentDetailPage({ id }: Readonly<{ id: string }>) {
   if (detail.error || !detail.data)
     return <QueryError error={detail.error} onRetry={() => detail.refetch()} />;
 
-  const { document: doc, type, history, duplicates, duplicatesElsewhere, scopeNote } = detail.data;
+  const { document: doc, type, history, scopeNote } = detail.data;
   const pending = doc.status === 'PENDING';
   const canDecide = pending && !scopeNote && can(lp('documents', 'approve'));
 
@@ -130,24 +128,6 @@ export function DocumentDetailPage({ id }: Readonly<{ id: string }>) {
 
       <div className="space-y-4">
         {scopeNote ? <Alert tone="info">{scopeNote}</Alert> : null}
-        {duplicates.length || duplicatesElsewhere ? (
-          <Alert tone="warning" title={t('duplicates')}>
-            <ul className="mt-1 space-y-0.5">
-              {duplicatesElsewhere ? (
-                <li>{t('duplicatesElsewhere', { count: duplicatesElsewhere })}</li>
-              ) : null}
-              {duplicates.map((d) => (
-                <li key={d.id}>
-                  <Link href={`/admin/documents/${d.id}`} className="underline">
-                    {d.borrower.fullName ?? d.borrower.phoneNumber}
-                  </Link>{' '}
-                  · {d.typeName}
-                </li>
-              ))}
-            </ul>
-          </Alert>
-        ) : null}
-
         <Section
           title={t('sections.version')}
           actions={
