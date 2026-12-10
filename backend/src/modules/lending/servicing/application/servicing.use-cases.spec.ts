@@ -1,4 +1,10 @@
-import { formatDay, formatDayEthiopic, type Day } from '#modules/lending/domain/business-date.js';
+import {
+  configureBusinessCalendar,
+  dayToIso,
+  formatDay,
+  formatDayEthiopic,
+  type Day,
+} from '#modules/lending/domain/business-date.js';
 import { openLoan } from '#modules/lending/domain/engine.js';
 import { formatMoney } from '#modules/lending/domain/money.js';
 import { compileTerms, type LoanTerms } from '#modules/lending/domain/terms.js';
@@ -99,6 +105,61 @@ function setup(
   );
   return { servicing, queries, notifier, book };
 }
+
+describe('the days a repayment may be dated', () => {
+  const NOW = D0 + 20;
+  const OWED = 1_234_500;
+  beforeEach(() => configureBusinessCalendar({ offsetMinutes: 180, dateOverride: dayToIso(NOW) }));
+  afterAll(() => configureBusinessCalendar({ offsetMinutes: 180, dateOverride: null }));
+
+  /** A loan paid out on D0, last moved on `lastMovement`, read on D0 + 20. */
+  function dates(lastMovement: Day, maxBackdateDays = 7) {
+    const book = {
+      find: () => Promise.resolve(LOAN),
+      earliestPaymentDay: () => Promise.resolve(lastMovement),
+      // As the loan book: it refuses a day before the loan's last movement.
+      owedOn: vi.fn((_id: string, day: Day) =>
+        day < lastMovement ? Promise.reject(new Error('too early')) : Promise.resolve({ owed: OWED, earliest: lastMovement }),
+      ),
+    };
+    const servicing = new ServicingUseCases(
+      {} as never,
+      {} as never,
+      {} as never,
+      book as never,
+      {} as never,
+      {} as never,
+      { maxBackdateDays: () => Promise.resolve(maxBackdateDays) } as never,
+      { assertRecord: () => Promise.resolve() } as never,
+    );
+    return (day: Day) => servicing.paymentDate({} as never, LOAN.id, day);
+  }
+
+  it('start at its last payment, and say so', async () => {
+    const on = dates(NOW - 4);
+    await expect(on(NOW - 2)).resolves.toEqual({
+      owed: OWED,
+      earliest: dayToIso(NOW - 4),
+      earliestReason: 'LAST_PAYMENT',
+      latest: dayToIso(NOW),
+    });
+    // An earlier day is answered, not refused: the form names the first day it takes.
+    await expect(on(NOW - 5)).resolves.toMatchObject({ owed: null, earliest: dayToIso(NOW - 4) });
+    await expect(on(NOW + 1)).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('are today alone when the loan was paid on today', async () => {
+    const on = dates(NOW);
+    await expect(on(NOW)).resolves.toMatchObject({ owed: OWED, earliest: dayToIso(NOW), earliestReason: 'LAST_PAYMENT' });
+    await expect(on(NOW - 2)).resolves.toMatchObject({ owed: null, earliest: dayToIso(NOW) });
+  });
+
+  it('go back to the payout, or as far as the settings allow', async () => {
+    await expect(dates(D0, 30)(NOW)).resolves.toMatchObject({ earliest: dayToIso(D0), earliestReason: 'PAYOUT' });
+    await expect(dates(D0)(NOW)).resolves.toMatchObject({ earliest: dayToIso(NOW - 7), earliestReason: 'SETTING' });
+    await expect(dates(NOW - 4, 0)(NOW)).resolves.toMatchObject({ earliest: dayToIso(NOW), earliestReason: 'SETTING' });
+  });
+});
 
 describe('the overdue notice', () => {
   it('is sent the day after an installment fell due unpaid, for everything that clears it today', async () => {

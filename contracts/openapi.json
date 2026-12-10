@@ -9563,18 +9563,28 @@
           "earliest": {
             "type": "string"
           },
+          "earliestReason": {
+            "enum": [
+              "PAYOUT",
+              "LAST_PAYMENT",
+              "SETTING"
+            ],
+            "type": "string"
+          },
           "latest": {
             "type": "string"
           },
           "owed": {
             "maximum": 9007199254740991,
             "minimum": -9007199254740991,
+            "nullable": true,
             "type": "integer"
           }
         },
         "required": [
           "owed",
           "earliest",
+          "earliestReason",
           "latest"
         ],
         "type": "object"

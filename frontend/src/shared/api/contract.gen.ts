@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Hash of the contract this file was generated from. */
-export const CONTRACT_HASH = 'e5e9c2cd8428c5de';
+export const CONTRACT_HASH = '31a3f452c05a833c';
 
 export interface ApprovalPolicyEntry {
   action: string;
@@ -1940,8 +1940,9 @@ export interface LendingPaymentCallbackAnswer {
 
 export interface LendingPaymentDate {
   earliest: string;
+  earliestReason: "PAYOUT" | "LAST_PAYMENT" | "SETTING";
   latest: string;
-  owed: number;
+  owed: number | null;
 }
 
 export interface LendingPaymentStatus {

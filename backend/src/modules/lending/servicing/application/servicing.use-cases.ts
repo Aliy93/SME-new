@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Principal } from '#core/application/security/principal.js';
 import { dayToIso, formatDay, formatDayEthiopic, today, type Day } from '#modules/lending/domain/business-date.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
-import { formatMoney } from '#modules/lending/domain/money.js';
+import { formatMoney, type Cents } from '#modules/lending/domain/money.js';
 import { LendingSettings } from '#modules/lending/kernel/application/lending-settings.js';
 import {
   BORROWER_NOTIFIER,
@@ -23,6 +23,15 @@ import {
   type LoanFilter,
   type ServicingQueries,
 } from './ports/servicing-queries.port.js';
+
+/** The days a payment recorded now may be dated. */
+export interface PaymentDate {
+  owed: Cents | null;
+  earliest: string;
+  /** What keeps it from being earlier: the loan's payout, its last payment (or a reversal of one), or the setting. */
+  earliestReason: 'PAYOUT' | 'LAST_PAYMENT' | 'SETTING';
+  latest: string;
+}
 
 /**
  * Loans and repayments as staff see them (provider staff: their provider's
@@ -74,15 +83,25 @@ export class ServicingUseCases {
     return loan;
   }
 
-  /** For the form that records a payment: what the loan owed on the day, and the days it may carry. */
-  async paymentDate(principal: Principal, id: string, day: Day) {
+  /**
+   * For the form that records a payment: what the loan owed on the day (null
+   * for a day it takes no payment), the days it may carry, and what limits them.
+   */
+  async paymentDate(principal: Principal, id: string, day: Day): Promise<PaymentDate> {
     const loan = await this.loanFor(principal, id);
     this.assertActive(loan.status, 'Only an active loan can take a repayment.');
     const now = today();
     if (day > now) throw new ApiError(400, 'A payment cannot be dated in the future.', 'date');
-    const { owed, earliest } = await this.book.owedOn(id, day);
+    const lastMovement = await this.book.earliestPaymentDay(id);
     const furthest = now - (await this.settings.maxBackdateDays());
-    return { owed, earliest: dayToIso(Math.min(now, Math.max(earliest, furthest))), latest: dayToIso(now) };
+    const earliest = Math.min(now, Math.max(lastMovement, furthest));
+    const payout = loan.disbursementDay ?? lastMovement;
+    return {
+      owed: day < earliest ? null : (await this.book.owedOn(id, day)).owed,
+      earliest: dayToIso(earliest),
+      earliestReason: lastMovement < furthest ? 'SETTING' : lastMovement > payout ? 'LAST_PAYMENT' : 'PAYOUT',
+      latest: dayToIso(now),
+    };
   }
 
   async unbookedPayments(

@@ -462,7 +462,12 @@ describe('a repayment recorded by hand', () => {
   it('says how and when it was paid, with a reference that fits', async () => {
     const path = `/api/v1/lending/loans/${loanId}/repayments`;
     const body = { amount: '100', reference: ref('SLIP'), source: 'CASH', paidOn: dayAgo(10) };
-    expect((await admin.post(path, { ...body, source: 'BANK_TRANSFER' })).status).toBe(400);
+    // A transfer carries the bank's FT reference; a teller's slip number is for cash.
+    for (const reference of ['ABC123', 'FT26330ABC1', 'FT26330ABC123', body.reference]) {
+      const refused = await admin.post(path, { ...body, reference, source: 'BANK_TRANSFER' });
+      expect(refused.status, reference).toBe(400);
+      expect(refused.body.error?.message).toMatch(/FT reference/);
+    }
     expect((await admin.post(path, { ...body, paidOn: dayAgo(9) })).status).toBe(400); // tomorrow, on this clock
     expect((await admin.post(path, { amount: '100', reference: ref('SLIP') })).status).toBe(400);
     expect((await admin.post(path, { ...body, evidenceId: 'nothing' })).status).toBe(404);
@@ -625,6 +630,12 @@ describe('a repayment recorded by hand', () => {
     // The reversal above is the loan's last movement: nothing is dated before it.
     const beforeMovement = await admin.post(path, { ...body, paidOn: dayAgo(9) });
     expect(beforeMovement.status).toBe(409);
+    // The form is told before anything is sent: the first day it takes, and why.
+    const day = await admin.get<{ owed: number | null; earliest: string; earliestReason: string }>(
+      `/api/v1/lending/loans/${loanId}/payment-date?date=${dayAgo(9)}`,
+    );
+    expect(day.status, JSON.stringify(day.body.error)).toBe(200);
+    expect(day.body.data).toMatchObject({ owed: null, earliest: dayAgo(6), earliestReason: 'LAST_PAYMENT' });
     // Both name the day the loan really accepts, not just the settings' limit.
     const named = (reply: { body: { error?: { message?: string } } }) =>
       /\d{4}-\d{2}-\d{2}/.exec(reply.body.error?.message ?? '')?.[0];

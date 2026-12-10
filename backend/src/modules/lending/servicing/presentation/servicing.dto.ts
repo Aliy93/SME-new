@@ -152,10 +152,12 @@ export const EvidenceDto = apiSchema(
 export const PaymentDateDto = apiSchema(
   'LendingPaymentDate',
   z.object({
-    /** What settling the loan on that day would have cost. */
-    owed: Money,
+    /** What settling the loan on that day would have cost; null for a day it takes no payment. */
+    owed: Money.nullable(),
     /** The earliest date the settings and the loan's history allow. */
     earliest: z.string(),
+    /** What keeps it from being earlier. */
+    earliestReason: z.enum(['PAYOUT', 'LAST_PAYMENT', 'SETTING']),
     latest: z.string(),
   }),
 );

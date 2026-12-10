@@ -189,7 +189,12 @@
         "sourcePlaceholder": "Choose…",
         "paidOn": "Paid on",
         "owedOn": "Owed on that day: {amount}",
-        "earliest": "This loan takes payments dated from {date}.",
+        "sourceRequired": "Choose how it was paid.",
+        "earliest": {
+          "PAYOUT": "Can be dated from {date}, the day the loan was paid out.",
+          "LAST_PAYMENT": "Can be dated from {date}, the day of the loan’s last payment or reversal.",
+          "SETTING": "Can be dated from {date}, as far back as Settings allow."
+        },
         "aboveOwed": "The loan owes {amount} today. A repayment cannot be more than that.",
         "aboveOwedThen": "The loan owed {amount} on that day. A repayment cannot be more than that.",
         "future": "A payment cannot be dated in the future.",

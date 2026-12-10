@@ -96,7 +96,7 @@ function RepaymentForm({
 
   const schema = z
     .object({
-      source: z.enum(SOURCES, t('sourcePlaceholder')),
+      source: z.enum(SOURCES, t('sourceRequired')),
       paidOn: z
         .string()
         .min(1, tl('required'))
@@ -119,15 +119,21 @@ function RepaymentForm({
   type Values = z.input<typeof schema>;
   const form = useForm<Values>({
     resolver: zodResolver(schema),
-    defaultValues: { source: 'CASH', paidOn: today, amount: '', reference: '', note: '' },
+    // How it was paid is chosen, never assumed: it decides which reference is accepted.
+    defaultValues: { source: undefined, paidOn: today, amount: '', reference: '', note: '' },
   });
   const [source, paidOn, amount] = useWatch({
     control: form.control,
     name: ['source', 'paidOn', 'amount'],
   });
   const earlier = /^\d{4}-\d{2}-\d{2}$/.test(paidOn) && paidOn < today;
+  // The days this loan takes payments for, and what it owed on the one chosen.
+  const limits = usePaymentDate(loanId, today, true).data;
   const day = usePaymentDate(loanId, paidOn, earlier);
-  const tooEarly = earlier && day.data && paidOn < day.data.earliest ? day.data.earliest : null;
+  const from = limits
+    ? t(`earliest.${limits.earliestReason}`, { date: formatDate(limits.earliest, locale) })
+    : undefined;
+  const tooEarly = earlier && !!limits && paidOn < limits.earliest;
   // What the loan owed on the day it was paid (null while that is asked for): never more than that.
   const owed = earlier ? (day.data?.owed ?? null) : owedToday;
   const aboveOwed = owed !== null && Math.round(Number(amount) * 100) > owed;
@@ -160,9 +166,18 @@ function RepaymentForm({
           name="source"
           label={t('source')}
           required
+          placeholder={t('sourcePlaceholder')}
           options={SOURCES.map((s) => ({ value: s, label: t(`sources.${s}`) }))}
         />
-        <TextField<Values> name="paidOn" label={t('paidOn')} type="date" required />
+        <TextField<Values>
+          name="paidOn"
+          label={t('paidOn')}
+          type="date"
+          required
+          min={limits?.earliest}
+          max={today}
+          description={tooEarly ? undefined : from}
+        />
         <TextField<Values>
           name="amount"
           label={amountLabel}
@@ -170,8 +185,8 @@ function RepaymentForm({
           autoComplete="off"
           required
           description={
-            earlier && day.data
-              ? t('owedOn', { amount: money(day.data.owed, currency) })
+            earlier && owed !== null
+              ? t('owedOn', { amount: money(owed, currency) })
               : t('owedToday', { amount: money(owedToday, currency) })
           }
         />
@@ -190,7 +205,7 @@ function RepaymentForm({
         </Alert>
       ) : null}
       {tooEarly ? (
-        <Alert tone="warning">{t('earliest', { date: formatDate(tooEarly, locale) })}</Alert>
+        <Alert tone="warning">{from}</Alert>
       ) : earlier ? (
         <Alert tone="info">{t('backdated')}</Alert>
       ) : null}
@@ -210,7 +225,7 @@ function RepaymentForm({
         <Button type="button" variant="outline" onClick={onDone}>
           {tc('cancel')}
         </Button>
-        <SubmitButton disabled={!!tooEarly || aboveOwed}>{tl('sendForApproval')}</SubmitButton>
+        <SubmitButton disabled={tooEarly || aboveOwed}>{tl('sendForApproval')}</SubmitButton>
       </div>
     </Form>
   );
