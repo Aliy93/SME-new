@@ -53,6 +53,8 @@ export const StaffEmailSummaryDto = apiSchema(
     since: z.string(),
     counts: z.object({ SENT: z.int(), FAILED: z.int(), SKIPPED: z.int() }),
     emailConfigured: z.boolean(),
+    /** The server's own address, which e-mail links open at while the website address setting is empty. */
+    serverAddress: z.string(),
   }),
 );
 

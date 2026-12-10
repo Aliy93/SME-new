@@ -112,11 +112,19 @@ function LoanView({ detail }: Readonly<{ detail: Detail }>) {
   // Behind on an installment: what is due now leads, as on the home screen.
   const overdue = loan.daysPastDue > 0 && loan.amountDueNow > 0;
   const charges =
-    loan.outstanding.interest + loan.outstanding.fee + loan.outstanding.penalty + loan.outstanding.tax;
+    loan.outstanding.interest +
+    loan.outstanding.fee +
+    loan.outstanding.penalty +
+    loan.outstanding.tax;
   const active = loan.status === 'ACTIVE';
   // Nothing is repaid while the bank checks the money arrived (the server refuses it too),
-  // nor while a payment already waits for its PIN (it would be refused as well).
-  const canPay = active && !loan.payoutUnconfirmed && loan.outstanding.total > 0 && !pendingPayment;
+  // nor while a payment made at the bank is being recorded, or one already waits for its PIN.
+  const canPay =
+    active &&
+    !loan.payoutUnconfirmed &&
+    !loan.staffRepaymentPending &&
+    loan.outstanding.total > 0 &&
+    !pendingPayment;
 
   // "Repay" on the list or the home screen opens the sheet on arrival, when the
   // loan can take a payment then (not later, when a waiting one settles).
@@ -145,6 +153,12 @@ function LoanView({ detail }: Readonly<{ detail: Detail }>) {
           // The bank has not confirmed the money arrived: the loan is cancelled if it did not.
           <Notice tone="amber" role="status" icon={<Clock />} className="mini-rise mb-3">
             {t('payoutUnconfirmed', { account: loan.disbursementAccount.slice(-4) })}
+          </Notice>
+        ) : null}
+        {loan.staffRepaymentPending ? (
+          // Staff recorded a payment a second person has yet to check: it is not paid twice.
+          <Notice tone="blue" role="status" icon={<Clock />} className="mini-rise mb-3">
+            {t('staffRepaymentPending')}
           </Notice>
         ) : null}
         <section className={cn(card, 'mini-rise p-5')} aria-labelledby="loan-owed">
@@ -502,6 +516,9 @@ function useWalletRepayment(loan: Loan, onStarted: () => void) {
   return { start, starting: repay.isPending, error };
 }
 
+/** The least a wallet payment can be, in cents (the server's MIN_REPAYMENT). */
+const MIN_REPAYMENT = 100;
+
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'back'] as const;
 
 /**
@@ -545,7 +562,9 @@ function RepaySheet({
 
   const value = parseAmount(amount);
   const minor = Number.isFinite(value) ? Math.round(value * 100) : Number.NaN;
-  const valid = Number.isFinite(value) && value >= 1 && minor <= total;
+  // The least the server takes: 1.00, or all of a smaller balance.
+  const least = Math.min(MIN_REPAYMENT, total);
+  const valid = Number.isFinite(value) && minor >= least && minor <= total;
   // Which installments this amount pays, said before paying, as the waiting screen says it after.
   const covered = valid ? installmentsCovered(loan, minor) : null;
   const pick = (minorUnits: number) => {
@@ -651,7 +670,7 @@ function RepaySheet({
         >
           {valid
             ? t('leftAfter', { amount: money(total - minor, loan.currency) })
-            : t('invalid', { max: money(total) })}
+            : t('invalid', { min: minorToInput(least), max: money(total) })}
         </p>
         {covered ? (
           <p className="mt-1 text-[13px] font-semibold text-stone-800">

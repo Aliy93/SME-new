@@ -9,6 +9,7 @@ import { accrue, totalOutstanding, type LoanState } from '#modules/lending/domai
 import { ApiError, ReferenceTakenError } from '#modules/lending/domain/errors.js';
 import { lockNames } from '#modules/lending/domain/locks.js';
 import { centsToDecimal, formatMoney, toCents, type Cents } from '#modules/lending/domain/money.js';
+import { ApprovalUseCases } from '#modules/approvals/application/approval.use-cases.js';
 import type { StaffScope } from '#modules/lending/kernel/application/staff-access.js';
 import { normalizeReference } from '#modules/lending/domain/payment-reference.js';
 import { PAYMENT_WINDOW_MINUTES } from '#modules/lending/domain/payment-window.js';
@@ -47,6 +48,7 @@ import {
   type PaymentIntentRecord,
   type PaymentIntentRepository,
 } from './ports/payment-intent.repository.js';
+import { SERVICING_ACTIONS } from './servicing-actions.js';
 
 export interface StartRepaymentResult {
   transactionId: string;
@@ -63,6 +65,9 @@ export interface CallbackResult {
 }
 
 const GATEWAY: LendingActor = { id: 'GATEWAY', name: 'Payment gateway', type: 'EXTERNAL' };
+
+/** The least a wallet repayment may be, unless the loan owes less. */
+const MIN_REPAYMENT: Cents = 100;
 
 /** A callback as kept: every field, its token and signature masked. */
 function masked(body: Record<string, unknown>): Record<string, unknown> {
@@ -108,6 +113,7 @@ export class WalletPayments {
     private readonly ledger: LedgerPosting,
     private readonly settings: LendingSettings,
     private readonly audit: LendingAuditTrail,
+    private readonly approvals: ApprovalUseCases,
   ) {}
 
   /** What a loan owes if settled today — accrued in memory, nothing written. */
@@ -220,8 +226,33 @@ export class WalletPayments {
   }
 
   /**
-   * The loan is the borrower's, its payout is not being reconciled, the amount
-   * is between 1.00 and today's payoff, and no payment of it is open.
+   * Of these loans, those with a repayment staff recorded that a second person
+   * has yet to approve: until then the borrower does not pay the same debt
+   * from the wallet too.
+   */
+  async staffRepaymentsPending(loanIds: readonly string[]): Promise<Set<string>> {
+    const pending = await this.approvals.pendingOf('Loan', [...loanIds], SERVICING_ACTIONS.manualRepayment);
+    return new Set(pending.keys());
+  }
+
+  /**
+   * Refuses a repayment staff record while the borrower's own wallet payment
+   * of the loan waits for its PIN: both would pay the same debt.
+   */
+  async assertNoneWaiting(loanId: string): Promise<void> {
+    const waiting = await this.pendingPayment(loanId);
+    if (!waiting) return;
+    throw new ApiError(
+      409,
+      `The borrower is paying ${formatMoney(waiting.amount, await this.settings.currency())} on this loan from the wallet right now. Wait a few minutes for it to finish, then look at what the loan owes.`,
+    );
+  }
+
+  /**
+   * The loan is the borrower's, its payout is not being reconciled, no
+   * repayment staff recorded waits for approval, the amount is between 1.00
+   * (or everything owed, when that is less) and today's payoff, and no payment
+   * of it is open.
    */
   private async assertPayable(
     input: { borrower: { id: string }; loanId: string; amount: Cents },
@@ -236,7 +267,15 @@ export class WalletPayments {
         'We are still checking with the bank that this loan’s money reached your account. You can repay once that is confirmed.',
       );
     }
-    if (input.amount < 100) throw new ApiError(400, 'The minimum repayment is 1.00.', 'amount');
+    if ((await this.staffRepaymentsPending([input.loanId])).size) {
+      throw new ApiError(
+        409,
+        'A payment you made at the bank is being recorded on this loan. You can repay once it has been checked.',
+      );
+    }
+    // The last few cents of a loan can be paid too.
+    const least = Math.min(MIN_REPAYMENT, quote.payoff);
+    if (input.amount < least) throw new ApiError(400, `The minimum repayment is ${formatMoney(least)}.`, 'amount');
     if (input.amount > quote.payoff) {
       throw new ApiError(400, `The most you can pay today is ${formatMoney(quote.payoff)}.`, 'amount');
     }

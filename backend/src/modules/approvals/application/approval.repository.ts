@@ -36,7 +36,7 @@ export interface ApprovalRepository {
   countPendingByMaker(userId: string): Promise<number>;
   findPendingFor(resourceType: string, resourceId: string): Promise<ApprovalRequest | null>;
   /** Pending requests per resource id (for "pending change" badges in lists). */
-  pendingResourceIds(resourceType: string, resourceIds: string[]): Promise<Map<string, string>>;
+  pendingResourceIds(resourceType: string, resourceIds: string[], action?: string): Promise<Map<string, string>>;
   findExpired(now: Date, limit: number): Promise<ApprovalRequest[]>;
 
   // Retention

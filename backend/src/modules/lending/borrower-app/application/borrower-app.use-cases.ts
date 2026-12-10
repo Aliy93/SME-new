@@ -119,11 +119,11 @@ export class BorrowerAppUseCases {
       this.queries.applications(s.borrower.id, { statuses: OPEN_APPLICATION_STATUSES, take: 50 }),
       this.banking.accounts(s.borrower.id),
     ]);
-    const unconfirmed = await this.queries.unconfirmedPayouts(loans.map((row) => row.loan.id));
+    const holds = await this.repaymentHolds(loans.map((row) => row.loan.id));
     const views = loans.map((row) => ({
       ...buildLoanView(row.loan, row),
       providerId: row.loan.providerId,
-      payoutUnconfirmed: unconfirmed.has(row.loan.id),
+      ...holds(row.loan.id),
     }));
     return {
       providers: providers.map((p) => ({ ...p, openLoans: views.filter((l) => l.providerId === p.id).length })),
@@ -290,26 +290,39 @@ export class BorrowerAppUseCases {
     return this.applications.cancel(id, s.borrower);
   }
 
-  /** The borrower's loans; `payoutUnconfirmed`: the bank is still checking the money arrived. */
+  /**
+   * Why each loan takes no wallet payment for now, if it does not.
+   * `payoutUnconfirmed`: the bank is still checking the money arrived;
+   * `staffRepaymentPending`: a repayment made at the bank waits for approval.
+   */
+  private async repaymentHolds(loanIds: readonly string[]) {
+    const [unconfirmed, pending] = await Promise.all([
+      this.queries.unconfirmedPayouts(loanIds),
+      this.payments.staffRepaymentsPending(loanIds),
+    ]);
+    return (loanId: string) => ({
+      payoutUnconfirmed: unconfirmed.has(loanId),
+      staffRepaymentPending: pending.has(loanId),
+    });
+  }
+
+  /** The borrower's loans, each with what holds its repayment. */
   async loans(s: BorrowerSession) {
     const rows = await this.queries.loans(s.borrower.id, { take: 50 });
-    const unconfirmed = await this.queries.unconfirmedPayouts(rows.map((row) => row.loan.id));
-    return rows.map((row) => ({
-      ...buildLoanView(row.loan, row),
-      payoutUnconfirmed: unconfirmed.has(row.loan.id),
-    }));
+    const holds = await this.repaymentHolds(rows.map((row) => row.loan.id));
+    return rows.map((row) => ({ ...buildLoanView(row.loan, row), ...holds(row.loan.id) }));
   }
 
   async loan(s: BorrowerSession, loanId: string) {
     const row = await this.queries.loan(s.borrower.id, loanId);
     if (!row) throw new ApiError(404, 'Loan not found.');
-    const [repayments, pendingPayment, unconfirmed] = await Promise.all([
+    const [repayments, pendingPayment, holds] = await Promise.all([
       this.repayments.forLoan(row.loan.id),
       this.payments.pendingPayment(row.loan.id),
-      this.queries.unconfirmedPayouts([row.loan.id]),
+      this.repaymentHolds([row.loan.id]),
     ]);
     return {
-      view: { ...buildLoanView(row.loan, row), payoutUnconfirmed: unconfirmed.has(row.loan.id) },
+      view: { ...buildLoanView(row.loan, row), ...holds(row.loan.id) },
       repayments,
       pendingPayment,
     };

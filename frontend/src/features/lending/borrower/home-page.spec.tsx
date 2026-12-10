@@ -152,6 +152,7 @@ describe('the borrower’s home', () => {
             overduePrincipal: 0,
             credit: 0,
             payoutUnconfirmed: false,
+            staffRepaymentPending: false,
             outstanding: {
               principal: 600_000,
               interest: 0,

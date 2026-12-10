@@ -130,9 +130,9 @@ export class ApprovalUseCases {
     return { inbox, mine };
   }
 
-  /** The same for a feature that has already checked what its caller may see. */
-  pendingOf(resourceType: string, resourceIds: string[]): Promise<Map<string, string>> {
-    return this.repo.pendingResourceIds(resourceType, resourceIds);
+  /** The same for a feature that has already checked what its caller may see; of one action only, when given. */
+  pendingOf(resourceType: string, resourceIds: string[], action?: string): Promise<Map<string, string>> {
+    return this.repo.pendingResourceIds(resourceType, resourceIds, action);
   }
 
   /**

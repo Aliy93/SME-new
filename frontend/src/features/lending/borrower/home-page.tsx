@@ -318,10 +318,10 @@ function NextPayment({ loan, color }: Readonly<{ loan: HomeLoan; color?: string 
         </p>
       ) : null}
       <div className="px-4 pb-4">
-        {loan.payoutUnconfirmed ? (
-          // No repaying while the bank checks the money arrived.
+        {loan.payoutUnconfirmed || loan.staffRepaymentPending ? (
+          // No repaying while the bank checks the money arrived, or a payment made at the bank.
           <Link href={`/loans/${loan.id}`} className={cn(btn.outline, 'w-full')}>
-            {t('payoutChecking')}
+            {t(loan.payoutUnconfirmed ? 'payoutChecking' : 'paymentChecking')}
           </Link>
         ) : (
           <Link

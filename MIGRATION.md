@@ -299,6 +299,30 @@ e-mail, the log says so.
    log only, and the Email tab says so.
 3. Staff need an e-mail address on their account (Users).
 
+### E-mail links, repayment limits and the disbursement switch (9 December 2026)
+
+No migration. Deploy the backend and the frontend together.
+
+**The links in e-mails** (staff alerts, approvals, password resets) opened the
+server's own address, `localhost:3000` where the environment names no other.
+SMS & email › *Email* › **Website address** now sets it (also under Settings ›
+E-mail). Password resets use it, so a change takes a second person's approval.
+Left empty, links use the server's address as before.
+
+**A repayment is never more than the loan owes.** Staff: checked on the day the
+money was paid, in the form, when the request is sent and again when it is
+approved (the loan may owe less by then; the request then fails and nothing is
+posted). Staff cannot record a repayment while the borrower is paying from the
+wallet, and the borrower cannot pay while a staff repayment waits for approval.
+A balance under 1.00 can be paid. Money the wallet took beyond the balance is
+still held for refund.
+
+**Send disbursements to core banking, switched off,** now stops lending: nobody
+can apply, for an instant or a reviewed loan, and no application can be
+approved (it can be rejected). Before, loans were approved and waited in the
+queue. Loans approved earlier still wait there; applications waiting for
+documents stay waiting, and their time limit keeps counting.
+
 ## Operations
 
 | Task | How |

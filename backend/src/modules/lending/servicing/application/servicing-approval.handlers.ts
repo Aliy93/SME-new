@@ -31,15 +31,8 @@ import { formatDateTime } from '#modules/lending/domain/format.js';
 import { owedOf, type LoanRecord } from '../domain/loan.js';
 import { LoanBook } from './loan-book.service.js';
 import { RepaymentEvidence } from './repayment-evidence.service.js';
+import { SERVICING_ACTIONS } from './servicing-actions.js';
 import { WalletPayments } from './wallet-payments.service.js';
-
-export const SERVICING_ACTIONS = {
-  manualRepayment: 'lending.repayments.manual',
-  settlePayment: 'lending.payments.settle',
-  reverseRepayment: 'lending.repayments.reverse',
-  writeOff: 'lending.loans.write-off',
-  refund: 'lending.loans.refund',
-} as const;
 
 interface ManualRepaymentPayload {
   loanId: string;
@@ -129,6 +122,38 @@ export class ServicingApprovalHandlers implements OnModuleInit {
     }
   }
 
+  /**
+   * A repayment staff record pays what the loan owes and no more: the rest
+   * would only be held for a refund, and is nearly always a mistyped amount.
+   */
+  private async assertNotAboveOwed(loan: LoanRecord, amount: Cents, day: Day): Promise<void> {
+    const { owed } = await this.book.owedOn(loan.id, day);
+    if (amount <= owed) return;
+    const figure = formatMoney(owed, await this.settings.currency());
+    throw new ApiError(
+      400,
+      day < today()
+        ? `This loan owed ${figure} on ${formatDay(day)}. A repayment cannot be more than that.`
+        : `This loan owes ${figure} today. A repayment cannot be more than that.`,
+      'amount',
+    );
+  }
+
+  /** For the checker of a waiting repayment: it is now more than the loan owes, so it would be refused. */
+  private async aboveOwedFact(
+    loan: LoanRecord | null,
+    amount: Cents | null,
+    paidOn: string | undefined,
+    currency: string,
+  ): Promise<string[]> {
+    if (loan?.status !== 'ACTIVE' || amount === null) return [];
+    const position = await this.book.owedOn(loan.id, paidOn ? isoToDay(paidOn) : today()).catch(() => null);
+    if (!position || amount <= position.owed) return [];
+    return [
+      `The loan owes only ${formatMoney(position.owed, currency)} for that day, less than this repayment, so approving will be refused. Reject it and record the right amount.`,
+    ];
+  }
+
   /** What the checker should know about the day the money was paid. */
   private async datingFacts(
     loan: LoanRecord | null,
@@ -180,11 +205,13 @@ export class ServicingApprovalHandlers implements OnModuleInit {
         const loan = await this.loanFor(maker, p.loanId);
         if (loan.status !== 'ACTIVE') throw new ApiError(409, 'Only an active loan can take a repayment.');
         await this.book.assertPayoutSettled(loan.id);
-        await this.assertWithinLimit(amountOf(p.amount));
+        await this.payments.assertNoneWaiting(loan.id);
+        const amount = amountOf(p.amount);
+        await this.assertWithinLimit(amount);
         const problem = referenceProblem(p.source ?? 'OTHER', p.reference);
         if (problem) throw new ApiError(400, problem, 'reference');
         await this.book.assertReferenceFree(loan.providerId, p.reference);
-        await this.assertPaidOn(loan, p.paidOn);
+        await this.assertNotAboveOwed(loan, amount, await this.assertPaidOn(loan, p.paidOn));
         if (p.evidenceId) await this.evidence.unused(p.evidenceId, loan.id);
         else if (await this.settings.receiptRequired()) {
           throw new ApiError(400, 'Attach the receipt or bank slip.', 'evidenceId');
@@ -208,6 +235,8 @@ export class ServicingApprovalHandlers implements OnModuleInit {
             paymentSource: p.source ?? null,
             note: p.note ?? null,
             valueDay: p.paidOn ? isoToDay(p.paidOn) : undefined,
+            // Again as of now: the loan may owe less than when it was requested.
+            refuseExcess: true,
             actor: applyingActor(maker, context),
           });
           if (p.evidenceId) await this.evidence.link(p.evidenceId, posted.repayment.id);
@@ -216,7 +245,7 @@ export class ServicingApprovalHandlers implements OnModuleInit {
         this.payments.notifyAfterRepayment(p.loanId, amount, receiptNo);
         return receiptNo;
       },
-      present: async (p) => {
+      present: async (p, request) => {
         const ctx = displayContext(await this.settings.currency());
         const loan = await this.book.find(p.loanId).catch(() => null);
         const receipt = p.evidenceId ? await this.evidence.find(p.evidenceId) : null;
@@ -238,6 +267,7 @@ export class ServicingApprovalHandlers implements OnModuleInit {
           ],
           impact: [
             ...this.loanFacts(loan, ctx.currency),
+            ...(request.status === 'PENDING' ? await this.aboveOwedFact(loan, amount, p.paidOn, ctx.currency) : []),
             ...(waiting?.total
               ? [
                   `This loan has a wallet payment that was never booked (${waiting.rows

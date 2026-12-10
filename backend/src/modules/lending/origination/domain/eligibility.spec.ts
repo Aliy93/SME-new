@@ -26,7 +26,7 @@ const product = (extra: Partial<ProductFacts> = {}): ProductFacts => ({
 
 const facts = (extra: Partial<EligibilityFacts> = {}): EligibilityFacts => ({
   product: product(),
-  settings: { applicationsEnabled: true, refuseAfterWriteOff: true, maxOpenLoans: 3 },
+  settings: { applicationsEnabled: true, disbursementsEnabled: true, refuseAfterWriteOff: true, maxOpenLoans: 3 },
   borrower: { status: 'ACTIVE', isNpl: false },
   writtenOffLoans: 0,
   onList: null,
@@ -47,8 +47,19 @@ describe('decideEligibility', () => {
   it('refuses in SME order: product, pause, status, NPL, write-off, list', () => {
     expect(decideEligibility(facts({ product: product({ available: false }) })).reason).toMatch(/not available/);
     expect(
-      decideEligibility(facts({ settings: { applicationsEnabled: false, refuseAfterWriteOff: true, maxOpenLoans: 3 } })).reason,
-    ).toMatch(/paused/);
+      decideEligibility(
+        facts({ settings: { applicationsEnabled: false, disbursementsEnabled: true, refuseAfterWriteOff: true, maxOpenLoans: 3 } }),
+      ).reason,
+    ).toMatch(/applications are paused/);
+    // Nothing is sent to core banking, so nothing is lent: refused ahead of anything about the borrower.
+    expect(
+      decideEligibility(
+        facts({
+          settings: { applicationsEnabled: true, disbursementsEnabled: false, refuseAfterWriteOff: true, maxOpenLoans: 3 },
+          borrower: { status: 'BLOCKED', isNpl: true },
+        }),
+      ),
+    ).toMatchObject({ eligible: false, reasonCode: 'DISBURSEMENTS_PAUSED', reason: expect.stringMatching(/Loans are paused/), maxAmount: 0 });
     expect(decideEligibility(facts({ borrower: { status: 'BLOCKED', isNpl: false } })).reason).toMatch(/cannot apply/);
     expect(decideEligibility(facts({ borrower: { status: 'ACTIVE', isNpl: true } })).reason).toMatch(/seriously overdue/);
     expect(decideEligibility(facts({ writtenOffLoans: 1 })).reason).toMatch(/not repaid/);
@@ -140,7 +151,7 @@ describe('decideEligibility', () => {
     const result = decideEligibility(
       facts({
         product: product({ allowConcurrentLoans: true }),
-        settings: { applicationsEnabled: true, refuseAfterWriteOff: true, maxOpenLoans: 1 },
+        settings: { applicationsEnabled: true, disbursementsEnabled: true, refuseAfterWriteOff: true, maxOpenLoans: 1 },
         pendingApplications: [
           { productId: 'elsewhere', providerId: 'prov-2', requestedAmount: 1_000_000, status: 'AWAITING_DOCUMENTS', productName: 'Elsewhere' },
         ],

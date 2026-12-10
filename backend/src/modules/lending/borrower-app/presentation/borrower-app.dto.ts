@@ -12,8 +12,13 @@ export const Money = z.int();
  * A loan as the app shows it. `payoutUnconfirmed`: core banking did not
  * confirm the payout, so the bank is checking whether the money arrived (the
  * loan is cancelled and nothing is owed if it did not).
+ * `staffRepaymentPending`: a repayment made at the bank waits for approval.
+ * The loan takes no wallet payment while either is so.
  */
-const AppLoanViewSchema = LoanViewSchema.extend({ payoutUnconfirmed: z.boolean() });
+const AppLoanViewSchema = LoanViewSchema.extend({
+  payoutUnconfirmed: z.boolean(),
+  staffRepaymentPending: z.boolean(),
+});
 
 export const BrandingDto = apiSchema(
   'LendingBranding',

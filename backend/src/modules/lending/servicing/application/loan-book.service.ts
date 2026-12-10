@@ -29,7 +29,7 @@ import {
 } from '#modules/lending/domain/engine.js';
 import { ApiError, ReferenceTakenError } from '#modules/lending/domain/errors.js';
 import { lockNames } from '#modules/lending/domain/locks.js';
-import { centsToDecimal, type Cents } from '#modules/lending/domain/money.js';
+import { centsToDecimal, formatMoney, type Cents } from '#modules/lending/domain/money.js';
 import { normalizeReference } from '#modules/lending/domain/payment-reference.js';
 import { compileTerms, parseTerms } from '#modules/lending/domain/terms.js';
 import { SYSTEM_ACTOR, type LendingActor } from '#modules/lending/kernel/application/actor.js';
@@ -81,6 +81,12 @@ export interface RepaymentInput {
   actor: LendingActor;
   /** The day the money was paid (default today). Earlier than today, the charges since are given back. */
   valueDay?: Day;
+  /**
+   * Refuse an amount above what the loan owes, instead of holding the rest as
+   * the borrower's: for money somebody types in. Money a wallet has already
+   * paid is never refused.
+   */
+  refuseExcess?: boolean;
 }
 
 /** The journal that sets aside the income a receipt collected. */
@@ -316,6 +322,15 @@ export class LoanBook {
         before = stateOf(loan);
         ({ state: after, allocation } = applyPayment(before, input.amount));
       }
+      if (input.refuseExcess && allocation.excess > 0) {
+        const owed = formatMoney(input.amount - allocation.excess);
+        const day = valueDay < postingDay ? ` on ${dayToIso(valueDay)}` : '';
+        throw new ApiError(
+          409,
+          `Loan ${loan.loanNumber} owes ${owed}${day}, less than this repayment of ${formatMoney(input.amount)}. Nothing was recorded: record the right amount again.`,
+          'amount',
+        );
+      }
       const receiptNo = await this.numbers.next('receipt');
       const dated = valueDay < postingDay ? `, paid on ${dayToIso(valueDay)}` : '';
 
@@ -455,14 +470,15 @@ export class LoanBook {
     return earliestValueDay(stateOf(loan), eventsOf(await this.repayments.forLoan(loan.id)));
   }
 
-  /** What a loan owed at the start of an earlier day, for the form that records a payment made then. */
+  /** What a loan owes today, or owed at the start of an earlier day, for the form that records a payment made then. */
   async owedOn(loanId: string, day: Day): Promise<{ owed: Cents; earliest: Day }> {
     const loan = await this.find(loanId);
     const state = stateOf(loan);
     const terms = compileTerms(parseTerms(loan.terms));
     const events = eventsOf(await this.repayments.forLoan(loan.id));
     const earliest = earliestValueDay(state, events);
-    if (day < earliest) {
+    // As when it is posted: only a payment dated before today is held to the loan's last movement.
+    if (day < earliest && day < today()) {
       throw new ApiError(409, `The earliest date a payment on this loan can carry is ${dayToIso(earliest)}.`, 'paidOn');
     }
     const then =

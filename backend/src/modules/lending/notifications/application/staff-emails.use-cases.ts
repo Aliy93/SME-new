@@ -1,4 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { AppConfig } from '#config/app-config.js';
+import { APP_CONFIG } from '#config/config.module.js';
 import { MAIL_TRANSPORT, type MailTransport } from '#core/application/ports/mail.port.js';
 import type { Principal } from '#core/application/security/principal.js';
 import { ApiError } from '#modules/lending/domain/errors.js';
@@ -48,6 +50,7 @@ export class StaffEmailsUseCases {
     @Inject(STAFF_EMAIL_TEMPLATES) private readonly templates: StaffEmailTemplateRepository,
     @Inject(STAFF_EMAIL_LOG) private readonly log: StaffEmailLogRepository,
     @Inject(MAIL_TRANSPORT) private readonly transport: MailTransport,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly audit: LendingAuditTrail,
     private readonly access: StaffAccess,
   ) {}
@@ -151,6 +154,8 @@ export class StaffEmailsUseCases {
       counts: { SENT: counts.SENT ?? 0, FAILED: counts.FAILED ?? 0, SKIPPED: counts.SKIPPED ?? 0 },
       // The development transport only writes e-mails to the server log.
       emailConfigured: this.transport.name !== 'log',
+      // Where links open until a website address is set.
+      serverAddress: this.config.app.publicUrl,
     };
   }
 }

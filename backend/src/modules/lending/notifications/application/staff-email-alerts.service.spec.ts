@@ -18,7 +18,15 @@ const STAFF: Record<string, { attributes: Record<string, string | null>; email: 
   otherBranch: { attributes: { providerId: null, units: 'BRANCH:B09' }, email: 'b09@bank.test', name: 'Branch Nine' },
 };
 
-function setup(options: { saved?: { subject: string; body: string; active: boolean } | null; holders?: string[]; failFor?: string } = {}) {
+function setup(
+  options: {
+    saved?: { subject: string; body: string; active: boolean } | null;
+    holders?: string[];
+    failFor?: string;
+    /** The website address set under E-mail. */
+    website?: string;
+  } = {},
+) {
   const log = { record: vi.fn((_rows: unknown[]) => Promise.resolve()) };
   const mailer = {
     send: vi.fn((draft: { to: string }) =>
@@ -49,7 +57,10 @@ function setup(options: { saved?: { subject: string; body: string; active: boole
     } as never,
     { app: { publicUrl: 'https://lending.bank.test' } } as never,
     { requestScope: () => Promise.resolve({ providerId: 'p-1', units: ['BRANCH:B01', 'DISTRICT:D1'] }) } as never,
-    { platformName: () => Promise.resolve('Nib SME') } as never,
+    {
+      platformName: () => Promise.resolve('Nib SME'),
+      websiteAddress: (server: string) => Promise.resolve(options.website ?? server),
+    } as never,
   );
   const logged = () => log.record.mock.calls.flatMap(([rows]) => rows as Array<Record<string, unknown>>);
   return { service, mailer, users, logged };
@@ -79,6 +90,16 @@ describe('an e-mail to staff about work waiting for them', () => {
     );
     expect(logged()).toHaveLength(3);
     expect(logged()[0]).toMatchObject({ status: 'SENT', providerId: 'p-1', branchCode: 'B01', entityId: 'l-1' });
+  });
+
+  it('links to the website address set under E-mail, not the server’s own', async () => {
+    const { service, mailer } = setup({ website: 'https://sme.nib.test', holders: ['platform'] });
+    await service.send(ALERT);
+    expect(mailer.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: { label: 'Open in the console', url: 'https://sme.nib.test/admin/disbursements?status=UNCONFIRMED' },
+      }),
+    );
   });
 
   it('uses the operator’s wording when it was edited', async () => {

@@ -1,6 +1,7 @@
 import type { SettingDefinition, SettingValue } from '#core/application/ports/settings.port.js';
 import type { FieldIssue } from '#core/domain/errors/app-error.js';
 import { inlineImageProblem } from '#core/domain/uploads.js';
+import { WEBSITE_ADDRESS_SETTING, websiteAddressIssue } from '#core/application/website-address.js';
 
 /** Settings the framework ships with. Features add their own with `settings.define()`. */
 export const CORE_SETTINGS: readonly SettingDefinition[] = [
@@ -126,6 +127,19 @@ export const CORE_SETTINGS: readonly SettingDefinition[] = [
   },
 
   // ── Mail ──────────────────────────────────────────────────────────────────
+  {
+    key: WEBSITE_ADDRESS_SETTING,
+    group: 'mail',
+    type: 'url',
+    label: 'Website address',
+    description:
+      'Where the links in e-mails open: the address people use for this system, such as https://lending.example.com. Leave empty to use the address in the server configuration (PUBLIC_APP_URL).',
+    default: '',
+    max: 200,
+    validate: websiteAddressIssue,
+    // Password reset links go there too: a wrong address would hand them to someone else.
+    sensitive: true,
+  },
   {
     key: 'mail.fromName',
     group: 'mail',

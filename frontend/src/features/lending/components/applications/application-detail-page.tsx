@@ -58,7 +58,7 @@ export function ApplicationDetailPage({ id }: Readonly<{ id: string }>) {
   const approvable = !!now?.eligible && missing.length === 0;
   const suggested = now ? Math.min(a.requestedAmount, now.maxAmount) : a.requestedAmount;
 
-  /** Why a waiting application whose documents are all approved has not moved on. */
+  /** Why a waiting application whose documents are all approved has not moved on, or one under review cannot be approved. */
   const holdMessage = (hold: NonNullable<typeof a.hold>): string => {
     const provider = a.providerName;
     const amount = money(a.requestedAmount);
@@ -77,6 +77,8 @@ export function ApplicationDetailPage({ id }: Readonly<{ id: string }>) {
         return t('hold.bankUnavailable');
       case 'APPLICATIONS_PAUSED':
         return t('hold.paused');
+      case 'DISBURSEMENTS_PAUSED':
+        return t(open ? 'hold.disbursementsOffReview' : 'hold.disbursementsOff');
     }
   };
 
@@ -165,9 +167,11 @@ export function ApplicationDetailPage({ id }: Readonly<{ id: string }>) {
         ) : null}
         {open && canDecide && !approvable ? (
           <Alert tone="warning" title={t('cannotApprove')}>
-            {now?.eligible === false
-              ? now.reason
-              : t('documentsMissing', { names: missing.map((m) => m.name).join(', ') })}
+            {a.hold
+              ? holdMessage(a.hold)
+              : now?.eligible === false
+                ? now.reason
+                : t('documentsMissing', { names: missing.map((m) => m.name).join(', ') })}
           </Alert>
         ) : null}
 

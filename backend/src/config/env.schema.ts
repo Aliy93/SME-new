@@ -86,7 +86,7 @@ const envFields = z.object({
    * setting must still take them.
    */
   BODY_LIMIT: z.string().default('16mb'),
-  /** Browser-facing URL of the product (links in e-mails). */
+  /** Browser-facing URL of the product (links in e-mails, unless the "mail.websiteUrl" setting gives another). */
   PUBLIC_APP_URL: z.url().default('http://localhost:3000'),
   /** Sender address of every e-mail (the display name comes from the "mail.fromName" setting). */
   MAIL_FROM: z.string().default('NIB AppCore <no-reply@nib.et>'),

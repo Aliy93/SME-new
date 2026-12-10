@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Hash of the contract this file was generated from. */
-export const CONTRACT_HASH = 'e4080190eec5dbd4';
+export const CONTRACT_HASH = '609383f978fec354';
 
 export interface ApprovalPolicyEntry {
   action: string;
@@ -466,7 +466,7 @@ export interface LendingApplicationDetail {
   eligibleAmount: number | null;
   hold: {
     available: number | null;
-    code: "CLOSES" | "BANK_CHECKING" | "BANK_UNAVAILABLE" | "APPLICATIONS_PAUSED" | "PROVIDER_NOT_LENDING" | "NOT_ENOUGH_FUNDS";
+    code: "CLOSES" | "BANK_CHECKING" | "BANK_UNAVAILABLE" | "APPLICATIONS_PAUSED" | "DISBURSEMENTS_PAUSED" | "PROVIDER_NOT_LENDING" | "NOT_ENOUGH_FUNDS";
     reason: string;
   } | null;
   id: string;
@@ -843,7 +843,7 @@ export interface LendingBorrowerEligibility {
     requiresReview: boolean;
   } | null;
   reason: string;
-  reasonCode: "ELIGIBLE" | "PRODUCT_UNAVAILABLE" | "APPLICATIONS_PAUSED" | "ACCOUNT_BLOCKED" | "SERIOUSLY_OVERDUE" | "WRITTEN_OFF_BEFORE" | "NOT_ON_LIST" | "TOO_MANY_OPEN" | "ALREADY_OPEN" | "APPLICATION_PENDING" | "AWAITING_DOCUMENTS" | "NOT_ALONGSIDE" | "EXCLUSIVE_OPEN" | "PROFILE_MISMATCH" | "LENDER_NOT_READY" | "BANK_CHECKING" | "BANK_UNAVAILABLE" | "SCORE_TOO_LOW" | "PRODUCT_UNAVAILABLE_NOW" | "CYCLE_LOCKED" | "LIMIT_REACHED" | "BELOW_MINIMUM";
+  reasonCode: "ELIGIBLE" | "PRODUCT_UNAVAILABLE" | "APPLICATIONS_PAUSED" | "DISBURSEMENTS_PAUSED" | "ACCOUNT_BLOCKED" | "SERIOUSLY_OVERDUE" | "WRITTEN_OFF_BEFORE" | "NOT_ON_LIST" | "TOO_MANY_OPEN" | "ALREADY_OPEN" | "APPLICATION_PENDING" | "AWAITING_DOCUMENTS" | "NOT_ALONGSIDE" | "EXCLUSIVE_OPEN" | "PROFILE_MISMATCH" | "LENDER_NOT_READY" | "BANK_CHECKING" | "BANK_UNAVAILABLE" | "SCORE_TOO_LOW" | "PRODUCT_UNAVAILABLE_NOW" | "CYCLE_LOCKED" | "LIMIT_REACHED" | "BELOW_MINIMUM";
   reasonParams: Record<string, string | number>;
   reviewHours: number;
   terms: {
@@ -919,6 +919,7 @@ export interface LendingBorrowerHome {
     providerId: string;
     providerName: string;
     repaymentBehavior: string | null;
+    staffRepaymentPending: boolean;
     status: string;
     terms: Record<string, unknown>;
   }>;
@@ -1009,6 +1010,7 @@ export interface LendingBorrowerLoan {
   productName: string;
   providerName: string;
   repaymentBehavior: string | null;
+  staffRepaymentPending: boolean;
   status: string;
   terms: Record<string, unknown>;
 }
@@ -1072,6 +1074,7 @@ export interface LendingBorrowerLoanDetail {
     productName: string;
     providerName: string;
     repaymentBehavior: string | null;
+    staffRepaymentPending: boolean;
     status: string;
     terms: Record<string, unknown>;
   };
@@ -2193,7 +2196,7 @@ export interface LendingProviderCredit {
     name: string;
     penalties: string[];
     reason: string;
-    reasonCode: "ELIGIBLE" | "PRODUCT_UNAVAILABLE" | "APPLICATIONS_PAUSED" | "ACCOUNT_BLOCKED" | "SERIOUSLY_OVERDUE" | "WRITTEN_OFF_BEFORE" | "NOT_ON_LIST" | "TOO_MANY_OPEN" | "ALREADY_OPEN" | "APPLICATION_PENDING" | "AWAITING_DOCUMENTS" | "NOT_ALONGSIDE" | "EXCLUSIVE_OPEN" | "PROFILE_MISMATCH" | "LENDER_NOT_READY" | "BANK_CHECKING" | "BANK_UNAVAILABLE" | "SCORE_TOO_LOW" | "PRODUCT_UNAVAILABLE_NOW" | "CYCLE_LOCKED" | "LIMIT_REACHED" | "BELOW_MINIMUM";
+    reasonCode: "ELIGIBLE" | "PRODUCT_UNAVAILABLE" | "APPLICATIONS_PAUSED" | "DISBURSEMENTS_PAUSED" | "ACCOUNT_BLOCKED" | "SERIOUSLY_OVERDUE" | "WRITTEN_OFF_BEFORE" | "NOT_ON_LIST" | "TOO_MANY_OPEN" | "ALREADY_OPEN" | "APPLICATION_PENDING" | "AWAITING_DOCUMENTS" | "NOT_ALONGSIDE" | "EXCLUSIVE_OPEN" | "PROFILE_MISMATCH" | "LENDER_NOT_READY" | "BANK_CHECKING" | "BANK_UNAVAILABLE" | "SCORE_TOO_LOW" | "PRODUCT_UNAVAILABLE_NOW" | "CYCLE_LOCKED" | "LIMIT_REACHED" | "BELOW_MINIMUM";
     reasonParams: Record<string, string | number>;
     requiresReview: boolean;
     serviceFee: string;
@@ -2788,6 +2791,7 @@ export interface LendingStaffEmailSummary {
     SKIPPED: number;
   };
   emailConfigured: boolean;
+  serverAddress: string;
   since: string;
 }
 

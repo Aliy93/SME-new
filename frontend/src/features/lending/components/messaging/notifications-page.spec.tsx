@@ -31,9 +31,40 @@ const ALL = [
   lp('notifications.logs', 'read'),
 ];
 
-function open(search: string) {
+/** The settings as the server lists them: the website address, and others the Email tab leaves out. */
+function settings(websiteUrl: string) {
+  const def = (key: string, type: string, sensitive: boolean) => ({
+    key,
+    group: 'mail',
+    label: key,
+    type,
+    sensitive,
+    description: null,
+    options: null,
+    unit: null,
+    min: null,
+    max: null,
+    required: false,
+  });
+  return {
+    groups: ['mail'],
+    definitions: [
+      def('mail.replyTo', 'email', false),
+      def('mail.websiteUrl', 'url', true),
+      def('mail.footer', 'text', false),
+    ],
+    values: { 'mail.replyTo': '', 'mail.websiteUrl': websiteUrl, 'mail.footer': '' },
+  };
+}
+
+function open(
+  search: string,
+  { websiteUrl = '', permissions = [] as string[], serverAddress = 'http://localhost:3000' } = {},
+) {
   setLocation('/admin/notifications', search);
   const api = mockApi({
+    'GET /api/settings': settings(websiteUrl),
+    'PATCH /api/settings': settings(websiteUrl),
     'GET /api/lending/notifications/summary': {
       since: '2026-11-01',
       counts: { SENT: 4, FAILED: 0, SKIPPED: 0 },
@@ -45,6 +76,7 @@ function open(search: string) {
       since: '2026-11-01',
       counts: { SENT: 7, FAILED: 1, SKIPPED: 2 },
       emailConfigured: false,
+      serverAddress,
     },
     'GET /api/lending/notifications/email/templates': [payout],
     'PATCH /api/lending/notifications/email/templates/PAYOUT_UNCONFIRMED': null,
@@ -77,9 +109,44 @@ function open(search: string) {
       },
     ],
   });
-  renderApp(<NotificationsPage />, { permissions: ALL });
+  renderApp(<NotificationsPage />, { permissions: [...ALL, ...permissions] });
   return api;
 }
+
+describe('where the links in e-mails go', () => {
+  afterEach(() => setLocation('/'));
+  const permissions = ['settings:read', 'settings:manage'];
+
+  it('warns while they open the server itself, and takes the address staff use', async () => {
+    const api = open('tab=email', { permissions });
+    expect(await screen.findByText('The links in e-mails open http://localhost:3000')).toBeTruthy();
+    const box = screen.getByRole('textbox', { name: /Website address/ }) as HTMLInputElement;
+    expect(box.value).toBe('');
+    expect(box.placeholder).toBe('https://lending.example.com');
+    // Only that setting: the others stay on the settings page.
+    expect(screen.queryByRole('textbox', { name: /Reply-to/ })).toBeNull();
+    fireEvent.change(box, { target: { value: 'https://sme.nib.test' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    await waitFor(() =>
+      expect(api.calls.find((c) => c.method === 'PATCH')?.body).toEqual({
+        values: { 'mail.websiteUrl': 'https://sme.nib.test' },
+      }),
+    );
+  });
+
+  it('says where they go once it is set', async () => {
+    open('tab=email', { permissions, websiteUrl: 'https://sme.nib.test' });
+    expect(await screen.findByText('The links in e-mails open https://sme.nib.test.')).toBeTruthy();
+    expect(screen.queryByText(/works only on the server itself/)).toBeNull();
+  });
+
+  it('is not shown to staff who may not see the settings', async () => {
+    const api = open('tab=email');
+    expect(await screen.findByText(/E-mail is not set up on the server/)).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: /Website address/ })).toBeNull();
+    expect(api.calls.some((c) => c.path === '/api/settings')).toBe(false);
+  });
+});
 
 describe('the Email tab', () => {
   afterEach(() => setLocation('/'));

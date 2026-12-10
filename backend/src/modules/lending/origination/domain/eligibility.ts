@@ -93,6 +93,7 @@ export const ELIGIBILITY_REASON_CODES = [
   'ELIGIBLE',
   'PRODUCT_UNAVAILABLE',
   'APPLICATIONS_PAUSED',
+  'DISBURSEMENTS_PAUSED',
   'ACCOUNT_BLOCKED',
   'SERIOUSLY_OVERDUE',
   'WRITTEN_OFF_BEFORE',
@@ -151,7 +152,13 @@ export interface ProductFacts {
 
 export interface EligibilityFacts {
   product: ProductFacts | null;
-  settings: { applicationsEnabled: boolean; refuseAfterWriteOff: boolean; maxOpenLoans: number };
+  settings: {
+    applicationsEnabled: boolean;
+    /** Loans are sent to core banking. While they are not, nothing is lent: no application, no approval. */
+    disbursementsEnabled: boolean;
+    refuseAfterWriteOff: boolean;
+    maxOpenLoans: number;
+  };
   borrower: { status: string; isNpl: boolean };
   writtenOffLoans: number;
   /** Null when the product has no list. */
@@ -288,6 +295,9 @@ export function decideEligibility(f: EligibilityFacts): EligibilityResult {
   if (!product || !product.available) return refuse(product, ['PRODUCT_UNAVAILABLE', 'This loan product is not available.']);
   if (!f.settings.applicationsEnabled) {
     return refuse(product, ['APPLICATIONS_PAUSED', 'New applications are paused at the moment. Please try again later.']);
+  }
+  if (!f.settings.disbursementsEnabled) {
+    return refuse(product, ['DISBURSEMENTS_PAUSED', 'Loans are paused at the moment. Please try again later.']);
   }
   if (f.borrower.status !== 'ACTIVE') {
     return refuse(product, ['ACCOUNT_BLOCKED', 'Your account cannot apply for loans. Please contact support.']);

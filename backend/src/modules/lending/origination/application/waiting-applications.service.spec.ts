@@ -246,6 +246,22 @@ describe('an application waiting for documents', () => {
     expect(await service.moveOn(application, NOW)).toBe('WAITING');
   });
 
+  it.each([true, false])('keeps waiting while nothing is sent to core banking (reviewed: %s)', async (requiresReview) => {
+    const { service, application, product, eligibility, applications, origination, disbursements } = setup({
+      requiresReview,
+      eligibility: { eligible: false, reasonCode: 'DISBURSEMENTS_PAUSED', reason: 'Loans are paused at the moment. Please try again later.' },
+    });
+    expect(await service.moveOn(application, NOW)).toBe('WAITING');
+    expect(applications.moveOn).not.toHaveBeenCalled();
+    expect(applications.lapse).not.toHaveBeenCalled();
+    expect(origination.createFromApplication).not.toHaveBeenCalled();
+    expect(disbursements.execute).not.toHaveBeenCalled();
+    // And the staff page says what holds it.
+    expect(
+      await service.holdUp(application, product as never, (await eligibility.evaluate()) as never, NOW),
+    ).toMatchObject({ code: 'DISBURSEMENTS_PAUSED' });
+  });
+
   it('does nothing to an application that moved on another way meanwhile', async () => {
     const { service, application, applications } = setup();
     applications.find.mockResolvedValueOnce({ ...application, status: 'CANCELLED' });

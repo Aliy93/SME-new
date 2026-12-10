@@ -2,6 +2,8 @@ import { createServer, type Server } from 'node:http';
 import { PrismaService } from '#core/infrastructure/prisma/prisma.service.js';
 import { configureBusinessCalendar, dayFromInstant, dayToIso, today } from '#modules/lending/domain/business-date.js';
 import { buildSignature } from '#modules/lending/kernel/infrastructure/http-payment-gateway.adapter.js';
+import { SYSTEM_ACTOR } from '#modules/lending/kernel/application/actor.js';
+import { LoanBook } from '#modules/lending/servicing/application/loan-book.service.js';
 import { WalletPayments } from '#modules/lending/servicing/application/wallet-payments.service.js';
 import {
   RETRY_DEADLOCKS,
@@ -466,6 +468,53 @@ describe('a repayment recorded by hand', () => {
     expect((await admin.post(path, { ...body, evidenceId: 'nothing' })).status).toBe(404);
   });
 
+  it('is never more than the loan owes, when asked for or when approved', async () => {
+    const path = `/api/v1/lending/loans/${loanId}/repayments`;
+    const body = { reference: ref('SLIP'), source: 'CASH', paidOn: dayAgo(10) };
+    const { total } = (await loan()).view.outstanding;
+    const over = await admin.post(path, { ...body, amount: ((total + 1) / 100).toFixed(2) });
+    expect(over.status).toBe(400);
+    expect(over.body.error?.message).toMatch(/cannot be more than that/);
+
+    // Everything owed, to the cent, is fine.
+    const all = await admin.post<{ approvalId: string }>(path, { ...body, amount: (total / 100).toFixed(2) });
+    expect(all.status, JSON.stringify(all.body.error)).toBe(202);
+
+    // Until somebody has checked it, the borrower does not pay the same debt from the wallet.
+    const pending = async () =>
+      (await borrower<{ loan: { staffRepaymentPending: boolean } }>('GET', `/loans/${loanId}`)).body.data.loan
+        .staffRepaymentPending;
+    expect(await pending()).toBe(true);
+    await expect(startAtService(10_000)).rejects.toThrow(/being recorded on this loan/);
+
+    // The loan owes less by then: the checker is told, and approving records nothing.
+    await api.app.get(LoanBook).repay({ loanId, amount: 1_000, channel: 'TEST', actor: SYSTEM_ACTOR });
+    const receipts = (await posted()).length;
+    const review = await approver.get<{ presentation: { impact: string[] } | null }>(
+      `/api/v1/approvals/${all.body.data.approvalId}`,
+    );
+    expect(review.body.data.presentation?.impact.join(' ')).toMatch(/approving will be refused/);
+    const decided = await approver.post<{ status: string }>(`/api/v1/approvals/${all.body.data.approvalId}/approve`, {
+      comment: 'Checked',
+    });
+    expect(decided.body.data.status, JSON.stringify(decided.body)).toBe('FAILED');
+    expect(await posted()).toHaveLength(receipts);
+    expect((await loan()).view).toMatchObject({ status: 'ACTIVE', credit: 0 });
+    expect(await pending()).toBe(false);
+  });
+
+  it('waits while the borrower is paying from the wallet', async () => {
+    const path = `/api/v1/lending/loans/${loanId}/repayments`;
+    const body = { amount: '10', reference: ref('SLIP'), source: 'CASH', paidOn: dayAgo(10) };
+    const payment = await startAtService(10_000);
+    const refused = await admin.post(path, body);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error?.message).toMatch(/from the wallet right now/);
+    // Once it has gone through, staff record theirs.
+    expect((await confirm(payment.transactionId, '100.00')).message).toBe('Payment confirmed.');
+    await makeAndCheck(path, body);
+  });
+
   it('keeps the receipt, shows it to the checker and to whoever opens the loan', async () => {
     const upload = await admin.post<{ id: string; mimeType: string }>(
       `/api/v1/lending/loans/${loanId}/repayment-evidence`,
@@ -876,6 +925,14 @@ describe('several people at once', () => {
   it('repayments approved and confirmed side by side on loans of one provider all post', async () => {
     const loans = [loanId, await newLoan('2000', secondProductId)];
     const before = (await Promise.all(loans.map((id) => posted(id)))).flat().length;
+    // The wallet's confirmations come late: while one is waited for, staff
+    // cannot record a repayment, and while theirs waits no new one starts.
+    const started: string[] = [];
+    for (const id of loans) {
+      const { transactionId } = await startPayment('15', id);
+      await outlive(transactionId);
+      started.push(transactionId);
+    }
     const requests: string[] = [];
     for (const id of loans) {
       const reply = await admin.post<{ approvalId: string }>(
@@ -885,8 +942,6 @@ describe('several people at once', () => {
       expect(reply.status, JSON.stringify(reply.body.error)).toBe(202);
       requests.push(reply.body.data.approvalId);
     }
-    const started = [];
-    for (const id of loans) started.push((await startPayment('15', id)).transactionId);
     const [decided, confirmed] = await Promise.all([
       Promise.all(
         requests.map((id) => approver.post<{ status: string }>(`/api/v1/approvals/${id}/approve`, { comment: 'ok' })),

@@ -100,6 +100,9 @@ export interface ProductOffer {
   documentsWaiting: number;
 }
 
+const DISBURSEMENTS_OFF =
+  'Disbursements to core banking are switched off, so no application can be approved. Switch them on again under Settings › Lending first.';
+
 function describePenalty(rule: ReturnType<typeof parsePenaltyRules>[number]): string {
   const amount =
     rule.type === 'FIXED'
@@ -119,6 +122,9 @@ function describePenalty(rule: ReturnType<typeof parsePenaltyRules>[number]): st
  * borrower lock — the eligibility screen's answer is only advice); a reviewer
  * approves (as of now, never above today's limit) or rejects; the borrower
  * may withdraw an open one. Instant products disburse at once.
+ *
+ * While loans are not sent to core banking (Settings › lending) nothing is
+ * lent: nobody can apply, and nothing is approved. Rejecting still works.
  *
  * A borrower may apply once every document the product asks for is sent. While
  * any is still being checked the application waits (AWAITING_DOCUMENTS) and
@@ -398,7 +404,8 @@ export class ApplicationsUseCases {
 
   /**
    * An application with, while open, today's eligibility and document position;
-   * and, while it waits with every document approved, what holds it.
+   * and what holds it: while it waits with every document approved, or while
+   * nothing is sent to core banking, so it cannot be approved.
    */
   async detail(principal: Principal, id: string) {
     const application = await this.findFor(principal, id);
@@ -417,6 +424,8 @@ export class ApplicationsUseCases {
       });
       if (waiting && outstandingDocuments(checklist).length === 0) {
         hold = await this.waiting.holdUp(application, product, now);
+      } else if (!waiting && now.reasonCode === 'DISBURSEMENTS_PAUSED') {
+        hold = { code: now.reasonCode, reason: now.reason };
       }
     }
     const lapsesAt = waiting
@@ -445,9 +454,11 @@ export class ApplicationsUseCases {
   /**
    * The borrower's position is evaluated again as of now; the reviewer can
    * lower the amount but never raise it above what they qualify for today.
+   * Refused while nothing is sent to core banking: the loan could not be paid.
    */
   async approve(principal: Principal, id: string, input: { amount: Cents | null; note: string | null }) {
     const header = await this.findFor(principal, id);
+    if (!(await this.settings.disbursementsEnabled())) throw new ApiError(409, DISBURSEMENTS_OFF);
     await this.banking.prepareForProduct(header.borrowerId, header.productId, 'APPLY');
     const reviewerName = await this.staffNames.of(principal);
     const actor: LendingActor = { ...staffActorOf(principal), name: reviewerName };

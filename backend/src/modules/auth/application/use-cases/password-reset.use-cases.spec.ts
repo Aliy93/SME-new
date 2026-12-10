@@ -23,7 +23,7 @@ interface FakeUser {
   status: string;
 }
 
-function setup(overrides: Partial<FakeUser> = {}, enabled = true) {
+function setup(overrides: Partial<FakeUser> = {}, enabled = true, websiteUrl = '') {
   const state: FakeUser = {
     id: 'u1',
     username: 'abebe',
@@ -97,7 +97,8 @@ function setup(overrides: Partial<FakeUser> = {}, enabled = true) {
     remember: vi.fn(() => Promise.resolve()),
   } as unknown as PasswordPolicyService;
 
-  const request = new RequestPasswordResetUseCase(users, resets, mailer, settings);
+  const runtime = { string: () => Promise.resolve(websiteUrl) };
+  const request = new RequestPasswordResetUseCase(users, resets, mailer, settings, runtime as never);
   const reset = new ResetPasswordUseCase(
     users,
     resets,
@@ -119,6 +120,16 @@ function setup(overrides: Partial<FakeUser> = {}, enabled = true) {
 }
 
 describe('RequestPasswordResetUseCase', () => {
+  it('links to the server’s address, or to the website address an administrator set', async () => {
+    const server = setup();
+    await server.requestLink('abebe');
+    expect(server.sent[0]!.action!.url).toMatch(/^https:\/\/app\/reset-password\?token=/);
+
+    const website = setup({}, true, 'https://sme.nib.test/');
+    await website.requestLink('abebe');
+    expect(website.sent[0]!.action!.url).toMatch(/^https:\/\/sme\.nib\.test\/reset-password\?token=/);
+  });
+
   it('e-mails a single-use link, by username or e-mail, storing only the token hash', async () => {
     const { requestLink, sent, tokens } = setup();
     const token = await requestLink('abebe');

@@ -2373,6 +2373,7 @@
                   "BANK_CHECKING",
                   "BANK_UNAVAILABLE",
                   "APPLICATIONS_PAUSED",
+                  "DISBURSEMENTS_PAUSED",
                   "PROVIDER_NOT_LENDING",
                   "NOT_ENOUGH_FUNDS"
                 ],
@@ -4156,6 +4157,7 @@
               "ELIGIBLE",
               "PRODUCT_UNAVAILABLE",
               "APPLICATIONS_PAUSED",
+              "DISBURSEMENTS_PAUSED",
               "ACCOUNT_BLOCKED",
               "SERIOUSLY_OVERDUE",
               "WRITTEN_OFF_BEFORE",
@@ -4559,6 +4561,9 @@
                   "nullable": true,
                   "type": "string"
                 },
+                "staffRepaymentPending": {
+                  "type": "boolean"
+                },
                 "status": {
                   "type": "string"
                 },
@@ -4593,6 +4598,7 @@
                 "createdAt",
                 "closedAt",
                 "payoutUnconfirmed",
+                "staffRepaymentPending",
                 "providerId"
               ],
               "type": "object"
@@ -5018,6 +5024,9 @@
             "nullable": true,
             "type": "string"
           },
+          "staffRepaymentPending": {
+            "type": "boolean"
+          },
           "status": {
             "type": "string"
           },
@@ -5051,7 +5060,8 @@
           "repaymentBehavior",
           "createdAt",
           "closedAt",
-          "payoutUnconfirmed"
+          "payoutUnconfirmed",
+          "staffRepaymentPending"
         ],
         "type": "object"
       },
@@ -5345,6 +5355,9 @@
                 "nullable": true,
                 "type": "string"
               },
+              "staffRepaymentPending": {
+                "type": "boolean"
+              },
               "status": {
                 "type": "string"
               },
@@ -5378,7 +5391,8 @@
               "repaymentBehavior",
               "createdAt",
               "closedAt",
-              "payoutUnconfirmed"
+              "payoutUnconfirmed",
+              "staffRepaymentPending"
             ],
             "type": "object"
           },
@@ -10756,6 +10770,7 @@
                     "ELIGIBLE",
                     "PRODUCT_UNAVAILABLE",
                     "APPLICATIONS_PAUSED",
+                    "DISBURSEMENTS_PAUSED",
                     "ACCOUNT_BLOCKED",
                     "SERIOUSLY_OVERDUE",
                     "WRITTEN_OFF_BEFORE",
@@ -13750,6 +13765,9 @@
           "emailConfigured": {
             "type": "boolean"
           },
+          "serverAddress": {
+            "type": "string"
+          },
           "since": {
             "type": "string"
           }
@@ -13757,7 +13775,8 @@
         "required": [
           "since",
           "counts",
-          "emailConfigured"
+          "emailConfigured",
+          "serverAddress"
         ],
         "type": "object"
       },

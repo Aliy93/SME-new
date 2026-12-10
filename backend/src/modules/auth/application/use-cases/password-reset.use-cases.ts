@@ -3,6 +3,8 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AppEvents, type PasswordChangedEvent } from '#core/application/events/app-events.js';
 import { EVENT_BUS, type EventBus } from '#core/application/ports/event-bus.port.js';
 import { MAILER, type Mailer } from '#core/application/ports/mail.port.js';
+import { SETTINGS, type Settings } from '#core/application/ports/settings.port.js';
+import { websiteAddress } from '#core/application/website-address.js';
 import {
   PASSWORD_HASHER,
   type PasswordHasher,
@@ -50,6 +52,7 @@ export class RequestPasswordResetUseCase {
     @Inject(PASSWORD_RESET_STORE) private readonly resets: PasswordResetStore,
     @Inject(MAILER) private readonly mailer: Mailer,
     @Inject(AUTH_SETTINGS) private readonly settings: AuthSettings,
+    @Inject(SETTINGS) private readonly runtime: Settings,
   ) {}
 
   /**
@@ -76,6 +79,7 @@ export class RequestPasswordResetUseCase {
     // One e-mail per cooldown: the form cannot be used to flood someone's inbox.
     if (!(await this.resets.acquireCooldown(user.id, cooldownSeconds))) return;
 
+    const address = await websiteAddress(this.runtime, publicUrl);
     const token = randomBytes(32).toString('base64url');
     await this.resets.issue(user.id, hashResetToken(token), ttlSeconds);
     const minutes = Math.round(ttlSeconds / 60);
@@ -89,7 +93,7 @@ export class RequestPasswordResetUseCase {
       ],
       action: {
         label: 'Choose a new password',
-        url: `${publicUrl}/reset-password?token=${token}`,
+        url: `${address}/reset-password?token=${token}`,
       },
       note: `The link can be used once and expires in ${minutes} minutes. If you did not ask for it, ignore this e-mail and tell the security team.`,
     });

@@ -33,7 +33,7 @@ import {
   reference,
 } from '#modules/lending/kernel/presentation/lending-dto.js';
 import { RepaymentEvidence } from '../application/repayment-evidence.service.js';
-import { SERVICING_ACTIONS } from '../application/servicing-approval.handlers.js';
+import { SERVICING_ACTIONS } from '../application/servicing-actions.js';
 import { ServicingUseCases } from '../application/servicing.use-cases.js';
 import {
   EvidenceDto,

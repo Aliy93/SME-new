@@ -181,6 +181,7 @@ export class PrismaApprovalRepository implements ApprovalRepository {
   async pendingResourceIds(
     resourceType: string,
     resourceIds: string[],
+    action?: string,
   ): Promise<Map<string, string>> {
     if (resourceIds.length === 0) return new Map();
     const rows = await this.db.approvalRequest.findMany({
@@ -189,6 +190,7 @@ export class PrismaApprovalRepository implements ApprovalRepository {
         resourceId: { in: resourceIds },
         status: 'PENDING',
         expiresAt: { gt: new Date() },
+        ...(action ? { action } : {}),
       },
       select: { id: true, resourceId: true },
     });

@@ -121,10 +121,16 @@ function RepaymentForm({
     resolver: zodResolver(schema),
     defaultValues: { source: 'CASH', paidOn: today, amount: '', reference: '', note: '' },
   });
-  const [source, paidOn] = useWatch({ control: form.control, name: ['source', 'paidOn'] });
+  const [source, paidOn, amount] = useWatch({
+    control: form.control,
+    name: ['source', 'paidOn', 'amount'],
+  });
   const earlier = /^\d{4}-\d{2}-\d{2}$/.test(paidOn) && paidOn < today;
   const day = usePaymentDate(loanId, paidOn, earlier);
   const tooEarly = earlier && day.data && paidOn < day.data.earliest ? day.data.earliest : null;
+  // What the loan owed on the day it was paid (null while that is asked for): never more than that.
+  const owed = earlier ? (day.data?.owed ?? null) : owedToday;
+  const aboveOwed = owed !== null && Math.round(Number(amount) * 100) > owed;
 
   return (
     <Form
@@ -178,6 +184,11 @@ function RepaymentForm({
           description={source === 'BANK_TRANSFER' ? t('bankReference') : undefined}
         />
       </FormGrid>
+      {aboveOwed ? (
+        <Alert tone="danger">
+          {t(earlier ? 'aboveOwedThen' : 'aboveOwed', { amount: money(owed, currency) })}
+        </Alert>
+      ) : null}
       {tooEarly ? (
         <Alert tone="warning">{t('earliest', { date: formatDate(tooEarly, locale) })}</Alert>
       ) : earlier ? (
@@ -199,7 +210,7 @@ function RepaymentForm({
         <Button type="button" variant="outline" onClick={onDone}>
           {tc('cancel')}
         </Button>
-        <SubmitButton disabled={!!tooEarly}>{tl('sendForApproval')}</SubmitButton>
+        <SubmitButton disabled={!!tooEarly || aboveOwed}>{tl('sendForApproval')}</SubmitButton>
       </div>
     </Form>
   );

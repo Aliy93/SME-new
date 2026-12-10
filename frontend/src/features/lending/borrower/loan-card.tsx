@@ -48,6 +48,12 @@ export function LoanCard({ loan, lender }: Readonly<{ loan: Loan; lender?: Lende
   const open = loan.status === 'ACTIVE';
   const color = lender?.colorHex;
   const started = loan.disbursementDate ?? loan.createdAt.slice(0, 10);
+  // No repaying while the bank checks the money arrived, or a payment made at the bank.
+  const checking = loan.payoutUnconfirmed
+    ? t('payoutChecking')
+    : loan.staffRepaymentPending
+      ? t('paymentChecking')
+      : null;
   return (
     <article className={cn(card, 'overflow-hidden')} aria-labelledby={`loan-${loan.id}`}>
       <Link
@@ -90,17 +96,14 @@ export function LoanCard({ loan, lender }: Readonly<{ loan: Loan; lender?: Lende
         <div
           className={cn(
             'grid gap-2 border-t border-stone-100 px-4 py-3',
-            loan.payoutUnconfirmed ? 'grid-cols-1' : 'grid-cols-2',
+            checking ? 'grid-cols-1' : 'grid-cols-2',
           )}
         >
-          {loan.payoutUnconfirmed ? (
-            // No repaying while the bank checks the money arrived.
-            <p className="text-[13px] text-amber-800">{t('payoutChecking')}</p>
-          ) : null}
+          {checking ? <p className="text-[13px] text-amber-800">{checking}</p> : null}
           <Link href={`/loans/${loan.id}`} className={cn(btn.outline, 'h-11')}>
             {t('viewDetails')}
           </Link>
-          {loan.payoutUnconfirmed ? null : (
+          {checking ? null : (
             <Link
               href={`/loans/${loan.id}?pay=1`}
               className={cn(btn.primary, 'h-11')}

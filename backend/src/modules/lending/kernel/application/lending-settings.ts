@@ -4,6 +4,7 @@ import {
   type SettingDefinition,
   type Settings,
 } from '#core/application/ports/settings.port.js';
+import { websiteAddress } from '#core/application/website-address.js';
 import { PAYMENT_WINDOW_MINUTES } from '#modules/lending/domain/payment-window.js';
 import {
   MAX_PLATFORM_LOGO_URI_LENGTH,
@@ -87,7 +88,7 @@ export const LENDING_SETTINGS: readonly SettingDefinition[] = [
     type: 'boolean',
     label: 'Send disbursements to core banking',
     description:
-      'The kill switch. When off, approved loans wait in the queue and nothing is sent to core banking until it is switched back on.',
+      'The kill switch. When off, nothing is sent to core banking: borrowers cannot apply for any loan, no application can be approved, and loans already approved wait in the queue until it is switched back on.',
     default: true,
     sensitive: true,
   },
@@ -312,6 +313,8 @@ export class LendingSettings implements OnModuleInit {
   }
 
   platformName = () => this.settings.string('platform.name');
+  /** What e-mail links begin with: the website address set under E-mail, else the server's own. */
+  websiteAddress = (serverAddress: string) => websiteAddress(this.settings, serverAddress);
   async platformLogo(): Promise<string | null> {
     const value = await this.settings.get('platform.logo');
     return typeof value === 'string' && value ? value : null;

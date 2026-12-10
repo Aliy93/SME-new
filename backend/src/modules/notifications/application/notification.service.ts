@@ -1,5 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { NotificationDraft, Notifier } from '#core/application/ports/notifier.port.js';
+import { SETTINGS, type Settings } from '#core/application/ports/settings.port.js';
+import { websiteAddress } from '#core/application/website-address.js';
 import { USER_REPOSITORY, type UserRepository } from '#modules/users/domain/user.repository.js';
 import {
   defaultsFor,
@@ -16,7 +18,7 @@ import {
 export const NOTIFICATION_SETTINGS = Symbol('NotificationSettings');
 
 export interface NotificationSettings {
-  /** Absolute product URL for links in e-mails. */
+  /** The server's own URL for links in e-mails, when no website address is set. */
   publicUrl: string;
   productName: string;
 }
@@ -35,6 +37,7 @@ export class NotificationService implements Notifier {
     @Inject(USER_REPOSITORY) private readonly users: UserRepository,
     @Inject(MAIL_TRANSPORT) private readonly mail: MailTransport,
     @Inject(NOTIFICATION_SETTINGS) private readonly settings: NotificationSettings,
+    @Inject(SETTINGS) private readonly runtime: Settings,
   ) {}
 
   async send(draft: NotificationDraft): Promise<{ inApp: number; email: number }> {
@@ -59,7 +62,9 @@ export class NotificationService implements Notifier {
     if (userIds.length === 0) return 0;
     let sent = 0;
     const contacts = await this.users.findContacts(userIds);
-    const link = draft.link ? `${this.settings.publicUrl}${draft.link}` : null;
+    const link = draft.link
+      ? `${await websiteAddress(this.runtime, this.settings.publicUrl)}${draft.link}`
+      : null;
     await Promise.all(
       contacts.map(async (c) => {
         try {

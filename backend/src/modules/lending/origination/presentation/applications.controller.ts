@@ -99,6 +99,7 @@ const APPROVED_MESSAGE: Record<string, string> = {
   UNCONFIRMED:
     'Approved. Core banking did not confirm the transfer, so the loan is booked until the payout is reconciled on the Disbursements page.',
   FAILED: 'Approved, but the transfer failed. The loan was closed with nothing owed.',
+  // Switched off in the moment between the approval and the payout.
   QUEUED: 'Approved. Disbursements are switched off, so the loan is queued.',
 };
 

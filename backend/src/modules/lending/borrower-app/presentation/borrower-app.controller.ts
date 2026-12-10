@@ -132,6 +132,7 @@ export class BorrowerAppController extends BaseController {
         ...loanViewDto(l),
         providerId: l.providerId,
         payoutUnconfirmed: l.payoutUnconfirmed,
+        staffRepaymentPending: l.staffRepaymentPending,
       })),
     });
   }
@@ -357,7 +358,11 @@ export class BorrowerAppController extends BaseController {
   @ApiEnvelope(200, 'Loans', { type: 'array', items: BorrowerLoanDto.ref })
   async loans(@CurrentBorrower() ctx: BorrowerContext): Promise<ApiResult<Array<ApiDto<typeof BorrowerLoanDto>>>> {
     return this.ok(
-      (await this.app.loans(session(ctx))).map((l) => ({ ...loanViewDto(l), payoutUnconfirmed: l.payoutUnconfirmed })),
+      (await this.app.loans(session(ctx))).map((l) => ({
+        ...loanViewDto(l),
+        payoutUnconfirmed: l.payoutUnconfirmed,
+        staffRepaymentPending: l.staffRepaymentPending,
+      })),
     );
   }
 
@@ -370,7 +375,11 @@ export class BorrowerAppController extends BaseController {
   ): Promise<ApiResult<ApiDto<typeof BorrowerLoanDetailDto>>> {
     const { view, repayments, pendingPayment } = await this.app.loan(session(ctx), id);
     return this.ok({
-      loan: { ...loanViewDto(view), payoutUnconfirmed: view.payoutUnconfirmed },
+      loan: {
+        ...loanViewDto(view),
+        payoutUnconfirmed: view.payoutUnconfirmed,
+        staffRepaymentPending: view.staffRepaymentPending,
+      },
       repayments: repayments.map(repaymentDto),
       pendingPayment: pendingPayment && { ...pendingPayment, expiresAt: pendingPayment.expiresAt.toISOString() },
     });

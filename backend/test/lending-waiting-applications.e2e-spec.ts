@@ -8,6 +8,8 @@ import {
   type ApiReply,
 } from './support/api.js';
 import { satisfyBankDocuments } from './support/lending.js';
+import { SETTINGS, type Settings } from '#core/application/ports/settings.port.js';
+import { WaitingApplications } from '#modules/lending/origination/application/waiting-applications.service.js';
 
 // Applying while documents are still being checked: the application waits,
 // and moves on by itself once the provider's reviewer approves the last one
@@ -340,6 +342,90 @@ describe('a reviewed loan applied for while documents are checked', () => {
     const approved = await admin.post<{ disbursement: string }>(`/api/v1/lending/applications/${applicationId}/approve`, {});
     expect(approved.status, JSON.stringify(approved.body.error)).toBe(200);
     expect(approved.body.data.disbursement).toBe('SUCCEEDED');
+  });
+});
+
+describe('while disbursements to core banking are switched off', () => {
+  const fresh = newBorrower();
+  const reviewed = newBorrower();
+  const waiting = newBorrower();
+  let reviewedId = '';
+  let waitingId = '';
+  const waitingDocuments: string[] = [];
+
+  const send = (on: boolean) =>
+    api.app.get<Settings>(SETTINGS).update({ 'lending.disbursementsEnabled': on }, null);
+  const sendDocuments = async (borrower: ReturnType<typeof newBorrower>) => {
+    const ids: string[] = [];
+    for (const typeId of [licenceTypeId, statementTypeId]) {
+      const sent = await borrower.sendText(typeId, unique('DOC'));
+      expect(sent.status, JSON.stringify(sent.body.error)).toBe(200);
+      ids.push(sent.body.data.id);
+    }
+    return ids;
+  };
+  const detail = async (id: string) =>
+    (await admin.get<{ status: string; now: { eligible: boolean } | null; hold: { code: string } | null }>(
+      `/api/v1/lending/applications/${id}`,
+    )).body.data;
+
+  beforeAll(async () => {
+    for (const borrower of [fresh, reviewed, waiting]) await borrower.signIn();
+    for (const borrower of [fresh, reviewed]) {
+      for (const id of await sendDocuments(borrower)) await officerApproves(id);
+    }
+    const asked = await reviewed.apply(products.reviewed);
+    expect(asked.body.data.status, JSON.stringify(asked.body.error)).toBe('SUBMITTED');
+    reviewedId = asked.body.data.applicationId;
+    waitingDocuments.push(...(await sendDocuments(waiting)));
+    const held = await waiting.apply(products.instant);
+    expect(held.body.data.status, JSON.stringify(held.body.error)).toBe('AWAITING_DOCUMENTS');
+    waitingId = held.body.data.applicationId;
+    await send(false);
+  });
+  afterAll(() => send(true));
+
+  it.each(['instant', 'reviewed'] as const)('nobody can apply for a loan (%s)', async (kind) => {
+    const answer = await fresh.eligibility(products[kind]);
+    expect(answer.body.data).toMatchObject({ eligible: false, reasonCode: 'DISBURSEMENTS_PAUSED' });
+    const refused = await fresh.apply(products[kind]);
+    expect(refused.status).toBe(409);
+    expect(refused.body.error?.message).toMatch(/Loans are paused/);
+  });
+
+  it('an application under review cannot be approved, and the page says why', async () => {
+    expect(await detail(reviewedId)).toMatchObject({
+      status: 'SUBMITTED',
+      now: { eligible: false },
+      hold: { code: 'DISBURSEMENTS_PAUSED' },
+    });
+    const refused = await admin.post(`/api/v1/lending/applications/${reviewedId}/approve`, {});
+    expect(refused.status).toBe(409);
+    expect(refused.body.error?.message).toMatch(/switched off/);
+    expect((await detail(reviewedId)).status).toBe('SUBMITTED');
+  });
+
+  it('one waiting for documents stays waiting when they are approved', async () => {
+    for (const id of waitingDocuments) await officerApproves(id);
+    await api.app.get(WaitingApplications).sweep();
+    expect(await detail(waitingId)).toMatchObject({
+      status: 'AWAITING_DOCUMENTS',
+      hold: { code: 'DISBURSEMENTS_PAUSED' },
+    });
+  });
+
+  it('all of it goes on once they are switched on again', async () => {
+    await send(true);
+    await api.app.get(WaitingApplications).sweep();
+    const after = await eventually(
+      () => waiting.application(waitingId),
+      (reply) => !['AWAITING_DOCUMENTS', 'APPROVED'].includes(reply.body.data.status),
+    );
+    expect(after.body.data.status).toBe('DISBURSED');
+    const approved = await admin.post<{ disbursement: string }>(`/api/v1/lending/applications/${reviewedId}/approve`, {});
+    expect(approved.status, JSON.stringify(approved.body.error)).toBe(200);
+    expect(approved.body.data.disbursement).toBe('SUCCEEDED');
+    expect((await fresh.eligibility(products.instant)).body.data.eligible).toBe(true);
   });
 });
 

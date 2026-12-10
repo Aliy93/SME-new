@@ -51,6 +51,9 @@ const read = (values: Values, key: string): SettingValue => {
 const inputType = (type: SettingDefinition['type']) =>
   type === 'email' || type === 'url' ? type : 'text';
 
+/** What an empty box shows, for settings whose form is not plain from the name. */
+const EXAMPLES: Record<string, string> = { 'mail.websiteUrl': 'https://lending.example.com' };
+
 const MAX_IMAGE_BYTES = 200 * 1024;
 
 export function SettingsGroupForm({
@@ -193,6 +196,7 @@ export function SettingsGroupForm({
                       {...common}
                       type={inputType(d.type)}
                       maxLength={d.max ?? undefined}
+                      placeholder={EXAMPLES[d.key]}
                     />
                   );
               }

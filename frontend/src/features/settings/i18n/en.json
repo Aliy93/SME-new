@@ -58,6 +58,7 @@
       "mail": {
         "fromName": "Sender name",
         "replyTo": "Reply-to address",
+        "websiteUrl": "Website address",
         "footer": "Footer"
       },
       "documents": {
@@ -78,6 +79,7 @@
       "mail": {
         "fromName": "Name recipients see. The sender address comes from the server configuration.",
         "replyTo": "Where replies go. Leave empty to use the sender address.",
+        "websiteUrl": "The links in every e-mail open this address, password resets included. Enter only the start of it, as staff type it in the browser. Leave it empty to use the server’s own address.",
         "footer": "Closing lines of every e-mail (confidentiality notice, contact details)."
       },
       "documents": {

@@ -16,6 +16,7 @@ const REASON_CODES: Record<ReasonCode, true> = {
   ELIGIBLE: true,
   PRODUCT_UNAVAILABLE: true,
   APPLICATIONS_PAUSED: true,
+  DISBURSEMENTS_PAUSED: true,
   ACCOUNT_BLOCKED: true,
   SERIOUSLY_OVERDUE: true,
   WRITTEN_OFF_BEFORE: true,

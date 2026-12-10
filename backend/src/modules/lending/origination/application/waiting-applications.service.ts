@@ -54,16 +54,18 @@ export interface Closure {
 }
 
 /** Eligibility answers that pass by themselves: the application keeps waiting rather than close. */
-const PASSING_CODES = ['BANK_CHECKING', 'BANK_UNAVAILABLE', 'APPLICATIONS_PAUSED'] as const;
+const PASSING_CODES = ['BANK_CHECKING', 'BANK_UNAVAILABLE', 'APPLICATIONS_PAUSED', 'DISBURSEMENTS_PAUSED'] as const;
 type PassingCode = (typeof PASSING_CODES)[number];
 const PASSING = new Set<string>(PASSING_CODES);
 
 /**
  * Why a waiting application whose documents are all approved has not moved
  * on, as the next look would find it. CLOSES: it closes then, for this reason.
- * BANK_CHECKING, BANK_UNAVAILABLE, APPLICATIONS_PAUSED: it waits for something
- * that passes by itself. PROVIDER_NOT_LENDING, NOT_ENOUGH_FUNDS: it cannot
- * become a loan until the lender is active again or its fund has the money.
+ * BANK_CHECKING, BANK_UNAVAILABLE, APPLICATIONS_PAUSED, DISBURSEMENTS_PAUSED:
+ * it waits for something that passes by itself. PROVIDER_NOT_LENDING,
+ * NOT_ENOUGH_FUNDS: it cannot become a loan until the lender is active again or
+ * its fund has the money. DISBURSEMENTS_PAUSED also holds an application under
+ * review, which nobody can approve until then.
  */
 export type WaitingHold =
   | { code: 'CLOSES' | PassingCode | 'PROVIDER_NOT_LENDING'; reason: string }
@@ -305,8 +307,8 @@ export class WaitingApplications implements OnModuleInit, OnModuleDestroy {
   /**
    * What changed since the borrower applied that the application cannot go on
    * with, null when nothing did, or WAIT when the answer is only for now (the
-   * bank is being read, applications are paused). Today's eligibility is worked
-   * out unless the caller has it.
+   * bank is being read, applications or disbursements are paused). Today's
+   * eligibility is worked out unless the caller has it.
    */
   private async changedSince(
     application: ApplicationRecord,

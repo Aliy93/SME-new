@@ -9,9 +9,11 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { z } from 'zod';
 import { usePermissions } from '@/features/auth/components/permissions-provider';
+import { SettingsGroupForm } from '@/features/settings/components/settings-group-form';
+import { useSettings } from '@/features/settings/hooks/use-settings';
 import type { ApiSchemas } from '@/shared/api';
 import { formatDateTime } from '@/shared/lib/format';
 import { Badge } from '@/shared/ui/badge';
@@ -374,6 +376,7 @@ function Email({
           {t('email.notConfigured')}
         </Alert>
       ) : null}
+      {can('settings:read') ? <WebsiteAddress serverAddress={summary.data?.serverAddress} /> : null}
       <StatStrip
         className="mb-4"
         items={[
@@ -417,6 +420,43 @@ function Email({
       ) : null}
       {view === 'templates' ? <EmailTemplates /> : <EmailLogs />}
     </>
+  );
+}
+
+const WEBSITE_ADDRESS = 'mail.websiteUrl';
+
+/** An address only the server itself can open: a link to it fails for whoever gets the e-mail. */
+function isThisComputer(address: string): boolean {
+  const host = URL.canParse(address) ? new URL(address).hostname : '';
+  return ['localhost', '[::1]', '0.0.0.0'].includes(host) || host.startsWith('127.');
+}
+
+/**
+ * The address the links in e-mails open: the one set here (a setting, so a
+ * change takes a second person's approval), else the server's own.
+ */
+function WebsiteAddress({ serverAddress }: Readonly<{ serverAddress: string | undefined }>) {
+  const t = useTranslations('lending.sms');
+  const settings = useSettings();
+  // Kept as one list: the form starts over whenever it is given another.
+  const definitions = useMemo(
+    () => settings.data?.definitions.filter((d) => d.key === WEBSITE_ADDRESS) ?? [],
+    [settings.data],
+  );
+  if (!settings.data || definitions.length === 0) return null;
+  const values = settings.data.values as Record<string, string | number | boolean | null>;
+  const address = String(values[WEBSITE_ADDRESS] || serverAddress || '');
+  return (
+    <section className="mb-4 space-y-3" aria-label={t('email.links')}>
+      {isThisComputer(address) ? (
+        <Alert tone="warning" title={t('email.linksLocalTitle', { address })}>
+          {t('email.linksLocal')}
+        </Alert>
+      ) : address ? (
+        <p className="text-sm text-muted-foreground">{t('email.linksOpen', { address })}</p>
+      ) : null}
+      <SettingsGroupForm group="mail" definitions={definitions} values={values} />
+    </section>
   );
 }
 

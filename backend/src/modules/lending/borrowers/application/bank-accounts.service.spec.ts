@@ -108,7 +108,7 @@ const decision = async (banking: BorrowerBanking) =>
       cycle: null,
       tiers: [{ minScore: 1, maxScore: 100, maxAmount: '100' }],
     },
-    settings: { applicationsEnabled: true, refuseAfterWriteOff: true, maxOpenLoans: 3 },
+    settings: { applicationsEnabled: true, disbursementsEnabled: true, refuseAfterWriteOff: true, maxOpenLoans: 3 },
     borrower: { status: 'ACTIVE', isNpl: false },
     writtenOffLoans: 0,
     onList: null,

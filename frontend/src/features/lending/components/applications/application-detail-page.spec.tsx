@@ -78,6 +78,27 @@ describe('an application waiting for review', () => {
   });
 });
 
+describe('an application under review while disbursements are switched off', () => {
+  it('offers no approval and says what to switch on; it can still be rejected', async () => {
+    mockApi({
+      'GET /api/lending/applications/ap-13': {
+        ...application,
+        status: 'SUBMITTED',
+        now: { ...application.now!, eligible: false, reason: 'Loans are paused at the moment.' },
+        hold: { code: 'DISBURSEMENTS_PAUSED', reason: 'Loans are paused.', available: null },
+      } satisfies Application,
+    });
+    renderApp(<ApplicationDetailPage id="ap-13" />, {
+      permissions: ['lending.applications:read', 'lending.applications:approve'],
+    });
+    expect(
+      await screen.findByText(/switched off \(Settings › Lending\), so no application can be/),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /approve/i })).toBeNull();
+    expect(screen.getByRole('button', { name: /reject/i })).toBeTruthy();
+  });
+});
+
 // AP-000019 of the UAT: every document approved, but the lender's fund cannot lend 2,000.
 const stuck: Application = {
   ...application,
@@ -146,6 +167,16 @@ describe('an application waiting with every document approved', () => {
     });
     expect(
       await screen.findByText(/^New applications are paused \(Settings › Lending\)\./),
+    ).toBeTruthy();
+  });
+
+  it('says when disbursements are switched off', async () => {
+    show({
+      ...stuck,
+      hold: { code: 'DISBURSEMENTS_PAUSED', reason: 'Loans are paused.', available: null },
+    });
+    expect(
+      await screen.findByText(/^Disbursements to core banking are switched off .* It moves on/),
     ).toBeTruthy();
   });
 

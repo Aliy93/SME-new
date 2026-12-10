@@ -104,7 +104,8 @@ export class StaffEmailAlerts implements StaffAlerts {
         return 0;
       }
 
-      const action = { label: 'Open in the console', url: `${this.config.app.publicUrl}${alert.link}` };
+      const website = await this.settings.websiteAddress(this.config.app.publicUrl);
+      const action = { label: 'Open in the console', url: `${website}${alert.link}` };
       const outcomes = await Promise.all(
         recipients.map(async (person) => {
           let status: NotifyOutcome = 'SENT';

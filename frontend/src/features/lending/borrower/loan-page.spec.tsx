@@ -86,6 +86,7 @@ function detail(
       createdAt: '2025-11-08T09:00:00Z',
       closedAt: null,
       payoutUnconfirmed: false,
+      staffRepaymentPending: false,
       ...overrides,
     },
     repayments: [],
@@ -174,6 +175,17 @@ describe('the borrower’s loan page', () => {
     expect(screen.getByRole('button', { name: 'Repay this loan' })).toBeTruthy();
   });
 
+  it('waits while a payment made at the bank is being recorded', async () => {
+    setLocation('/loans/loan-1', 'pay=1');
+    mockApi({ 'GET /api/app/loans/loan-1': detail({ staffRepaymentPending: true }) });
+    renderApp(<BorrowerLoanPage id="loan-1" />);
+    expect(await screen.findByText(/payment you made at the bank is being recorded/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Repay this loan' })).toBeNull();
+    // A Repay link opens no sheet either.
+    expect(screen.queryByLabelText('Amount to pay')).toBeNull();
+    setLocation('/');
+  });
+
   it('waits on a wallet payment still open on the loan instead of offering a new one', async () => {
     const expiresAt = new Date(Date.now() + 20 * 60_000).toISOString();
     mockApi({
@@ -250,6 +262,35 @@ describe('repaying from the loan page', () => {
     expect(amountField().value).toBe('9316.29');
     expect(screen.getByText(/Enter an amount from 1\.00 up to .*9,316\.25/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Pay' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('takes all of a balance under 1.00, and 1.00 at least of a larger one', async () => {
+    const owing = (total: number) => ({
+      'GET /api/app/loans/loan-1': detail({
+        daysPastDue: 0,
+        overduePrincipal: 0,
+        amountDueNow: 0,
+        nextInstallment: null,
+        outstanding: { principal: total, interest: 0, fee: 0, penalty: 0, tax: 0, total },
+      }),
+    });
+    const payable = (name: RegExp | string) =>
+      !(screen.getByRole('button', { name }) as HTMLButtonElement).disabled;
+    setLocation('/loans/loan-1', 'pay=1');
+    mockApi(owing(40));
+    renderApp(<BorrowerLoanPage id="loan-1" />);
+    await screen.findByLabelText('Amount to pay');
+    expect(amountField().value).toBe('0.40');
+    expect(payable(/^Pay .*0\.40$/)).toBe(true);
+    cleanup();
+
+    setLocation('/loans/loan-1', 'pay=1');
+    mockApi(owing(50_000));
+    renderApp(<BorrowerLoanPage id="loan-1" />);
+    await screen.findByLabelText('Amount to pay');
+    press('0', '.', '9');
+    expect(screen.getByText(/Enter an amount from 1\.00 up to .*500\.00/)).toBeTruthy();
+    expect(payable('Pay')).toBe(false);
   });
 
   it('raises the waiting screen, and only then hands the token to the super app', async () => {

@@ -104,15 +104,16 @@ export class EligibilityService {
   ): Promise<EligibilityResult> {
     const product = await this.products.findById(productId);
     const facts = await this.productFacts(product);
-    const [applicationsEnabled, refuseAfterWriteOff, maxOpenLoans] = await Promise.all([
+    const [applicationsEnabled, disbursementsEnabled, refuseAfterWriteOff, maxOpenLoans] = await Promise.all([
       this.settings.applicationsEnabled(),
+      this.settings.disbursementsEnabled(),
       this.settings.refuseAfterWriteOff(),
       this.settings.maxOpenLoansPerBorrower(),
     ]);
     if (!facts) {
       return decideEligibility({
         product: null,
-        settings: { applicationsEnabled, refuseAfterWriteOff, maxOpenLoans },
+        settings: { applicationsEnabled, disbursementsEnabled, refuseAfterWriteOff, maxOpenLoans },
         borrower,
         writtenOffLoans: 0,
         onList: null,
@@ -136,7 +137,7 @@ export class EligibilityService {
     ]);
     return decideEligibility({
       product: facts,
-      settings: { applicationsEnabled, refuseAfterWriteOff, maxOpenLoans },
+      settings: { applicationsEnabled, disbursementsEnabled, refuseAfterWriteOff, maxOpenLoans },
       borrower,
       writtenOffLoans,
       onList,

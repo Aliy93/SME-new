@@ -125,7 +125,9 @@ export const ApplicationDetailDto = apiSchema(
      * the next look would find it. CLOSES: it closes then. BANK_CHECKING,
      * BANK_UNAVAILABLE, APPLICATIONS_PAUSED: it waits for the bank or for
      * applications to reopen. PROVIDER_NOT_LENDING, NOT_ENOUGH_FUNDS: it cannot
-     * become a loan yet. Null: nothing holds it.
+     * become a loan yet. Null: nothing holds it. DISBURSEMENTS_PAUSED: nothing
+     * is sent to core banking, so it waits; said of one under review too, which
+     * cannot be approved until then.
      */
     hold: z
       .object({
@@ -134,6 +136,7 @@ export const ApplicationDetailDto = apiSchema(
           'BANK_CHECKING',
           'BANK_UNAVAILABLE',
           'APPLICATIONS_PAUSED',
+          'DISBURSEMENTS_PAUSED',
           'PROVIDER_NOT_LENDING',
           'NOT_ENOUGH_FUNDS',
         ]),
